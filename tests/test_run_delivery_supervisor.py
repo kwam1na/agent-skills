@@ -41,6 +41,8 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
+from tests.test_run_delivery import ROOT, fresh_tool
+from tests import test_collab_partitions as partitions
 from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
@@ -4229,6 +4231,28 @@ class SupervisorPassTests(unittest.TestCase):
         return [entry for entry in kinds(fx, "lane.assigned")
                 if entry["subject"] == key and not entry["data"].get("seeded")]
 
+    def test_a_pass_ends_a_killed_lanes_run_with_the_results_its_file_holds_and_a_later_pass_leaves_it(self) -> None:
+        fx = self.fixture()
+        run = {"run": "r1", "kind": "check", "head": "a" * 40}
+        state_tool(fx, "journal", "--writer", "lane", "--kind", "lane.run.started", "--subject", "FX-2", "--lane", "lane-1",
+                   "--data", json.dumps({**run, "total": 52}))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        results = [{"check": f"check-{n}", "result": "passed", "seconds": 2} for n in range(9)] + [
+            {"check": "check-9", "result": "failed", "seconds": 3, "failing": ["tests.a.B.test_c"]}]
+        folder = fx.tmp / "record/lane-runs"
+        folder.mkdir()
+        (folder / "FX-2.json").write_text(json.dumps({
+            "version": "lane-run/1", **run, "story": "FX-2", "pid": gone.pid, "startedAt": "2026-12-01T09:00:00Z",
+            "total": 52, "done": 10, "results": results, "preparing": False, "waiting": None, "check": None,
+            "advancedAt": "2026-12-01T09:10:00Z"}))
+        self.assertEqual(self.once(fx)["laneRuns"], "FX-2's check run, stopped after 10 of 52 checks")
+        [start], [end] = kinds(fx, "lane.run.started"), kinds(fx, "lane.run.finished")
+        assert_facts(self, end, "lane.run.finished", {**run, "result": "stopped", "stopped": True, "failed": ["check-9"],
+                                                      "results": results}, answers=(start,))
+        self.assertEqual(self.once(fx)["laneRuns"], "none")
+        self.assertEqual(kinds(fx, "lane.run.finished"), [end])
+
     def test_a_queued_assignment_of_a_story_lead_init_never_seeded_waits_through_the_starts_step(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
@@ -4814,6 +4838,40 @@ class SupervisorPassTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LaneRunSeatTests(partitions.SharedFixture):
+    """On a shared record a lane's run names the seat it runs on, and only that seat ends it once it is killed."""
+
+    def test_the_other_seats_pass_closes_nothing_and_the_runs_own_seat_closes_it(self) -> None:
+        tool = fresh_tool("run_delivery_for_lane_run_seats")
+        seat = self.open()
+        self.join(self.b)
+        self.a.patch({"lanes": [partitions.LANE], "planned": [partitions.planned_element("APP-1")]})
+        config = lambda machine: types.SimpleNamespace(state=machine.directory, release=ROOT, delivery="APP",
+                                                       stories={"APP-1": {}}, lane_of=lambda key: "lane-1")
+        own, other = config(self.a), config(self.b)
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: own))
+        run = tool.LaneRun(own, "APP-1", "check", "a" * 40, 2)
+        self.assertEqual(run.start["data"]["seat"], seat)
+        run.took([{"check": "lint", "result": "passed", "seconds": 1}])
+        self.exchange(self.a, self.b)
+        ends = lambda machine: [e for e in machine.journal() if e["kind"] == "lane.run.finished"]
+        with mock.patch.object(tool, "lane_run_alive", lambda said: False):
+            # b has the start entry and no file; and even given the file, as on a disk both seats read, it isn't b's run.
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            shutil.copytree(self.a.directory / "lane-runs", self.b.directory / "lane-runs")
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            start = next(e for e in self.b.journal() if e["kind"] == "lane.run.started")
+            with self.assertRaises(delivery_state.StateError) as refused:
+                tool.end_lane_run(other, tool._validator(ROOT), start, run.progress.document)
+            self.assertEqual(refused.exception.code, "lane_run_not_owned")
+            self.assertEqual(ends(self.b), [])
+            self.assertEqual(len(tool.close_dead_lane_runs(own)), 1)
+        self.exchange(self.a, self.b)
+        [end] = ends(self.b)
+        self.assertEqual((end["origin"]["seat"], end["data"]["stopped"], end["answers"]), (seat, True, [start["id"]]))
+        self.assertConverged(self.a, self.b)
+
+
 class SupervisorCloseHoldTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: what holds the close, each on its own, and what lets it go."""
 

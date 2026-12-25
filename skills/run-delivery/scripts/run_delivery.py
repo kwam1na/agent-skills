@@ -4440,17 +4440,204 @@ def named_gate(name: str, binding: dict | None) -> dict:
             "timeoutSeconds": check.get("timeoutSeconds", (binding or {}).get("checkTimeoutSeconds", 1800))}
 
 
-def check_runs(c, head: str, ids: list[str], now_why: str | None = None,
-               tests: list[str] | None = None) -> tuple[list[dict], float]:
+# -- a lane's runs, in the record while they go ---------------------------------------------
+
+# The folder beside the record that holds each story's progress file, <KEY>.json.
+LANE_RUNS = "lane-runs"
+
+
+class LaneRun:
+    """One `gate` or `check` of a story as the record shows it: `lane.run.started` when it starts, one
+    `lane.run.finished` when it ends, and `lane-runs/<KEY>.json` beside the record while it goes. It never changes the
+    run: a file that can't be written is dropped, and an entry the journal refuses is said on stderr. The evidence is
+    `gates.json` and `checks.jsonl`, as before."""
+
+    def __init__(self, c, key: str, kind: str, head: str, total: int):
+        self.c, self.key, self.start = c, key, None
+        close_dead_lane_runs(c, key)
+        path = Path(c.state) / LANE_RUNS / f"{key}.json"
+        live = [run for run in lane_runs(path) if not run.get("finishedAt") and lane_run_alive(run)]
+        pid_started = None
+        with contextlib.suppress(OSError):
+            pid_started = process_started(os.getpid())
+        # The file is there before its entry, so a run killed between the two leaves no start nobody can end.
+        self.progress = _merge_queue().RunProgress.begin(
+            path, story=key, kind=kind, head=head, total=total, pid=os.getpid(),
+            **({"pidStarted": pid_started} if pid_started else {}),
+            # A run of this story still going loses the file, not its end: a kill of it is still closed from here.
+            **({"displaced": live} if live else {}))
+        self.results: list[dict] = []
+        with contextlib.suppress(Stop, KeyError):
+            self.lane = c.lane_of(key)
+            shared = shared_seat(c)
+            facts = {"run": self.progress.document["run"], "kind": kind, "head": head, "total": total,
+                     **({"seat": shared[2]} if shared else {})}
+            tool = _validator(c.release)
+            try:
+                self.start = tool.append_journal(Path(c.state), kind="lane.run.started", data=facts, lane=self.lane,
+                                                 subject=key, writer="lane")
+            except (tool.StateError, OSError, ValueError) as error:
+                print(f"the run's start wasn't journaled, so no view shows it: {error}", file=sys.stderr, flush=True)
+
+    def flags(self) -> list[str]:
+        """What run-checks is given so it writes this run's file."""
+        return ["--progress", str(self.progress.path), "--progress-run", self.progress.document["run"]]
+
+    def checking(self, name: str) -> None:
+        """A gate this process runs itself starts."""
+        self.progress.sync()
+        self.progress.write(advanced=True, preparing=False, waiting=None, check={"id": name, "startedAt": now()})
+
+    def took(self, records: list[dict]) -> None:
+        """These checks ended, as their own records say it, whatever the file says of them."""
+        self.results += [_merge_queue().run_result(record) for record in records]
+        self.progress.sync()
+        self.progress.write(advanced=True, check=None, waiting=None, preparing=False, results=list(self.results))
+
+    def finish(self, stopped: bool = False) -> None:
+        """The run ended: with its checks' results, or `stopped`, with no verdict, an interruption or a refusal."""
+        self.progress.sync()
+        # A run-checks refused part way left its results only in the file; a file that stopped taking writes has fewer.
+        results = max(self.progress.document["results"], self.results, key=len)
+        self.progress.write(check=None, waiting=None, preparing=False, results=results,
+                            **({} if stopped else {"finishedAt": now()}))
+        if self.start is None:
+            return
+        tool = _validator(self.c.release)
+        try:
+            end_lane_run(self.c, tool, self.start, self.progress.document)
+        except (tool.StateError, OSError, ValueError) as error:
+            print(f"the run's end wasn't journaled: {error}", file=sys.stderr, flush=True)
+
+
+class NoLaneRun:
+    """A run the record doesn't show: with no record, or the lead's on the delivery's own key."""
+
+    def flags(self) -> list[str]:
+        return []
+
+    def checking(self, name: str) -> None:
+        pass
+
+    def took(self, records: list[dict]) -> None:
+        pass
+
+
+@contextlib.contextmanager
+def lane_run(c, key: str, kind: str, head: str, total: Callable[[], int]):
+    """A story's `gate` or `check` run, journaled and shown while the body runs it. A body that exits with its verdict
+    ended; one that raises anything else, a kill's or a refusal's, was stopped."""
+    if getattr(c, "state", None) is None or key not in c.stories or not (Path(c.state) / "state.json").is_file():
+        yield NoLaneRun()
+        return
+    run = LaneRun(c, key, kind, head, total())
+    try:
+        yield run
+    except SystemExit as exit_:
+        run.finish(stopped=isinstance(exit_, Terminated))
+        raise
+    except BaseException:
+        run.finish(stopped=True)
+        raise
+    run.finish()
+
+
+def lane_runs(path: Path) -> list[dict]:
+    """The runs a progress file tells of: its own, then those it took the file from while they went."""
+    said = _merge_queue().read_run_progress(path)
+    if said is None:
+        return []
+    displaced = said.pop("displaced", None)
+    return [said, *(run for run in (displaced if isinstance(displaced, list) else [])
+                    if isinstance(run, dict) and isinstance(run.get("run"), str) and isinstance(run.get("results"), list))]
+
+
+def lane_run_alive(run: dict) -> bool:
+    """Whether the process a progress file names still runs: its pid, held by a process that started when it says. One
+    whose start can't be read counts as running, so no live run is ended for it."""
+    pid, started = run.get("pid"), run.get("pidStarted")
+    if not valid_pid(pid) or not _validator().pid_alive(pid):
+        return False
+    try:
+        return started is None or process_started(pid) == started
+    except OSError:
+        return True
+
+
+def end_lane_run(c, tool, start: dict, said: dict) -> dict:
+    """Journal the end of the run `start` began, from what its progress file says. The state tool refuses it when an
+    entry already ended that run. A run whose file has no `finishedAt` was stopped before it gave a verdict."""
+    results = said["results"]
+    failed = list(dict.fromkeys(result["check"] for result in results if result["result"] == "failed"))
+    stopped = not said.get("finishedAt")
+    passed = all(result["result"] == "passed" for result in results)
+    return tool.append_journal(
+        Path(c.state), kind="lane.run.finished", lane=start["lane"], subject=start["subject"], writer="lane",
+        answers=[start["id"]],
+        data={"run": start["data"]["run"], "kind": start["data"]["kind"], "head": start["data"]["head"],
+              "result": "stopped" if stopped else "passed" if passed else "failed", "results": results,
+              **({"failed": failed} if failed else {}), **({"stopped": True} if stopped else {})})
+
+
+def close_dead_lane_runs(c, key: str | None = None) -> list[str]:
+    """End, in the record, each run of the story, or of any, whose process is gone and that no entry has ended, with the
+    results its file holds. The next `gate` or `check` of the story, its hand-off and every supervisor pass call it, and
+    the state tool lets one of them write. Only the seat that started a run ends it, and a run with no file here is left
+    alone. Nothing here fails its caller. Returns what it closed, in words."""
+    if getattr(c, "state", None) is None:
+        return []
+    folder, closed, journal, seat = Path(c.state) / LANE_RUNS, [], None, None
+    tool = _validator(c.release)
+    for path in ([folder / f"{key}.json"] if key is not None else sorted(folder.glob("*.json"))):
+        for said in lane_runs(path):
+            try:
+                if lane_run_alive(said):
+                    continue
+                if journal is None:
+                    journal = tool.read_journal(Path(c.state))
+                    seat = (shared_seat(c) or (None, None, None))[2]
+                start = tool.open_lane_run(journal, said.get("story"), said["run"])
+                if start is None or start["data"].get("seat") != seat:
+                    continue
+                entry = end_lane_run(c, tool, start, said)
+            except (tool.StateError, OSError, ValueError, KeyError, TypeError):
+                continue  # another of them ended it first, or its file can't be read as a run's
+            closed.append(f"{start['subject']}'s {start['data']['kind']} run, {entry['data']['result']} after "
+                          f"{len(entry['data']['results'])} of {start['data']['total']} checks")
+    return closed
+
+
+def checks_run_for(c, head: str, ids: list[str]) -> int:
+    """How many checks run-checks runs for `ids` at `head`: each of them and every prerequisite, once."""
+    try:
+        binding = json.loads(git("show", f"{head}:.agents/orchestration.json", check=False))
+    except json.JSONDecodeError:
+        binding = None
+    pool = binding_checks(binding if isinstance(binding, dict) else c.binding)
+    found, waiting = set(), list(ids)
+    while waiting:
+        name = waiting.pop()
+        if name not in found:
+            found.add(name)
+            waiting += pool.get(name, {}).get("prerequisites") or []
+    return len(found)
+
+
+def check_runs(c, head: str, ids: list[str], now_why: str | None = None, tests: list[str] | None = None,
+               story: str | None = None, run: LaneRun | NoLaneRun | None = None) -> tuple[list[dict], float]:
     """Run checks at `head` through the release's `merge_queue.py run-checks`, the way the queue runs them, and return
     the records it prints with the run's whole time. Its refusal stops here with its own reason. Each check claims
     machine slots there and waits while the machine is full, unless `now_why` steps off that default: what run-checks
     says on stderr, its waiting lines among it, reaches this command's stderr as it arrives, while its stdout is read
-    as one JSON document. It inherits this process's environment, so a claim this command runs under is its too."""
+    as one JSON document. It inherits this process's environment, so a claim this command runs under is its too. Its
+    claims name this delivery and `story`, and it writes `run`'s progress file."""
+    delivery = getattr(c, "delivery", None)
     argv = [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/merge_queue.py"), "--repo", str(repo()),
             "--remote", c.remote, "--base", c.base_branch, "run-checks", "--head", head, "--checks", ",".join(ids),
             *(["--now", "--why", now_why] if now_why is not None else []),
-            *(["--tests", ",".join(tests)] if tests is not None else [])]
+            *(["--tests", ",".join(tests)] if tests is not None else []),
+            *(["--delivery", delivery] if delivery else []), *(["--story", story] if story else []),
+            *(run.flags() if run is not None else [])]
     started = time.time()
     proc = subprocess.Popen(argv, cwd=repo(), text=True, start_new_session=True, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
@@ -4751,10 +4938,13 @@ def check(args) -> None:
     why = now_and_why(args)
     head = clean_head()
     tests = None if args.tests is None else [name.strip() for name in args.tests.split(",") if name.strip()]
-    records, seconds = check_runs(c, head, ids, now_why=why, tests=tests)
-    with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
-        for record in records:
-            kept.write(json.dumps(record, sort_keys=True) + "\n")
+    with lane_run(c, key, "check", head, lambda: checks_run_for(c, head, ids)) as shown:
+        records, seconds = check_runs(c, head, ids, now_why=why, tests=tests,
+                                      story=key if key in getattr(c, "stories", {}) else None, run=shown)
+        with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
+            for record in records:
+                kept.write(json.dumps(record, sort_keys=True) + "\n")
+        shown.took(records)
     for record in records:
         print(f"check {record_line(record)}; {check_median(c, record['check'])}")
         if hint_line(record):
@@ -5079,9 +5269,8 @@ def record_reasons(runner, record: dict, name: str, tree: str, binding: dict, ow
     return runner.applies(record, check, tree, binding, None, own=own)
 
 
-def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -> tuple[dict, bool]:
-    """Run the binding's guards at HEAD through run-checks, before the repository's gates, reusing a guard's latest
-    record at this tree when it applies. Prints each guard's result and median, and the prepare time."""
+def guards_to_run(c, key: str, head: str, tree: str) -> tuple[dict, list[str]]:
+    """The binding's guards whose latest record at this tree applies, by id with that record, and those to run."""
     ids = guard_ids(c.binding)
     kept = kept_records(review_dir(key))
     reused, run_ids = {}, []
@@ -5094,7 +5283,17 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
                 reused[name] = latest
             else:
                 run_ids.append(name)
-    records, seconds = check_runs(c, head, run_ids, now_why=now_why) if run_ids else ([], 0.0)
+    return reused, run_ids
+
+
+def gate_guards(c, key: str, head: str, guards: tuple[dict, list[str]], now_why: str | None,
+                run: LaneRun | NoLaneRun) -> tuple[dict, bool]:
+    """Run the binding's guards at HEAD through run-checks, before the repository's gates, reusing the records
+    `guards_to_run` found. Prints each guard's result and median, and the prepare time."""
+    ids, (reused, run_ids) = guard_ids(c.binding), guards
+    records, seconds = check_runs(c, head, run_ids, now_why=now_why, story=key, run=run) if run_ids else ([], 0.0)
+    if run_ids:
+        run.took(records)
     ran = {record["check"]: record for record in records}
     for name in ids:
         record = reused.get(name) or ran[name]
@@ -5142,6 +5341,32 @@ def gate(args) -> None:
     head = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
     git("fetch", "-q", c.remote, c.base_branch)
+    to_run = guards_to_run(c, key, head, tree) if guard_ids(c.binding) and not args.skip_guards else ({}, [])
+    with lane_run(c, key, "gate", head, lambda: gate_total(c, head, to_run[1])) as shown:
+        run_gates(args, c, key, head, tree, now_why, to_run, shown)
+
+
+def gate_groups(gates: list[dict]) -> list[list[dict]]:
+    """The gates as `gate` runs them: each run of gates named by id together, in one run-checks, every other alone."""
+    groups: list[list[dict]] = []
+    for g in gates:
+        if g.get("check") and groups and groups[-1][0].get("check"):
+            groups[-1].append(g)
+        else:
+            groups.append([g])
+    return groups
+
+
+def gate_total(c, head: str, guards: list[str]) -> int:
+    """How many checks a gate run has: the guards it runs and its gates, with what each run-checks adds to them."""
+    return (checks_run_for(c, head, guards) if guards else 0) + sum(
+        checks_run_for(c, head, [g["check"] for g in group]) if group[0].get("check") else 1
+        for group in gate_groups(c.gates))
+
+
+def run_gates(args, c, key: str, head: str, tree: str, now_why: str | None, to_run: tuple[dict, list[str]],
+              run: LaneRun | NoLaneRun) -> None:
+    """The run of a `gate`: its guards, then its gates, into gates.json, telling `run` where it is."""
     results, passed, built = [], True, False
     build_argv = (c.in_app or {}).get("build", {}).get("argv")
     guards = None
@@ -5149,21 +5374,21 @@ def gate(args) -> None:
         guards = {"ids": guard_ids(c.binding), "skipped": True, "why": args.why.strip()}
         print(f"guards skipped: {guards['why']}")
     elif guard_ids(c.binding):
-        guards, passed = gate_guards(c, key, head, tree, now_why)
+        guards, passed = gate_guards(c, key, head, to_run, now_why, run)
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
             if format_failed(c, [r["check"] for r in guards["records"] if r["result"] == "failed"]):
                 print(format_line(c, key))
-    gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
-    while gates and (passed or args.keep_going):
-        if gates[0].get("check"):
+    groups = gate_groups(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
+    for group in groups:
+        if not (passed or args.keep_going):
+            break
+        if group[0].get("check"):
             # Gates named by id, one after another, run in one run-checks call: one prepared checkout for them all.
-            group = []
-            while gates and gates[0].get("check"):
-                group.append(gates.pop(0))
             print(f"gate {', '.join(g['id'] for g in group)}: run-checks at {head[:10]}", flush=True)
-            records, _ = check_runs(c, head, [g["check"] for g in group], now_why=now_why)
+            records, _ = check_runs(c, head, [g["check"] for g in group], now_why=now_why, story=key, run=run)
+            run.took(records)
             by_id = {record["check"]: record for record in records}
             for g in group:
                 record = by_id[g["check"]]
@@ -5179,11 +5404,12 @@ def gate(args) -> None:
                 if code != 0:
                     passed = False
             continue
-        g = gates.pop(0)
+        g = group[0]
         argv = expand_argv(g["argv"], base=c.base_ref, key=key, delivery=c.delivery)
         started = time.time()
         print(f"gate {g['id']}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
         limit = g.get("timeoutSeconds", 1800)
+        run.checking(g["id"])
         code, out, timed_out = run_bounded_group(argv, repo() / g.get("cwd", "."), limit)
         elapsed = time.time() - started
         seconds = round(elapsed)
@@ -5206,6 +5432,7 @@ def gate(args) -> None:
         record = checkout_record(c, g, head, tree, code, elapsed)
         results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped, **kept,
                         "record": {**record, **stopped}})
+        run.took([{"check": g["id"], "result": "passed" if code == 0 else "failed", "seconds": round(elapsed, 3), **kept}])
         verdict = "ok" if code == 0 else f"TIMED OUT at its {limit}s limit after" if timed_out else "FAILED in"
         said = [*tail, *failure_words(kept), *([f"its whole output: {kept['log']}"] if kept else [])]
         print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(said)))
@@ -9761,6 +9988,7 @@ def granted_lines(c, key: str, lane: str, merge: str, head: str, base_commits: l
 def handoff(args) -> None:
     c = cfg()
     key = c.require(args.key)
+    close_dead_lane_runs(c, key)
     lane = c.lane_of(key)
     if args.no_change:
         no_change_handoff(c, key, lane, args)
@@ -26256,6 +26484,7 @@ class Supervisor:
                  ("grants", lambda: auto_grant_step(c)),
                  ("planView", lambda: planning_plan_step(c)),
                  ("lenses", lambda: journal_lens_returns(c)),
+                 ("laneRuns", lambda: "; ".join(close_dead_lane_runs(c)) or "none"),
                  ("finish", lambda: journal_finish_met(c, load_state())),
                  ("deferrals", lambda: deferral_breaches(c, load_state())),
                  ("peerWaits", lambda: write_peer_waits(c)), ("laneChanges", lambda: write_lane_changes(c)),
@@ -29832,7 +30061,7 @@ SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "
                 "finish": "delivery", "starts": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
-                "peerWaits": "every", "laneChanges": "every", "needs": "every", "render": "every", "latest": "every",
+                "peerWaits": "every", "laneChanges": "every", "laneRuns": "every", "needs": "every", "render": "every", "latest": "every",
                 "card": "delivery"}
 
 

@@ -119,6 +119,35 @@ class LedgerCase(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "Windows is not validated")
+class ClaimNamesTests(LedgerCase):
+    """A claim names whose it is, and its holder hears of it before it waits."""
+
+    def test_a_turns_claim_names_every_story_and_any_other_has_no_such_field(self) -> None:
+        turn = self.request(1, "turn", kind="check", delivery="D", stories=["A-1", "A-2"])
+        plain = self.request(1, "plain", kind="check", delivery="D", story="A-3")
+        claims = {claim["id"]: claim for claim in self.ledger.reading()["running"]}
+        self.assertEqual(claims[turn.id]["stories"], ["A-1", "A-2"])
+        self.assertNotIn("stories", claims[plain.id])
+        self.assertEqual((claims[plain.id]["delivery"], claims[plain.id]["story"]), ("D", "A-3"))
+        self.assertShapes()
+
+    def test_acquire_tells_of_the_claim_before_it_waits_and_gives_up_the_claim_when_the_telling_fails(self) -> None:
+        holder = self.request(4, "holder")
+        told: list = []
+
+        def enqueued(claim) -> None:
+            told.append((claim.admitted, claim.record["state"]))
+            holder.release()
+
+        with self.ledger.acquire("run", "later", slots=1, enqueued=enqueued) as claim:
+            self.assertTrue(claim.admitted)
+        self.assertEqual(told, [(False, "waiting")])
+        with self.assertRaises(RuntimeError):
+            self.ledger.acquire("run", "broken", slots=1, enqueued=mock.Mock(side_effect=RuntimeError))
+        self.assertEqual(self.files(), [])
+
+
+@unittest.skipIf(os.name == "nt", "Windows is not validated")
 class AdmissionTests(LedgerCase):
     def test_a_full_machine_makes_a_claim_wait_and_names_the_holder(self) -> None:
         self.ledger.record_cost(None, "run", "suite", run(600, 2400))
@@ -476,7 +505,9 @@ class AdmissionTests(LedgerCase):
         turn.resize(2)
         self.assertEqual(self.ledger.reading()["waiting"][0]["slots"], 2)
         # A new label at the same slots is still written.
-        self.assertTrue(turn.resize(2, label="turn: a, b, c", story="c"))
+        self.assertTrue(turn.resize(2, label="turn: a, b, c", story="c", stories=["a", "b", "c"]))
+        self.assertEqual(next(claim["stories"] for claim in self.ledger.reading()["waiting"] if claim["id"] == turn.id),
+                         ["a", "b", "c"])
         self.assertEqual([(claim["slots"], claim["label"], claim["story"]) for claim in self.ledger.reading()["waiting"]
                           if claim["id"] == turn.id], [(2, "turn: a, b, c", "c")])
         holder.release()

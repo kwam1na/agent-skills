@@ -3731,6 +3731,34 @@ def patch(
     return updated
 
 
+# A lane's gate or check run: its start, and the end that answers it.
+LANE_RUN_STARTED, LANE_RUN_FINISHED = "lane.run.started", "lane.run.finished"
+
+
+def open_lane_run(entries: list[dict], subject: str | None, run: str) -> dict | None:
+    """The ``lane.run.started`` of ``subject``'s run ``run`` while no ``lane.run.finished`` answers it, or None."""
+    start = next((entry for entry in reversed(entries) if entry["kind"] == LANE_RUN_STARTED
+                  and entry["subject"] == subject and entry["data"]["run"] == run), None)
+    if start is None or any(entry["kind"] == LANE_RUN_FINISHED and start["id"] in entry.get("answers", ())
+                            for entry in entries):
+        return None
+    return start
+
+
+def _require_open_lane_run(directory: Path, current: dict, entries: list[dict], *, data: dict,
+                           answers: list[int] | None, lane: str | None, subject: str | None) -> None:
+    """A run ends once, and only the seat that started it ends it. The caller holds the state lock over this and the
+    append, so of two writers that both found a killed run open, the second is refused and writes nothing."""
+    start = open_lane_run(entries, subject, data.get("run"))
+    if start is None or list(answers or ()) != [start["id"]]:
+        raise StateError("lane_run_closed", f"{subject} has no run {data.get('run')} still open that this entry answers")
+    if start["lane"] != lane:
+        raise StateError("writer_not_owned", f"run {data['run']} was {start['lane']}'s, not {lane}'s")
+    collab = collab_of(current)
+    if collab is not None and start["data"].get("seat") != local_seat(directory, collab["key"]):
+        raise StateError("lane_run_not_owned", f"run {data['run']} is seat {start['data'].get('seat')}'s to end")
+
+
 @writer_operation
 def append_journal(
     directory: Path,
@@ -3767,15 +3795,20 @@ def append_journal(
             if held:
                 raise StateError("scope.not_held", "; ".join(held))
         if writer == "lane":
-            # A lane also notes the gaps it meets on its own story, as they happen.
-            if kind not in LANE_REVIEW_KINDS and kind not in (AUTHORIZATION_KIND, "gap.noted"):
+            # A lane also notes the gaps it meets on its own story, and its gate and check runs, as they happen.
+            if kind not in LANE_REVIEW_KINDS and kind not in (AUTHORIZATION_KIND, "gap.noted", LANE_RUN_STARTED,
+                                                              LANE_RUN_FINISHED):
                 raise StateError("writer_not_owned", f"a lane journals only its review ({', '.join(LANE_REVIEW_KINDS)}), "
-                                 f"its own {AUTHORIZATION_KIND} and the gaps it notes; the tool journals its hand-off")
+                                 f"its own {AUTHORIZATION_KIND}, its runs and the gaps it notes; the tool journals its "
+                                 "hand-off")
+        if writer == "lane" and kind != LANE_RUN_FINISHED:  # a run's end is its start's, whoever holds the story now
             owner = next((entry.get("assignedLane", entry["lane"]) if entry["stage"] == "stopped" else entry["lane"]
                           for entry in [*current["queue"], *current.get("planned", [])] if entry["subject"] == subject), None)
             if lane is None or owner != lane:
                 raise StateError("writer_not_owned", f"{subject} is not {lane}'s work")
         entries = read_journal(directory)
+        if kind == LANE_RUN_FINISHED:
+            _require_open_lane_run(directory, current, entries, data=data, answers=answers, lane=lane, subject=subject)
         if kind == "review.lens.returned":
             # A lens returns once to each start of a round: a second return, journaled by another reader that saw the
             # same result, writes nothing.

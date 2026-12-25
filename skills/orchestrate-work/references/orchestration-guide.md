@@ -166,6 +166,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | --- | --- |
   | `lane.assigned` | `assignment.queued` |
   | `review.round` | `review.started` |
+  | `lane.run.finished` | `lane.run.started` |
   | `candidate.handed` | `candidate.stopped` |
   | `handoff.requeued` | `candidate.stopped` |
   | `base.repaired` | `base.broken` |
@@ -201,6 +202,19 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
   only spaces. Give them with `--text` and `--why`.
+- **A kind may be left out of a lane's line.** `"laneLine": false` on a kind says that its entries tell nothing of how
+  far the lane's story has got, so a view choosing the entry a lane's line shows passes over it. The flag has no other
+  value: a kind without it takes the line, and so does a new one. It is set on every bookkeeping kind but
+  `review.lens.returned` and `turn.joined`, which do say where a story is, and on `gap.noted`, `hook.held`,
+  `peer.merged`, `message.received` and `message.sent`.
+- **A lane's run is two entries, whatever it runs.** run-delivery's `gate` and `check` journal `lane.run.started`
+  (`run`, `kind`, `head`, `total`, and `seat` on a shared record) and one `lane.run.finished` answering it, with every
+  check's result. "A lane's run as it goes" says what happens between them.
+- **A lane's run ends once.** A `lane.run.finished` is refused with `lane_run_closed`, and nothing is written, unless
+  it answers a `lane.run.started` of the same subject and `run` that nothing has answered yet. The state tool reads
+  that under the lock it appends under, so of several that find a killed run open, one closes it. Another lane's end is
+  refused with `writer_not_owned`, and on a shared record another seat's with `lane_run_not_owned`; a run's own lane
+  may end it after the story moved on.
 - **A lens returns once to each start of a round.** A `review.lens.returned`
   whose subject, `round` and `lens` match one journaled since that subject's
   latest `review.started` is refused with `lens_return_duplicate`, and nothing
@@ -266,6 +280,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.recorded` | None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views. | nowhere | - |
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
 | `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
+| `lane.run.started` | None: the run shows in the record and the views while it goes. | nowhere | - |
+| `lane.run.finished` | None: the hand-off's own update names the checks the lane ran, and the run shows in the record and the views. | nowhere | - |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
 | `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views, which name each note. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
@@ -1264,6 +1280,12 @@ when it refuses: the head is not a commit, its tree has no valid binding for
 this base, a check is unknown, a check needs a placeholder other than
 `{treeSha}` and `{workRoot}`, or git fails.
 
+Its claims on the machine name the `--delivery` and `--story` it is given.
+With `--progress FILE` it keeps that file saying where it is, as "A lane's run
+as it goes" describes; `--progress-run ID` names the run the file must hold,
+so a run whose file a later one took leaves it alone. A file it can't read or
+write changes no result and no exit code.
+
 A check and a `prepare` step get a declared environment, in the queue as in
 `run-checks`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG` and
 every `LC_*` name, the names the binding lists in `inherit`, then the binding's
@@ -1663,6 +1685,9 @@ python3 -B <skill>/scripts/machine.py admit <claim id> --why W
 python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
 ```
 
+- **Names.** A claim made in a delivery names it in `delivery` and its story in `story`. A queue turn's claim names every
+  story the turn lands in `stories`, and in `story` too when there is one; a candidate that joins the waiting turn is
+  added. A claim without `stories` has no such field.
 - **Defaults.** `run` claims its slots and waits while the machine is full, for as long as it takes unless
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
@@ -1687,6 +1712,38 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   the waiters in order and the last five overrides with their reasons. With no live claim and no override in the
   history the section is left out, and a ledger that can't be read is shown as unavailable. A ledger that can't be
   used never stops a run: the command says so and runs unclaimed.
+
+### A lane's run as it goes
+
+While a story's `gate` or `check` runs, one JSON file in the record's `lane-runs` folder, named for the story, says
+where the run is. run-delivery writes it, and `run-checks`, given `--progress`, goes on writing it from its own process.
+It is local to the machine, never journalled and never carried. Its fields:
+
+| Field | What it says |
+| --- | --- |
+| `version` | the shape, "lane-run/1"; a reader takes a file of any other for no run |
+| `run`, `story`, `kind`, `head`, `startedAt` | the run its `lane.run.started` entry names, `gate` or `check`, the head it runs at and when it began |
+| `pid`, `pidStarted` | the command's own process and when that process started, so a pid another process took since is told apart |
+| `total`, `done`, `results` | how many checks the run holds, its prerequisites and guards counted and a guard's reused pass not; how many ended; and each one's result |
+| `preparing` | true from the start until a check may start: the checkout and the prepare steps |
+| `check` | the check in hand, `{id, startedAt, usualSeconds}`, or null; `usualSeconds` is what the machine ledger measured the check to take, left out until it has |
+| `waiting` | the check waiting for machine slots, `{check, slots, since}`, or null |
+| `advancedAt` | when the run last got further: it began, preparation ended, or a check started or ended. A wait for slots doesn't move it |
+| `finishedAt` | when the run ended, present once it has |
+| `displaced` | earlier runs of the story still open when a later one took the file, each as its own file last stood; left out when there are none |
+
+A result is `{check, result, seconds, failing, more}`: `failing` names at most ten failing tests and `more` counts the
+rest, each present only when there are some, and `partial` is true for a run of some of a check's tests. It never holds
+output or a log's path. The `lane.run.finished` entry holds the same results, `failed` naming the checks that didn't
+pass, and its `result` is `passed`, `failed`, or `stopped` for a run that ended with no verdict: killed, interrupted, or
+refused, as when `HEAD` moved under a `gate`. A stopped run also says `stopped: true`. A `check` names the head it began
+at, whatever the checkout holds by the time it ends. The file stays after the run, until the story's next run takes it.
+
+A run whose process is gone before it journaled its end is ended by whichever comes first: the story's next `gate` or
+`check`, its hand-off, or the supervisor's next pass. The entry takes the results from the file. A run with no file, or
+one that can't be read, stays open, and so does a run whose process still lives. On a shared record a seat ends only the
+runs it started. Neither the file nor the entries ever change a run: one that can't be written is said on stderr, and
+the run's result and exit code stand. The delivery's own key, which the lead checks, is no story and has neither.
 
 ### Leases
 

@@ -12655,13 +12655,15 @@ class MachineClaimQueueTests(MergeQueueTestCase):
             waited.extend(self.turns())
             self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
             self.until(lambda: self.turns()[0]["label"] == "queue turn: feature, second")
+            self.assertEqual(self.turns()[0]["stories"], ["feature", "second"])
 
         results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
         self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
                          [result.document()["stop"] for result in results])
         self.assertEqual(turns, [("batch", ["feature", "second"])])
         [first] = waited
-        self.assertEqual((first["slots"], first["label"], first["story"]), (1, "queue turn: feature", "feature"))
+        self.assertEqual((first["slots"], first["label"], first["story"], first["stories"]),
+                         (1, "queue turn: feature", "feature", ["feature"]))
         # The claim that waited is the one admitted, keeping its place, resized and relabelled for the batch.
         [admitted] = self.admissions()
         self.assertEqual((admitted["claim"], admitted["slots"], admitted["label"], admitted["story"]),
@@ -12958,6 +12960,77 @@ class RunChecksClaimTests(MergeQueueTestCase):
         reason = subprocess.run([*base, "--why", "w"], capture_output=True, text=True, timeout=120)
         self.assertEqual(reason.returncode, 2)
         self.assertIn("--why goes with --now", reason.stderr)
+
+    def test_a_run_says_where_it_is_as_each_check_claims_starts_and_ends_and_its_claims_say_whose_they_are(self) -> None:
+        MachineClaimQueueTests.capacity(self, 1)
+        ledger = queue.machine.Ledger(self.machine_directory, stderr=io.StringIO())
+        path, seen = self.directory / "lane-runs/APP-1.json", self.directory / "seen.json"
+        # The first check copies the file as it stands while it runs; the second needs one that fails, so it is skipped.
+        looks = {"id": "looks", "argv": [PY, "-c", "import shutil, sys; shutil.copy(*sys.argv[1:])", str(path), str(seen)],
+                 "cwd": ".", "reasons": ["probe"], "prerequisites": []}
+        fails = {**looks, "id": "fails", "argv": [PY, "-c", "for n in range(25): print('FAIL: test_%02d' % n)\nraise SystemExit(1)"]}
+        skipped = {**looks, "id": "skipped", "prerequisites": ["fails"]}
+        adopter = self.adopter({"alwaysRun": [looks], "fallback": [fails, skipped],
+                                "checkOutput": {"failurePattern": r"^FAIL: (?P<id>\S+)"}})
+        ledger.record_cost(queue.machine.repository_identity(adopter.operator), "check", "looks",
+                           queue.machine.Measured(0, 40.0, 40.0, "passed"))
+        holder = ledger.acquire("run", "full", slots=1)
+        self.addCleanup(holder.release)
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        run_ = queue.RunProgress.begin(path, kind="check", total=3)
+        self.assertEqual((run_.document["preparing"], run_.document["done"]), (True, 0))
+        begun = "2026-01-01T00:00:00Z"
+        run_.write(advancedAt=begun)
+        done = subprocess.Popen([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.operator), "--remote",
+                                 "origin", "--base", "main", "run-checks", "--head", head, "--checks", "looks,skipped",
+                                 "--delivery", "D-1", "--story", "APP-1", "--progress", str(path), "--progress-run",
+                                 run_.document["run"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (done.poll() is None and done.kill(), done.wait(30), done.stdout.close(), done.stderr.close()))
+        MachineClaimQueueTests.until(lambda: (queue.read_run_progress(path) or {}).get("waiting") or done.poll() is not None)
+        self.assertIsNone(done.poll(), done.poll() is not None and done.communicate())
+        waits = queue.read_run_progress(path)
+        self.assertEqual((waits["preparing"], waits["check"], waits["done"], waits["total"]), (False, None, 0, 3))
+        [claim] = ledger.reading()["waiting"]
+        self.assertEqual(waits["waiting"], {"check": "looks", "slots": 1, "since": claim["enqueuedAt"]})
+        self.assertEqual((claim["delivery"], claim["story"], "stories" in claim), ("D-1", "APP-1", False))
+        self.assertGreater(waits["advancedAt"], begun, "preparation ended, which advances the run")
+        holder.release()
+        out, err = done.communicate(timeout=120)
+        self.assertEqual(done.returncode, 1, err)
+        held = json.loads(seen.read_text())
+        self.assertEqual((held["check"]["id"], held["check"]["usualSeconds"], held["waiting"], held["done"]),
+                         ("looks", 40.0, None, 0))
+        ended = queue.read_run_progress(path)
+        self.assertEqual((ended["run"], ended["check"], ended["waiting"], ended["preparing"], ended["done"]),
+                         (run_.document["run"], None, None, False, 3))
+        records = {record["check"]: record for record in json.loads(out)}
+        self.assertEqual(ended["results"], [
+            {"check": "looks", "result": "passed", "seconds": records["looks"]["seconds"]},
+            {"check": "fails", "result": "failed", "seconds": records["fails"]["seconds"],
+             "failing": [f"test_{n:02d}" for n in range(10)], "more": 15},
+            {"check": "skipped", "result": "skipped"}])
+        self.assertNotIn("logs", path.read_text())
+
+    def test_a_progress_file_that_cannot_be_written_changes_nothing_and_a_later_runs_is_left_alone(self) -> None:
+        adopter = self.adopter()
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        ran = lambda progress: queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                                checks=["fallback"], progress=progress)
+        blocked = self.directory / "a-file"
+        blocked.write_text("not a folder")
+        self.assertEqual([record["result"] for record in ran((blocked / "APP-1.json", None))], ["passed"])
+        path = self.directory / "lane-runs/APP-1.json"
+        later = queue.RunProgress.begin(path, kind="gate", total=2)
+        before = path.read_bytes()
+        self.assertEqual([record["result"] for record in ran((path, "an-earlier-run"))], ["passed"])
+        self.assertEqual(path.read_bytes(), before)
+        # With no run named it says where it is in whatever run the file names; with no file, it is a run of its own.
+        ran((path, None))
+        self.assertEqual((queue.read_run_progress(path)["run"], queue.read_run_progress(path)["done"]),
+                         (later.document["run"], 1))
+        path.unlink()
+        ran((path, None))
+        self.assertEqual([result["check"] for result in queue.read_run_progress(path)["results"]], ["fallback"])
 
     def test_a_measured_run_reads_its_output_as_text_mode_does(self) -> None:
         done = queue.run_process([PY, "-c", "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\r\\xff'); "
