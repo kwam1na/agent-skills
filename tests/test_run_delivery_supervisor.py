@@ -39,6 +39,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      node_environment, plan_delivery, setup_delivery, sh, stop_supervisors,
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
+from tests.test_run_delivery import lock_record  # (whether a process holds a lock, what it records)
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.quiet_git import quieten
@@ -468,6 +469,23 @@ def alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def stop_and_wait(fx: Fixture, seconds: float = 60) -> None:
+    """Stop the case's supervisor, then wait until it is gone and its lock is free, before anything starts another.
+    Guards against a start that runs beside the stopped supervisor: `stop_supervisors` reads the lock once, and
+    `write_lock` truncates and then writes it whenever the children change, so a read between the two finds no pid
+    and stops nothing; and a killed supervisor holds the lock until it has exited. So it stops again while the lock is
+    held, and fails naming the holder past the bound."""
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    def free() -> bool:
+        stop_supervisors(fx.tmp)
+        read = lock_record(lock)
+        return read is None or not read[0]
+    try:
+        wait_for(free, "the stopped supervisor gone and its lock free", seconds)
+    except AssertionError as error:
+        raise AssertionError(f"{error}: {lock} still held, recording {lock_record(lock)}") from None
 
 
 class PrivateQuestionRecovery(unittest.TestCase):
@@ -5735,7 +5753,10 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("lead-wait", out)
         self.assertNotIn("listening", out)
-        stop_supervisors(fx.tmp)
+        # Stopped, and gone with its lock free before the next start: a resume beside it is refused, exit 2.
+        first = settled_lock(fx)["pid"]
+        stop_and_wait(fx)
+        self.assertFalse(alive(first), first)
         # Assigned, a lane needs the lead to listen: the exact command, after the journal's last entry.
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
@@ -5773,6 +5794,8 @@ class LeadListenerTests(unittest.TestCase):
                                                                            f"--output={output}"]}))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        # The supervisor it started is a new one: the first is gone, never resumed beside.
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         assert_wakes_on(self, out, "FX-2")
         words = self.printed(out)
         after = int(words[words.index("--after") + 1])
