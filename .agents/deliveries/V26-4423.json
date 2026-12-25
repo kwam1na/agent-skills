@@ -306,6 +306,10 @@
         {
           "id": "v26-4446-3",
           "text": "A wake unread past a configured limit is an item in \"Needs you\" and is marked overdue at the operator's level, even while a listener's lease is live, and `lead-wake` clears it."
+        },
+        {
+          "id": "v26-4446-4",
+          "text": "On a host that passes a running command's lines on, `--follow` behaves as it does today."
         }
       ],
       "after": [
