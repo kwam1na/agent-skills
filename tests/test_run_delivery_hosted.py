@@ -887,6 +887,9 @@ class OwnedProcessTests(unittest.TestCase):
             result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=3)
         took=time.monotonic()-began;released.set()
         self.assertEqual(result['state'],'final-publication-pending')
+        # Both edges: load can only lengthen the close, so the lower edge never flakes, and it fails a close that
+        # gives up on the receipt before its own deadline.
+        self.assertGreaterEqual(took,3-.5,'the close gave up before its own deadline')
         self.assertLess(took,3+2,'the close ran past its own deadline')
         self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK),seconds=20)
         # A second close with no available credential still records its intent
