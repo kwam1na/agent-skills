@@ -23,7 +23,7 @@ A delivery spends its machine time on checks its change needs, once each, and a 
 - the full suite fits a budget with room to spare.
 
 This is a program plan. It names the epics, what each holds and the order they run in. Each epic gets its own plan in
-this folder, in the delivery format, before it is delivered. No ticket has been filed for this program.
+this folder, in the delivery format, before it is delivered.
 
 ## What it costs today
 
@@ -66,7 +66,7 @@ The tickets were checked against the code. Several no longer say what is left to
 | 1 | [V26-4420](steady-tests.md): Make every test hold on a busy machine | Each open load-sensitive test waits on a condition it controls, not a fixed window, and closes on evidence taken under load. Two faults found behind them are fixed in the product: the hosted server's late signal handler (V26-4391, with V26-4284) and the full-health lock file that names the last run during a queue hand-over (V26-4303). Starts by recording the program's baseline and closing the overtaken tickets. Items: V26-4388, V26-4389, V26-4328, V26-4267, V26-4278, V26-4407, V26-4297, V26-4405, V26-4160, V26-4280, V26-4264, V26-4275 with V26-4404 and V26-4266, V26-4277 with V26-4310, V26-4283; to close: V26-4282, V26-4092, V26-3705, V26-4166, V26-4268, V26-3929, V26-4257. | none |
 | 2 | Make the tools do less work | A watcher whose record hasn't moved reads no record and stays under 2% of a core. A supervisor pass and a queue run each read a fact once, and render only when an input changed. A command that names no delivery doesn't ask the tracker again about one already seen closed. Items: V26-4366, V26-4281, V26-4258. | none |
 | 3 | [V26-4422](check-selection.md): Propose the checks that read a change | A test counts as a reader through code, not prose. A binding can declare how its sources map to its tests, so the rule works outside this repository's layout. Tests that police text or git use are declared readers of what they police. Items: V26-4416, V26-4418, and the missing reader for `tests.test_run_delivery_tool_commits`, not filed. | none |
-| 4 | Reuse a result while it still holds | A slow check can list the files it needs and runs with only those present, so the queue can carry its pass over a base move that missed them. This repository lists its slow checks. A full-suite pass stands for any commit with the same tree. Items: V26-3812, V26-3610. | 3 |
+| 4 | Reuse a result while it still holds | A slow check can list the files it needs and runs with only those present, so the queue can carry its pass over a base move that missed them. This repository lists the slow checks where it pays. A full-suite pass stands for any commit with the same tree. Items: V26-3812, V26-3610. | 3 |
 | 5 | [V26-4423](show-running.md): Show what is running and what it waits for | A lane's gates and checks show while they run, with progress, an estimate and the check in hand, and an advancing run isn't called quiet. The line map and hub show the machine: its load, its slots in use, what runs and what waits, and a story held up by it says so with its place in line. A stale page stops its clocks. Items: V26-4300 with V26-4415, V26-4299, V26-4270 with V26-3685, V26-4414. | none |
 | 6 | Bring the full suite inside a budget with headroom | The suite's own time comes down until it passes its target on the reference machine, and growth is caught per change, not at a release. Carries V26-4302, an existing epic whose title and target still say 1,740s. | 1, 2 |
 
@@ -122,21 +122,21 @@ Proposed line on the hub. The other three are filed too: epic 2 is V26-4421, epi
 
 ### 4. Reuse a result while it still holds
 
-- **List, and run with nothing else.** A check that lists its files runs in a repository that holds no others, so a pass
-  shows the list was enough, whatever language read the files. The operator chose this on 2026-12-25 over having each check
+- **List, and run with nothing else.** A check that lists its files runs in a repository that holds no others, so it fails
+  without a file it needs, whatever language reads it. The operator chose this on 2026-12-25 over having each check
   report its reads. A trial showed reports missing what a child process reads, and one module behind nearly all the
   avoidable time.
 - **Unknown stays unknown.** A check with no list runs again as today. A folder in a list covers what is added to it, so an
   added file runs the check again.
-- **The safety net.** A reused pass is checked again before code reaches the default branch, by a rerun at the
-  integration head or by full health there. The `focused` posture runs no full health after a merge, so it needs the
+- **The safety net.** A reused pass is checked again before code reaches the default branch, by a rerun in a
+  whole checkout at the integration head or by full health there. The `focused` posture runs no full health after a merge, so it needs the
   first.
 - **Two machines.** Reuse already compares host facts, so a pass on one machine doesn't stand on the other. This epic
   keeps that. Loosening it is a separate decision.
 - **The release rule.** V26-3610 changes what a tag may rest on, so it edits `AGENTS.md` and needs the operator's word.
   A differing byte, or a run recorded without a tree, covers nothing.
 - **Mostly** `applies`, `path_reasons`, `carry_plan` and `run-checks` in `merge_queue.py`, `lead_suite`, the binding
-  schema and new read-set adapters.
+  schema and the run that holds only the listed files.
 
 ### 5. Show what is running and what it waits for
 
@@ -274,7 +274,7 @@ The program is complete when all six epics are on main, a release carrying them 
 - the replayed stories' proposals lose no check that caught a recorded or planted defect, and the 61-check story's
   proposal is at least halved;
 - a check whose listed files a base move missed is carried by the queue in this repository's own delivery, and one whose
-  files it touched, by adding one to a listed folder included, runs again; a check that reads an unlisted file, only
+  files it touched, by adding one to a listed folder included, runs again; a check that needs an unlisted file, only
   through a child process included, fails until it is listed; and a planted wrong carry, a check that polices a folder its
   list omits, is caught by the whole run at the integration head before the default branch;
 - a lane's check run is readable on the line map and the hub while it runs, on both machines;

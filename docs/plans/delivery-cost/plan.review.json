@@ -2,8 +2,8 @@
   "schemaVersion": "plan-review-evidence/1",
   "writtenBy": "run-delivery plan-review",
   "plan": "docs/plans/delivery-cost/plan.md",
-  "planSha256": "d7ba6c9fd0f78ad5f5a2a1166a3c3299e93e51bc6cfe0a5f8a358cbc6c326a07",
-  "planCommit": "246f504d1700e3ef399b89eddc3925a820824d32",
+  "planSha256": "8e5d0b9c4b01745076030a28d36e7f506a645ff3a6e6a9aa660ef809b41e80d1",
+  "planCommit": "9e581add2af66132c4624ed101e29846aba36090",
   "outcome": "unanimous-alignment",
   "requiredLenses": [
     "lens.outcome-correctness",
@@ -32,97 +32,84 @@
       "startedAt": "2026-12-24T13:34:10.047548Z",
       "finishedAt": "2026-12-24T13:35:03.751990Z",
       "open": []
+    },
+    {
+      "round": 3,
+      "candidate": "9e581add2af66132c4624ed101e29846aba36090",
+      "outcome": "aligned",
+      "startedAt": "2026-12-25T15:26:52.993228Z",
+      "finishedAt": "2026-12-25T15:29:16.339902Z",
+      "open": []
     }
   ],
   "reviews": [
     {
       "lens": "lens.outcome-correctness",
-      "round": 2,
+      "round": 3,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.outcome-correctness",
         "subjectRef": "delivery-cost.plan",
-        "candidateRef": "246f504d1700e3ef399b89eddc3925a820824d32",
-        "round": 2,
+        "candidateRef": "9e581add2af66132c4624ed101e29846aba36090",
+        "round": 3,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [
-          {
-            "id": "outcome-correctness-r1-1",
-            "state": "fixed",
-            "resolution": "Decision 1 now lowers `wallSeconds` to the target plus at least 10% headroom, 3,300s for a 3,000s target, and the operator confirms both numbers (docs/plans/delivery-cost/plan.md:221-225). The finish line requires the run inside the target with `wallSeconds` lowered to the budget above it (docs/plans/delivery-cost/plan.md:263-264). The approval condition is met."
-          },
-          {
-            "id": "outcome-correctness-r1-2",
-            "state": "fixed",
-            "resolution": "The release section now names epic 3's default Python rule as the one exception to today's behaviour, and says that release's notes state it (docs/plans/delivery-cost/plan.md:291-293). It no longer conflicts with epic 3's own section. The approval condition is met as written."
-          }
-        ],
+        "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA 84f80449b89f7d50e962d65ddf2ec758994cb380. Start check passed: HEAD was 246f504d1700e3ef399b89eddc3925a820824d32, the tree matched and `git status --porcelain` was empty. End check passed: the same tree, and an empty status.",
-          "Re-checked outcome-correctness-r1-1 and outcome-correctness-r1-2 against `git diff 044b94ad5e432a4c931a26af47d0676c93e15b0e..246f504d1700e3ef399b89eddc3925a820824d32`. Both are fixed on their approval conditions.",
-          "Reviewed the whole delta, which touches only docs/plans/delivery-cost/plan.md: the baseline's test ids, the replay's planted faults, folder listings as reads, the assertion rule, decision 1, the finish line and the adopter exception. No P0 or P1 defect was found in it.",
-          "The round 1 note on folder listings is answered: a listing or glob counts as a read of the folder, and the finish line tests it. The round 1 notes on the `serial` exemption, epics over budget before epic 6, and the count of position-reading tests stand as notes; none blocks approval.",
-          "P3 note: approval handoff 3 still says the operator confirms the suite target (docs/plans/delivery-cost/plan.md:318), while decision 1 has them confirm the target and the budget. Decision 1 is explicit, so no step is lost.",
+          "Reviewed tree SHA 03c9e1e8874fcb04f99a10eaab2fa78ebdf05d0e. Start check passed: HEAD was 9e581add2af66132c4624ed101e29846aba36090, the tree matched and `git status --porcelain` was empty. End check passed: the same tree, and an empty status.",
+          "Re-checked outcome-correctness-r1-1, closed in round 2: the budget still sits at least 10% above the target, and the finish line still asks for both (docs/plans/delivery-cost/plan.md:223-227, 265-266). The delta doesn't touch either.",
+          "Re-checked outcome-correctness-r1-2, closed in round 2: the release section still names epic 3's default rule as the one exception (docs/plans/delivery-cost/plan.md:292-294). It still holds.",
+          "Reviewed the plan's delta from 246f504d1700e3ef399b89eddc3925a820824d32: the approved status, the links for epics 1, 3 and 5, and epic 4's change from reported reads to listed files, in its row, section, finish line and release text. The commit range also holds merged code and other plans; those are not the subject, and were not reviewed as such.",
+          "The changed outcome holds together. An unlisted check runs again as today, a listed folder covers added files, and a list that is wrongly short is caught by a whole run at the integration head, with a planted case in the finish line (docs/plans/delivery-cost/plan.md:125-133, 276-279). Epic 4's draft plan, read for consistency only, has a decision and a finish-line entry for each of these (docs/plans/delivery-cost/reuse-results.md:97-128, 170-185).",
+          "Confirmed in code: a check's read set is known only when every readers entry naming it is `complete`, otherwise the tree difference stops reuse (skills/orchestrate-work/scripts/merge_queue.py:879-885), and this repository's binding declares neither `complete` nor `unread`. The plan's account of why nothing carries is right.",
+          "P2 note: the plan says a pass \"shows the list was enough\" and that a check reading an unlisted file fails until it is listed (docs/plans/delivery-cost/plan.md:125-126, 277-278). A check that polices a folder passes without the unlisted files, as the next finish-line clause itself plants. Not filed, because the required whole run bounds the harm. Saying \"a check that needs an unlisted file\" would make the clauses agree.",
+          "P2 note: the safety net says \"a rerun at the integration head\" (docs/plans/delivery-cost/plan.md:131-133). A rerun with only the listed files would repeat the same wrong pass. The finish line says \"the whole run\", so the outcome is held; the section should say \"a whole rerun\".",
+          "P3 note: the row says this repository lists its slow checks (docs/plans/delivery-cost/plan.md:69), while epic 4's draft lets a slow check go unlisted with a recorded reason and leaves the hosted checks out (docs/plans/delivery-cost/reuse-results.md:131-133, 156). The epic's plan is the narrower statement.",
+          "P3 note: three lines are stale after the delta. \"No ticket has been filed for this program\" (docs/plans/delivery-cost/plan.md:26) contradicts the filed epics (docs/plans/delivery-cost/plan.md:73-74). \"New read-set adapters\" (docs/plans/delivery-cost/plan.md:139) belongs to the dropped method. The rule that a row is keyed once its epic has a plan file (docs/plans/delivery-cost/plan.md:73) isn't followed for epic 4, whose draft is in the folder; earlier epics were linked at approval.",
+          "P3 note: the front matter says approved on 2026-12-24 (docs/plans/delivery-cost/plan.md:8-9), but epic 4's text changed on 2026-12-25. Epic 4's draft asks the operator to approve that change (docs/plans/delivery-cost/reuse-results.md:327), so the step isn't lost.",
+          "Not verified: the trial and timing figures behind the new method, and the tracker's record of the filed epics.",
+          "Docs response judged: it still covers the changed epic, through the orchestration guide and run-delivery page for reuse, `docs/own-deliveries.md` and `AGENTS.md` (docs/plans/delivery-cost/plan.md:298-300).",
           "Model class: Claude Opus 5.6. Realization basis: host-convention. Limitation: this ran as a native subagent with no progress or permission signals exposed. No test, sensor or mutant was run, because the brief scopes none.",
           "Approval conditions: no finding is raised this round, so none is outstanding."
         ]
       },
-      "resultSha256": "aa0050a38c2906cb55576d693e9aab9d03ccd51d29cc271e0f86df5e0e560207"
+      "resultSha256": "a6a229ffbd069edb322a567ca29553b483d97a5bd4a57ba8ca2115f5846f3157"
     },
     {
       "lens": "lens.adversarial-testing",
-      "round": 2,
+      "round": 3,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.adversarial-testing",
         "subjectRef": "delivery-cost.plan",
-        "candidateRef": "246f504d1700e3ef399b89eddc3925a820824d32",
-        "round": 2,
+        "candidateRef": "9e581add2af66132c4624ed101e29846aba36090",
+        "round": 3,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [
-          {
-            "id": "adversarial-testing-r1-1",
-            "state": "closed",
-            "resolution": "Adopted as written. The finish line now tests a read made only through a child process, a folder a base move adds a file to, and a planted wrong carry, with the reads chosen by the test (docs/plans/delivery-cost/plan.md:274-278). Epic 4 counts a folder listing or a glob as a read of the folder (docs/plans/delivery-cost/plan.md:127-128). An adapter that drops such a read and still says `complete` now fails."
-          },
-          {
-            "id": "adversarial-testing-r1-2",
-            "state": "closed",
-            "resolution": "Adopted as written. The replay states how many failures it holds that came through the caller rule, and plants a fault for each kind of code reference (docs/plans/delivery-cost/plan.md:111-115). The finish line covers a recorded or planted defect (docs/plans/delivery-cost/plan.md:272-273). A `caller_modules` that drops quoted commands or patch targets now loses a reader the replay names."
-          },
-          {
-            "id": "adversarial-testing-r1-3",
-            "state": "closed",
-            "resolution": "Adopted as written. The baseline records every test id run and skipped (docs/plans/delivery-cost/plan.md:79-81), the finish line requires each to run with no new skip apart from a listed, explained set (docs/plans/delivery-cost/plan.md:263-266), and epic 6's rule covers every test it changes, merges or removes (docs/plans/delivery-cost/plan.md:213-214)."
-          },
-          {
-            "id": "adversarial-testing-r1-4",
-            "state": "closed",
-            "resolution": "Adopted as written. The same watcher on the same record must notice a new entry, a stop, a retry and a removed record no later than the one at `145d96fb` (docs/plans/delivery-cost/plan.md:269-271), and each epic's own finish line must hold and prove the constraints stated here (docs/plans/delivery-cost/plan.md:282-283)."
-          }
-        ],
+        "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree 84f80449b89f7d50e962d65ddf2ec758994cb380. Start and end checks both passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty.",
-          "Delta derived with `git diff 044b94ad5e432a4c931a26af47d0676c93e15b0e..246f504d1700e3ef399b89eddc3925a820824d32`: one file, `docs/plans/delivery-cost/plan.md`, 33 lines added and 18 removed. All of it was read.",
-          "Re-check of carried findings: all four proposed changes were adopted as written, and each round 1 mutation now fails a finish-line case. All four are closed.",
-          "New in the delta, the budget above the target (docs/plans/delivery-cost/plan.md:221-225, docs/plans/delivery-cost/plan.md:263-264): the finish line holds the run to the target and also requires `wallSeconds` lowered, so neither leaving 3,900s in place nor passing only the looser budget satisfies it. No finding.",
-          "New in the delta, the exception for adopters that declare nothing (docs/plans/delivery-cost/plan.md:291-293): it matches epic 3's default rule (docs/plans/delivery-cost/plan.md:116), and the planted faults bound what else that rule may drop. No finding.",
-          "P3 note: the finish line compares test ids with epic 1's baseline, so a test added after it and later removed is not in that comparison. Epic 6's own rule covers such a test, through the clause that each epic's finish line proves its constraints.",
-          "P2 notes from round 1 stand as advice for the epic plans: more passes for a flake with a low failure rate, and cases for V26-3610's two refusals. Neither blocks approval.",
-          "The mutations are reasoned against the plan's text, not run, and kept to the plan's own claims. No test, probe or mutant was run, no file in the checkout was changed, and no subagent was started.",
+          "Reviewed tree 03c9e1e8874fcb04f99a10eaab2fa78ebdf05d0e. Start and end checks both passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty.",
+          "Delta derived with `git diff 246f504d1700e3ef399b89eddc3925a820824d32..9e581add2af66132c4624ed101e29846aba36090`. It spans 261 files, because other epics' merged work is in it. The subject is `docs/plans/delivery-cost/plan.md`: its whole diff and its current text were read. The other files were not reviewed. `docs/plans/delivery-cost/reuse-results.md` was read as context for the changed epic 4, and `path_reasons` and `carry_plan` in `merge_queue.py` were read against it.",
+          "Re-check of adversarial-testing-r1-1, closed in round 2 and the only carried finding whose adopted text this delta rewrites: still closed. The wording differs from its approval condition because the method changed from reported reads to a run that holds only the listed files, and each part of the condition has a counterpart. The verdict no longer rests on a check's own report (docs/plans/delivery-cost/plan.md:125-128). A read made only through a child process fails until the file is listed (docs/plans/delivery-cost/plan.md:277-278). A file added to a listed folder runs the check again (docs/plans/delivery-cost/plan.md:129-130, docs/plans/delivery-cost/plan.md:276-277). A planted wrong carry is caught by the whole run at the integration head (docs/plans/delivery-cost/plan.md:278-279).",
+          "Re-check of adversarial-testing-r1-2, r1-3 and r1-4: still closed. Their adopted text is unchanged in this delta (docs/plans/delivery-cost/plan.md:110-116, docs/plans/delivery-cost/plan.md:265-268, docs/plans/delivery-cost/plan.md:271-273, docs/plans/delivery-cost/plan.md:283-284).",
+          "Mutations reasoned against the new finish-line bullet (docs/plans/delivery-cost/plan.md:276-279): a runner that leaves unlisted files present lets the unlisted-read case pass, so that case goes red. A runner that fails every listed check never carries one, so the carry case goes red. A matcher that ignores added files misses the listed-folder case. A rerun at the integration head that again holds only the listed files doesn't catch the planted check. Both the allow and the deny side are pinned.",
+          "P2 note: \"a pass shows the list was enough\" (docs/plans/delivery-cost/plan.md:125-126) claims more than such a run can show. A check that lists a folder, or tolerates a missing file, passes without the unlisted one. The finish line plants exactly that case and the whole run catches it, so the claim is overstated and not unguarded. Suggested wording: \"so a file it can't do without must be listed\", with the policing case left to the safety net.",
+          "P3 note: the safety-net bullet says \"a rerun at the integration head\" (docs/plans/delivery-cost/plan.md:131-133) without saying the rerun is whole. The finish line does say it (docs/plans/delivery-cost/plan.md:279), so a rerun with only the listed files can't meet the plan.",
+          "P3 note: \"new read-set adapters\" (docs/plans/delivery-cost/plan.md:138-139) is left over from the replaced method, and \"No ticket has been filed for this program\" (docs/plans/delivery-cost/plan.md:26) contradicts the filed keys (docs/plans/delivery-cost/plan.md:73-74). Neither changes what is proven.",
+          "P3 note: the front matter still reads approved on 2026-12-24 (docs/plans/delivery-cost/plan.md:8-9) while epic 4's method changed on 2026-12-25. `docs/plans/delivery-cost/reuse-results.md` asks the operator to approve that change with its own plan (docs/plans/delivery-cost/reuse-results.md:327), so the approval has an owner.",
+          "Declined: that `selection.readers` entries marked `complete` stay a person's unproven word. This repository declares none and an adopter's behaviour there is unchanged. Declined: gaps in epic 4's own plan, which is a separate review subject.",
+          "No test, probe or mutant was run: a plan review has no checks in scope and the plan has no code to mutate. No file in the checkout was changed and no subagent was started.",
           "Limitation: a native subagent, with no progress or permission signals exposed to it.",
           "Model class: Claude Opus (claude-opus-5-6). Realization basis: host-convention.",
-          "Approval conditions: no finding is raised in this round, so none is outstanding."
+          "Approval conditions: no finding is raised in this round, so none is outstanding. The P2 and P3 notes are advice and don't block approval."
         ]
       },
-      "resultSha256": "65a63a90d78feb9cb0cf8fca496f3257e9f063cda7574d65c7e32f08d308e6b5"
+      "resultSha256": "e0c7f54c3f28cb2ab371647d0b8dee68cb45f23157f65f6fde35ec63e73d1908"
     }
   ],
   "residualRisks": [
-    "2 review rounds; findings open after each round: 6, 0."
+    "3 review rounds; findings open after each round: 6, 0, 0."
   ]
 }

@@ -90,7 +90,9 @@ again.
      in another's. Ordinary checks in the same run use the whole checkout, as today.
    - The repository sits in a new folder under the system's temporary folder, and the run is refused when any folder above it
      is a checkout. `workRoot` is inside this repository's main checkout, where a tool that searches its parent folders
-     would find the unlisted files. The folder is removed when the check ends, and a later run clears one a killed run left.
+     would find the unlisted files. The folder is removed when the check ends. It records its
+     owner's pid and when that process started, as `lead-suite`'s does, and a later run clears only a folder whose owner is
+     gone, because every lane and queue on the machine shares the place.
    - `prepare` runs sealed too, so its inputs have to be listed like any others.
    - A gitlink a pattern matches stops the run. A check that changes a tracked file in its repository stops it as one does
      in an ordinary checkout.
@@ -121,7 +123,11 @@ again.
    whether it ran, was reused, was carried or came from a stopped run, and whether or not the check still has a list.
    - A full suite at that tree covers a check when its log meets decision 10's command clause, its result is `passed`,
      `over-budget` or `flaky`, none of its excused failures is in that check, and the check's entry says
-     `inFullHealth: true`. That optional member sits beside `files`, and leaving it out means no.
+     `inFullHealth: true`. That optional member sits beside `files`, and leaving it out means no. An excused
+     failure that can't be placed counts as in every listed check.
+   - For each check, the latest finished whole run at the tree decides, whether it was a `check` or a suite that covers it.
+     A `check` of only some of its tests never counts.
+   - A check the integration head's catalogue no longer holds is owed nothing, and the answer names it.
    - This repository runs a full suite for each epic, so the net costs it nothing more.
    - Otherwise `check <delivery> <ids>` runs them. At the integration step it always runs whole, and its proposal lists
      them.
@@ -216,6 +222,9 @@ Done when:
 - a pattern that matches nothing yet leaves the check passing, and the candidate that adds the file passes with it;
 - an added, a changed, a removed and a renamed path each run the check again when they match the list, and don't when they
   don't;
+- a changed path that matches the list runs the check again though it also matches `selection.unread`, on a carry and on a
+  lane's record, and though a lead's grant covers the check;
+- a run clears a sealed folder whose owner is dead, and leaves one whose owner is still running, whose check then passes;
 - a queue run carries, and a lane's `--sealed` record is reused, over a base move outside the list;
 - on both paths, a queue carry and a lane's record: a base move that changes only another check's binding entry stops
   nothing, unless the list holds the binding file, and one that changes only this check's command, timeout or list, or
@@ -266,6 +275,8 @@ Done when:
   `check` of them, or after a full suite at that tree that covers them;
 - it stays refused after a narrowed suite that passed, a suite for a check not marked `inFullHealth`, and a suite whose
   excused flake is in the check;
+- a suite that passed and then a whole `check` that failed at the same tree leaves it refused and names the failure, a
+  failure and then a pass lets it through, and a passing `check --tests` leaves it refused;
 - it is refused when the only pass was reused from a lane's sealed record, when it was carried, and when the check's list
   has since been removed;
 - finish line 3's planted check holds it;
@@ -297,6 +308,7 @@ Done when:
 
 - each check that usually takes over 100 seconds has a list, or a reason in `docs/own-deliveries.md`, and finish line 4
   holds for each list;
+- each check marked `inFullHealth`, R2's included, is shown to run in a full suite's log;
 - finish line 6 holds.
 
 ## Shared resources
