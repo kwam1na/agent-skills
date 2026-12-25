@@ -24902,6 +24902,15 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"FX-23's run at {head}", out)
         logs["FX-23"].unlink()
+        # An archive location with no folder for each delivery is read as well.
+        kept = (fx.main / ".agents/run-delivery.json").read_text()
+        (fx.main / ".agents/run-delivery.json").write_text(
+            json.dumps({**json.loads(kept), "cleanup": {"archive": str(fx.tmp / "one-archive")}}))
+        self.logged(fx.tmp / "one-archive/latest/flow-log/FX-24.suite.jsonl", late)
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"FX-24's run at {head}", out)
+        (fx.main / ".agents/run-delivery.json").write_text(kept)
         # An archive holds its delivery's log more than once, and the same line is one run.
         self.logged(own, late)
         for copy_of in ("latest", "20261203T000000.000000"):

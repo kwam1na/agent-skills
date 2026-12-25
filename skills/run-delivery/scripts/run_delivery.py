@@ -26823,8 +26823,9 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
             result = "flaky"
     checks = suite_checks(failed, flakes)
     tree = git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False)
-    append_log("suite", c.delivery, {"commit": commit, **({"tree": tree} if tree else {}), "result": result, "exit": code, "argv": argv, "seconds": seconds,
-                                     "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
+    append_log("suite", c.delivery, {"commit": commit, **({"tree": tree} if tree else {}), "result": result,
+                                     "exit": code, "argv": argv, "seconds": seconds, "output": out[-2000:],
+                                     "platform": platform.platform(), "interpreter": version,
                                      **({"interpreterUnread": unread} if unread else {}),
                                      **({"failed": failed, "log": str(log)} if failed is not None else {}),
                                      **({"flakes": flakes} if flakes else {})})
@@ -27027,7 +27028,8 @@ def suite_log_files(c) -> list[Path]:
             states.append(c.main / named)
     folders = [state.parent / "flow-log" for state in states]
     archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
-    for _, root in placed(expand(archive, repo=c.main.name, delivery="{delivery}"), "delivery"):
+    archive = expand(archive, repo=c.main.name, delivery="{delivery}")
+    for root in [root for _, root in placed(archive, "delivery")] if "{delivery}" in archive else [Path(archive)]:
         folders += sorted(root.glob("*/flow-log"))
     return list(dict.fromkeys(real(path) for folder in folders for path in sorted(folder.glob("*.suite.jsonl"))))
 
