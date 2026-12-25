@@ -22136,9 +22136,9 @@ class LaneRunTests(unittest.TestCase):
         self.assertEqual(self.tool.gate_total(self.c, self.HEAD, ["guard"]), 2 + 3 + 1 + 2)
         self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e", "unknown"]), 4)
         # The binding at the run's head counts, not the lead's, when the lane changed it.
-        at_head = json.dumps({"selection": {"catalogue": [entry("e2e", "one"), entry("one", "two"), entry("two")]}})
+        at_head = json.dumps({"selection": {"catalogue": [entry("e2e", "one"), entry("one")]}})
         with mock.patch.object(self.tool, "git", lambda *argv, **_: at_head if argv[1].startswith(self.HEAD) else ""):
-            self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e"]), 3)
+            self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e"]), 2)
 
     def test_a_gate_this_process_runs_and_every_result_it_takes_advance_the_run(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
