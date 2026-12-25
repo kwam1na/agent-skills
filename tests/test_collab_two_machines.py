@@ -347,9 +347,12 @@ class TwoMachinesTests(PlanningRecordCase):
                 self.fail(f"{what}: the two records didn't converge within the {BACKSTOP_SECONDS}s backstop: {late}")
             time.sleep(0.25)
         begun = self.wall(since)
+        # The entries written since the step's last command, with the seconds after it: a merge or the close is
+        # measured from a moment its answer was already written by, so their answers count from the command before it.
+        command = self.wall(min(since, getattr(self, "ran", since)))
         written = self.written()
-        after = [{"kind": entry["kind"], "by": name, "seconds": round(at - begun, 2)}
-                 for at, name, entry in written if at > begun]
+        after = [{"kind": entry["kind"], "by": name, "seconds": round(at - command, 2)}
+                 for at, name, entry in written if at > command]
         row = self.measure(what, "converged", begun, done, written[-1][0] if written else begun, written=after,
                            answers=[item for item in after if item["kind"] in ANSWERS[what]])
         if late is not None:
@@ -929,19 +932,22 @@ class ReachBoundTests(unittest.TestCase):
     def test_a_step_s_passes_count_from_its_last_entry(self) -> None:
         self.enterContext(mock.patch(f"{__name__}.BACKSTOP_SECONDS", 30))
         now = time.time()
-        # The command ended 3.5s ago, its merge was written 3s ago, and the merge reaches b 0.3s from now. a's loop
-        # began a pass before the command, one between it and the merge, and two after; b's loop began one after.
+        # As in the row: the command ended 3.5s ago, its merge was written 3s ago and seen 2.8s ago, the moment the step
+        # is measured from, and the merge reaches b 0.3s from now. a's loop began a pass before the merge, one between
+        # the merge and the moment, and one after; b's loop began one after.
+        self.case.ran = time.monotonic() - 3.5
         self.write(self.case.a, [self.merge(self.SEAT_A, at=now - 3)])
         self.later(0.3, self.case.b, [self.merge(self.SEAT_A, at=now - 3)])
-        self.passed(self.case.a, now - 4, now - 3.2, now - 2.5, now - 0.5)
+        self.passed(self.case.a, now - 4, now - 2.9, now - 0.5)
         self.passed(self.case.b, now - 5, now - 1)
-        self.case.converged("after a's queue merged b's candidate", since=time.monotonic() - 3.5)
+        self.case.converged("after a's queue merged b's candidate", since=time.monotonic() - 2.8)
         row = self.case.measured[-1]
         self.assertEqual(row["passes"], {"a": 2, "b": 1})
         self.assertEqual(row["allowed"], PASSES_PER_LOOP)
         self.assertAlmostEqual(row["fromLastEntry"], 3.5, delta=0.5)
-        self.assertAlmostEqual(row["seconds"], 4, delta=0.5)
-        # The answer the step waits for is recorded apart, with the seconds it took to write after the command.
+        self.assertAlmostEqual(row["seconds"], 3.3, delta=0.5)
+        # The answer the step waits for is recorded apart, with the seconds it took to write after the command, though
+        # it was written before the step's moment.
         self.assertEqual([(item["kind"], item["by"]) for item in row["answers"]], [("candidate.merged", "a")])
         self.assertAlmostEqual(row["answers"][0]["seconds"], 0.5, delta=0.1)
         # Measured past the bound, the step is a miss that names its passes.
