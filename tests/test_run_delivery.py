@@ -15614,7 +15614,7 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
     def test_lead_upgrade_writer_takes_the_merge_slot_and_refuses_naming_its_holder_past_its_wait(self) -> None:
         # Judged by the wait's own facts, not by the wall clock around the command: a loaded machine's slow start is not
         # the wait. Its waiter file says when the wait began, and the file goes when it gives up, so the two bound what
-        # it waited: the binding's 2s at least, and short of a writer that ignores its bound, which never gives up.
+        # it waited: the binding's 2s, and well short of 3x it or a writer that ignores its bound and never gives up.
         fx, _, _ = self.fixture(check_timeout=2)
         scripts = self.generation / "skills/orchestrate-work/scripts"
         _, release = self.hold_slot(self, fx, scripts, fx.main, "feature/FX-1")
@@ -15642,9 +15642,10 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         self.assertIn("slot_held", out)
         self.assertIn("the merge slot for feature/FX-1 is held by", out)
         self.assertIn("Delivery C", out)
-        # The binding's 2s at least; the upper bound only has to tell a bounded wait from one that ignores its bound.
-        self.assertGreaterEqual(waited, 2, out)
-        self.assertLess(waited, 20, out)
+        # The binding's 2s, less a hair: the writer sets its deadline just before it stamps `since`. Under 5s, so a wait
+        # of even 3x the binding fails; the wait alone ran 2.2s at load 15, with no start-up in it to make room for.
+        self.assertGreaterEqual(waited, 1.9, out)
+        self.assertLess(waited, 5, out)
         # With the slot free it goes on to the transition and lands.
         release.write_text("")
         time.sleep(0.2)
