@@ -1,6 +1,6 @@
 """Run each planted fault of `faults.json` against every module today's caller rule proposes for its story.
 
-    .venv/bin/python -B docs/plans/delivery-cost/replay/plant.py --tree <detached checkout> [--only ID ...] [--decides] [--check]
+    .venv/bin/python -B docs/plans/delivery-cost/replay/plant.py --tree <detached checkout> [--only ID ...] [--decides | --catch] [--check]
 
 `--tree` is a checkout made for this and nothing else: it is moved to each story's commit and its files are rewritten.
 Each story's modules run once without a fault, then once under each fault, with at most four workers. A module is red
@@ -9,6 +9,8 @@ under a fault when a test fails that passed without it. Results are merged into 
 kind of reference brings. The rest are proposed at every step or by something else, so no fault can show them lost. The
 three `SLOW` modules run only where step (b) drops them, so a loss of one at step (c) can go unseen.
 A story whose faults all say `"modules": "dropped"` runs the ones step (b) drops, the only ones those faults ask about.
+`--catch` runs each fault's `catchers` instead, the modules that should notice it whether or not a rule proposes them,
+without the fault and with it: a fault nothing proposed noticed is then a sound one, or a bad plant.
 `--check` only plants and removes each fault, to show that its text is in the story's source once.
 """
 
@@ -72,11 +74,28 @@ def failing(tree: Path, modules: list[str]) -> tuple[dict[str, list[str]], float
     return found, took
 
 
+def catch(tree: Path, commit: str, faults: list[dict], results: dict) -> None:
+    modules = sorted({module for fault in faults for module in fault.get("catchers", ())})
+    clean = {name for ids in failing(tree, modules)[0].values() for name in ids} if modules else set()
+    for fault in (f for f in faults if f.get("catchers")):
+        path = tree / fault["path"]
+        path.write_text(planted(path.read_text(encoding="utf-8"), fault["edits"]), encoding="utf-8")
+        sh(tree / ".venv/bin/python", "-B", "scripts/update-provenance.py", cwd=tree, check=False)
+        red, took = failing(tree, fault["catchers"])
+        kept = {module: held for module, ids in sorted(red.items()) if (held := [name for name in ids if name not in clean])}
+        results.setdefault("catches", {})[fault["id"]] = {"modules": fault["catchers"], "seconds": round(took),
+                                                          "alreadyFailing": sorted(clean), "red": kept}
+        RESULTS.write_text(json.dumps(results, indent=2) + "\n")
+        print(fault["id"], f"{round(took)}s", {module: len(ids) for module, ids in kept.items()}, flush=True)
+        sh("git", "checkout", "-q", "--force", commit, cwd=tree)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tree", type=Path, required=True)
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--decides", action="store_true")
+    parser.add_argument("--catch", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     tree = args.tree.resolve()
@@ -94,6 +113,10 @@ def main() -> None:
             speak = held["dropped"]["b"] if only else [
                 module for module in held["decides"] if module not in SLOW or module in held["dropped"]["b"]]
             modules = [module for module in modules if module in speak]
+        if args.catch:
+            sh("python3", "scripts/bootstrap-test-environment.py", cwd=tree)
+            catch(tree, commits[story], [f for f in faults if f["story"] == story], results)
+            continue
         if not args.check:
             sh("python3", "scripts/bootstrap-test-environment.py", cwd=tree)
             if set(modules) - set(results["baselines"].get(story, {}).get("modules", [])):

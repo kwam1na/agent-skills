@@ -35,7 +35,11 @@
         "new": "MAX_TOTAL_BYTES = 1 << 60"
       }
     ],
-    "replacedBy": "import-3"
+    "replacedBy": "import-3",
+    "catchers": [
+      "tests.test_release_archive"
+    ],
+    "empty": "A bad plant: no test at this commit covers the limit (one was added later). import-3 replaces it."
   },
   {
     "id": "name-1",
@@ -197,7 +201,13 @@
         "old": "    started = utc_stamp(clock())\n",
         "new": "    pid += 1\n    started = utc_stamp(clock())\n"
       }
-    ]
+    ],
+    "catchers": [
+      "tests.test_lead_wait",
+      "tests.test_run_delivery_messaging",
+      "tests.test_collab_colead_runtime"
+    ],
+    "empty": "The aimed-at module never reaches the planted line. The fault is sound."
   },
   {
     "id": "command-4",
@@ -215,7 +225,11 @@
         "old": "    head, said = posture[\"baseTipSha\"], posture_said(posture)\n    said = {**said, \"reason\": (f\"the base declares",
         "new": "    raise Stop(\"planted\")\n    head, said = posture[\"baseTipSha\"], posture_said(posture)\n    said = {**said, \"reason\": (f\"the base declares"
       }
-    ]
+    ],
+    "catchers": [
+      "tests.test_run_delivery_supervisor"
+    ],
+    "empty": "The aimed-at module never reaches the planted line. The fault is sound."
   },
   {
     "id": "direct-1",
@@ -273,7 +287,11 @@
         "old": "        criteria = preview_criteria(body)",
         "new": "        raise Stop(\"planted\")\n        criteria = preview_criteria(body)"
       }
-    ]
+    ],
+    "catchers": [
+      "tests.test_run_delivery_plan_preview"
+    ],
+    "empty": "The aimed-at module never reaches the planted line. The fault is sound."
   },
   {
     "id": "program-1",
@@ -363,7 +381,11 @@
         "old": "    if last and last[\"result\"] == \"over-budget\":\n        return True, (f\"fullHealth over-budget",
         "new": "    if last and last[\"result\"] == \"over-budget\":\n        return False, (f\"fullHealth over-budget"
       }
-    ]
+    ],
+    "catchers": [
+      "tests.test_run_delivery_supervisor"
+    ],
+    "empty": "Expected for the dropped module: it closes no delivery over budget. local-2, in the same function, does turn it red."
   },
   {
     "id": "local-2",
@@ -381,6 +403,9 @@
         "old": "    if last and last[\"result\"] in (\"passed\", \"flaky\"):\n        return True, f\"fullHealth {last['result']} at {head[:10]}{named}\"",
         "new": "    if last and last[\"result\"] in (\"passed\", \"flaky\"):\n        return False, f\"fullHealth {last['result']} at {head[:10]}{named}\""
       }
+    ],
+    "catchers": [
+      "tests.test_run_delivery.RunDeliveryAdoptionGuideTests"
     ]
   },
   {
@@ -452,7 +477,13 @@
         "new": "repository or \"\""
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_run_delivery_pr_review",
+      "tests.test_run_delivery_peers",
+      "tests.test_forge_adapters"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-3",
@@ -469,7 +500,12 @@
         "new": "if check and done.returncode > 1:"
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_run_delivery_hosted",
+      "tests.test_run_delivery_tracker"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-4",
@@ -486,7 +522,12 @@
         "new": "check=check).stdout"
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_run_delivery_hosted",
+      "tests.test_run_delivery_tracker"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-5",
@@ -503,7 +544,12 @@
         "new": "    if False:\n        raise StateError(\"entry_invalid\", \"; \".join(errors))"
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_journal_kinds",
+      "tests.test_orchestration_state"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-6",
@@ -520,7 +566,11 @@
         "new": "if False:"
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_run_delivery_messaging"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-7",
@@ -537,7 +587,11 @@
         "new": ""
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_merge_queue"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   },
   {
     "id": "form-8",
@@ -554,6 +608,11 @@
         "new": "(every or item.get(\"subject\") not in held)"
       }
     ],
-    "modules": "dropped"
+    "modules": "dropped",
+    "catchers": [
+      "tests.test_run_delivery_supervisor",
+      "tests.test_lead_wait"
+    ],
+    "empty": "Expected: only the modules step (b) drops ran, and none of them reads the change. The fault is sound."
   }
 ]

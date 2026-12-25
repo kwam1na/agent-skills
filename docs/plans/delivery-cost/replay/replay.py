@@ -36,6 +36,10 @@ ROOT = today.ROOT
 STEPS = {"a strict": {"reach", "program", "source"}, "a": {"reach"}, "b strict": {"program", "source"}, "b": set(),
          "c": {"callers"}}
 ADOPTED = "b"
+KNOWN = {"V26-4096": "This machine's git 2.39.5: the fixtures relied on git 2.48 setting origin/HEAD on a fetch. They are "
+                     "being fixed on main.",
+         "V26-4008": "It failed once on a busy machine and passed three times of three alone. No fault ran it.",
+         "V26-3527": "It fails at the merged commit itself, alone too: its list of release files lacks three the story added."}
 KINDS = ("import", "name", "patch", "command", "program", "source")
 
 
@@ -202,6 +206,17 @@ def document(answer: dict, faults: dict, results: dict) -> str:
         lines += table(["Story", "Module", "Shown by", "How the module mentions what changed"],
                        [[one["story"], short(one["module"]), one["by"],
                          "; ".join(f"{form}: {where}" for form, where in one["mentions"].items())] for one in lost])
+    lines += ["Steps (a) and (b) each lose a module that runs a whole delivery and never refers to what changed. Today's rule "
+              "proposes it by accident:", "",
+              "- V26-4384 `test_run_delivery` closes a delivery, which reaches `full_health_step` through the supervisor. "
+              "It is proposed today for a local variable called `close_out`. Step (a) drops it. The fault turned it red in "
+              "both of two runs, and it passed without the fault both times.",
+              "- V26-4245 `test_run_delivery_tool_commits` starts a delivery through another test's fixture, which reaches "
+              "`_init`. It is proposed today for the string \"run\", which it compares syntax-tree names with. Step (b) "
+              "drops it.", "",
+              "Neither holds a reference the rule could recognise, and neither only reads a file's text, so decision 5 "
+              "doesn't let an entry stand in for the step on this ground. The second also polices `run_delivery.py`'s text, "
+              "and an entry that says so would bring it for V26-4245.", ""]
     lines += ["## Planted faults", "",
               "Each was planted in a story's changed function. *Proves* names a kind only when a red module is proposed "
               "through that kind alone: with the kind switched off, the replay finds the module gone.", ""]
@@ -211,6 +226,33 @@ def document(answer: dict, faults: dict, results: dict) -> str:
                      "; ".join(f"{kind}: {', '.join(map(short, modules))}" for kind, modules in held["proves"].items())
                      or "-"] for key, held in answer["faults"].items()])
     counts = collections.Counter(kind for held in answer["faults"].values() for kind in held["proves"])
+    silent = [key for key, held in answer["faults"].items() if not held["red"]]
+    lines += ["### Faults that turned nothing red", "",
+              f"{len(silent)} faults turned no module red among those today's rule proposes that ran. Each was planted "
+              "again under the tests that should notice it. In each story every module step (b) drops ran, "
+              + ("so none of these faults hides a reader step (b) loses." if not any(
+                  answer["faults"][key]["unrun"] for key in silent) else "except: " + ", ".join(
+                  f"{key}: {', '.join(answer['faults'][key]['unrun'])}" for key in silent if answer["faults"][key]["unrun"])),
+              ""]
+    rows = []
+    for key in silent:
+        caught = results.get("catches", {}).get(key) or {"modules": [], "red": {}}
+        story = answer["stories"][answer["faults"][key]["story"]]
+        noticed = [f"{short(module)} {len(tests)}" + (
+            " (the story changes it)" if module in answer["faults"][key]["changed"] else
+            " (step (b) proposes it)" if module in story["reasons"] else
+            " (never proposed by today's rule)" if module not in story["today"] else " (LOST)")
+            for module, tests in caught["red"].items()]
+        rows.append([key, faults[key]["story"], ", ".join(map(short, caught["modules"])), "; ".join(noticed) or "none",
+                     faults[key].get("empty", "")])
+    lines += table(["Fault", "Story", "Run again with", "Red there", "What the empty result means"], rows)
+    failing = {key: tests for held in results["baselines"].items() for key, tests in [(held[0], [
+        name for names in held[1]["failing"].values() for name in names])] if tests}
+    if failing:
+        lines += ["### Tests that already failed", "", "These failed with no fault planted, so no fault is credited with "
+                  "them.", ""]
+        lines += table(["Story", "Tests", "Why"], [[key, "; ".join(tests), KNOWN.get(key, "not established")]
+                                                   for key, tests in failing.items()])
     lines += [f"- `{key}` proved no kind, so `{fault['replacedBy']}` stands in for it." for key, fault in faults.items()
               if fault.get("replacedBy")]
     lines += ["", "The first twenty faults were written before any proposal of the new rule was read. The `form` ones, "
@@ -285,7 +327,7 @@ def main() -> int:
         answer["stories"][key] = {
             "commit": commit, "checks": {step: len(held) for step, held in proposals.items()},
             "callers": {step: len(held) for step, held in callers.items()}, "seconds": took, "overMatched": len(story.over),
-            "reasons": {name: caller.why() for name, caller in sorted(found[ADOPTED].items())},
+            "today": sorted(before), "reasons": {name: caller.why() for name, caller in sorted(found[ADOPTED].items())},
             "dropped": {step: sorted(set(proposals["today"]) - set(proposals[step])) for step in STEPS}}
         print(f"{key}: checks " + ", ".join(f"{step} {len(held)}" for step, held in proposals.items())
               + "; callers " + ", ".join(f"{step} {len(held)}" for step, held in callers.items())
@@ -320,6 +362,8 @@ def main() -> int:
                       for kind, modules in single.items()}
             answer["faults"][fault_id] = {
                 "story": key, "aims": faults[fault_id]["aims"], "seconds": held["seconds"], "ran": len(held["modules"]),
+                "unrun": sorted(set(answer["stories"][key]["dropped"][ADOPTED]) & set(before) - set(held["modules"])),
+                "changed": sorted(story.test_modules),
                 "red": {module: len(tests) for module, tests in held["red"].items()},
                 "proves": {kind: {module: found["b"][module].why() for module in modules}
                            for kind, modules in proved.items() if modules}}
@@ -333,7 +377,7 @@ def main() -> int:
     print("faults that turned nothing red: " + (", ".join(i for i, held in answer["faults"].items() if not held["red"]) or "none"))
     answer["helperOnly"] = helper_only(tool)
     if args.write:
-        (HERE / "replay.md").write_text(document(answer, faults, results), encoding="utf-8")
+        (HERE / "replay.md").write_text(document(answer, faults, load("results.json") or results), encoding="utf-8")
         (HERE / "replay.json").write_text(json.dumps(answer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return 1 if wrong or answer["losses"][ADOPTED] else 0
 
