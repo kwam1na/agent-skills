@@ -83,6 +83,8 @@
 .map-mark .ring { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5; }
 .map-mark .core { fill: var(--ink); }
 .map-mark .halo { fill: color-mix(in oklab, var(--ink) 10%, transparent); }
+/* A hub whose clocks have stopped draws no line as live. */
+#app[data-clock="stopped"] .map-mark .halo { fill: none; }
 .map-mark .ring.plan { stroke: var(--edge); stroke-width: 1.5; }
 .map-mark .ring.plan.faint { stroke-dasharray: 3 3; }
 .map-mark.held .fill, .map-mark.held .core { fill: var(--held); }

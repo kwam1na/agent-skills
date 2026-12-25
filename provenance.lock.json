@@ -246,7 +246,7 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "75cc44d0a4a0bf1c517591f60d867fe6f9e7e9bb352a4d6352dad2ffd08844c5"
+          "sha256": "3c72e9885b01383f4be3e3fe598714b5dba85a10e856a2369bd6463dc04b4ae3"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
@@ -266,11 +266,11 @@
         },
         {
           "path": "skills/delivery-views/assets/program.css",
-          "sha256": "2219d901823c1021845430eb4591c60ba265c701522701116e6ceb810958c9b9"
+          "sha256": "d9bd903422af519a537a9878e35b57a3a7f2525afe0cc02293970783cb7db075"
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "467565e44427e138b372c43482f4ec6157590850595903550d3f22938857a904"
+          "sha256": "9e4e1cda8c859495bd6a18c8580e265d37c369a868356e63897be8082d50d434"
         },
         {
           "path": "skills/delivery-views/assets/retrospective.css",

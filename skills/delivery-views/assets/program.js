@@ -937,6 +937,8 @@
   function draw() {
     var doc = shown.doc;
     clockStopped = Boolean(doc) && outOfDate(doc);
+    // The stylesheet takes the running lines' halo away while the clocks are stopped.
+    if (clockStopped) { app.setAttribute("data-clock", "stopped"); } else { app.removeAttribute("data-clock"); }
     unpoint();
     if (!doc) {
       app.replaceChildren.apply(app, drawSkeleton());

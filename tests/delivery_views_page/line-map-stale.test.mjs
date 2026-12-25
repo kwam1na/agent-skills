@@ -73,6 +73,8 @@ test("a stale queue check says it was running when last updated, in its row, its
   expect(app.querySelector(".ck-h-words").textContent).toBe("Was checking · B1");
   expect(sentence(shown)).toContain("B1 was being checked when last updated.");
   expect(app.querySelector(".run-reading-at").textContent).toContain("running 2 h 5 min when last updated");
+  expect([...app.querySelectorAll(".rl-tick")].map((node) => node.textContent)).toContain("last update");
+  expect([...app.querySelectorAll(".rl-tick")].map((node) => node.textContent)).not.toContain("now");
   expect(app.textContent).not.toMatch(/\d\w* so far|is running|is being checked/);
 });
 
@@ -189,7 +191,13 @@ test("a hub that turns stale while open stops its ages and says so, a current on
   const quiet = (shot) => shot.app.querySelector('.program-line[data-row="1"] .line-health').textContent;
   const ages = (shot) => shot.app.querySelector(".program-membership span").textContent;
   const drawn = page();
-  const seen = await open(drawn, later(cut, 5400), [at(later(cut, 5401)), tick]);
+  const marked = [];
+  const note = { run: (window) => { marked.push(window.document.getElementById("app").getAttribute("data-clock")); } };
+  const seen = await open(drawn, later(cut, 5400), [at(later(cut, 5401)), tick, note, at(later(cut, 5400)), tick, note]);
+  // No line keeps its live halo while the clocks are stopped.
+  expect(marked).toEqual(["stopped", null]);
+  expect(readFileSync(path.join(ROOT, "skills", "delivery-views", "assets", "program.css"), "utf8"))
+    .toContain('#app[data-clock="stopped"] .map-mark .halo { fill: none; }');
   expect([quiet(seen[0]), ages(seen[0]).includes("may be out of date")]).toEqual(["quiet 8 h", false]);
   expect([quiet(seen[2]), ages(seen[2]).includes("may be out of date")]).toEqual(["quiet 7 h", true]);
   // The hosted hub's last confirmation counts as an update.

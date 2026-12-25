@@ -2594,7 +2594,7 @@
       shape(svg, "text", { class: "rl-tick", x: width - 4, y: axis, "text-anchor": "end" }, waiting + " waiting");
     }
     shape(svg, "text", { class: "rl-tick", x: left, y: axis }, clock(current.startedAt));
-    shape(svg, "text", { class: "rl-tick", x: right, y: axis, "text-anchor": waiting ? "middle" : "end" }, "now");
+    shape(svg, "text", { class: "rl-tick", x: right, y: axis, "text-anchor": waiting && !clockStopped ? "middle" : "end" }, clockStopped ? "last update" : "now");
     var failedCount = spans.filter(function (span) { return span.kind === "failed"; }).length;
     svg.setAttribute("aria-label", "Check run from " + clock(current.startedAt) + " to now: " + timed.length + " started" +
       (failedCount ? ", " + failedCount + " failed" : "") + (waiting ? ", " + waiting + " waiting" : ""));
