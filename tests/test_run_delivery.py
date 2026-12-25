@@ -22058,8 +22058,8 @@ class TerminalHelperTests(unittest.TestCase):
         return types.SimpleNamespace(case=self, root=root, scripts=root, fx=types.SimpleNamespace(env=dict(os.environ)))
 
     def test_a_script_that_ends_returns_all_it_printed_without_waiting_out_the_bound(self) -> None:
-        host = self.host("quick.py", "import sys\nprint('answered', input())\nprint('x' * 50000)\nprint('last words')\n"
-                                     "sys.exit(int(sys.argv[1]))\n")
+        host = self.host("quick.py", "import sys, time\nprint('answered', input())\ntime.sleep(0.5)\n"
+                                     "print('x' * 50000)\nprint('last words')\nsys.exit(int(sys.argv[1]))\n")
         started = time.monotonic()
         for status, ok in (("0", True), ("1", False)):
             said = StrategyDelivery.terminal(host, "quick.py", status, ok=ok)
@@ -22070,13 +22070,15 @@ class TerminalHelperTests(unittest.TestCase):
             StrategyDelivery.terminal(host, "quick.py", "1")
 
     def test_a_script_that_outlasts_its_bound_fails_promptly_with_its_output_and_leaves_no_process(self) -> None:
-        """It keeps printing, so it always has output unread, which on macOS keeps even a killed process from exiting."""
+        """It prints without a pause, so output is unread when it is killed, which on macOS keeps even a killed process
+        from exiting. Its child ignores the hangup the script's end sends, so only killing the group ends that one."""
         host = self.host(
             "slow.py",
-            "import os, subprocess, sys, time\n"
-            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import signal, time; '\n"
+            "                          'signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)'])\n"
             "print(f'pids {os.getpid()} {child.pid} answered {input()}', flush=True)\n"
-            "while True:\n    print('still going', flush=True)\n    time.sleep(0.01)\n")
+            "while True:\n    print('still going', flush=True)\n")
         started = time.monotonic()
         with self.assertRaises(AssertionError) as failed:
             StrategyDelivery.terminal(host, "slow.py", within=5)
