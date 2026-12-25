@@ -166,7 +166,7 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
 | 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
-| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
+| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
 
@@ -372,7 +372,17 @@ Done when:
 
 ### V26-4459. Don't list a program plan as one of its own epics
 
-Lane 2, tier 1, after V26-4458. Added mid-delivery: The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.
+Lane 2, tier 1, after V26-4458. Test-first. Files: `skills/delivery-views/scripts/program.py`,
+`tests/test_program_view.py` and `tests/test_program_state.py`.
+
+Added on 2026-12-25 by the operator. Previewing a program plan publishes a planning card whose plan and program are both
+that plan, and `match_claims` reads it as a delivery no row names. Both hubs of this program showed it as a "plan.md" row.
+
+Done when:
+
+- a program whose own planning card claims it draws only its table's rows and its real members, and counts only those;
+- with nothing else unplaced, that program's membership reads complete;
+- a member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table.
 
 ## Shared resources
 
@@ -401,6 +411,7 @@ older service refuses them. The release notes give adopters with their own hoste
   `tests.test_orchestration_render`.
 - V26-4457: `tests.test_program_view`, `tests.test_program_state` and `tests.test_delivery_views_page`.
 - V26-4458: `tests.test_delivery_views_snapshots` and `tests.test_program_view`.
+- V26-4459: `tests.test_program_view` and `tests.test_program_state`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 
