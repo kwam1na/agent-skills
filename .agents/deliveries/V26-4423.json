@@ -329,6 +329,10 @@
         {
           "id": "v26-4457-1",
           "text": "A member's page is read from a server that refuses Python's default client name, and its row shows the page's own count and state."
+        },
+        {
+          "id": "v26-4457-2",
+          "text": "The client name is the same on every machine and holds no user, host or repository name."
         }
       ],
       "after": [
