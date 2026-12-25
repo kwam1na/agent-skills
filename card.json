@@ -1,0 +1,15 @@
+{
+  "spec": "member-card/1",
+  "key": "V26-4424",
+  "plan": "docs/plans/delivery-cost/reuse-results.md",
+  "program": "docs/plans/delivery-cost/plan.md",
+  "slug": "delivery-cost-reuse-results",
+  "phase": "running",
+  "page": "https://deliveries.v26technologies.com/d/5c432fbec5d07c33f34c505b4739c75f26d0006d4014af8304b2bf486ce2f635",
+  "at": "2026-12-25T15:40:31.632315Z",
+  "stops": [
+    0,
+    5
+  ],
+  "integration": "integrate/reuse-results"
+}
