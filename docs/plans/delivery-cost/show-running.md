@@ -384,6 +384,10 @@ Done when:
 - with nothing else unplaced, that program's membership reads complete;
 - a member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table.
 
+### V26-4447. Show the plan's decisions, and every change and call made on them, on the plan chapter
+
+Lane 2, tier 1, after V26-4270 and V26-4457. Added mid-delivery: The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says

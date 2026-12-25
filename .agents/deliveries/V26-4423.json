@@ -387,6 +387,21 @@
       "after": [
         "V26-4458"
       ]
+    },
+    "V26-4447": {
+      "title": "Show the plan's decisions, and every change and call made on them, on the plan chapter",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.",
+      "criteria": [
+        {
+          "id": "v26-4447-1",
+          "text": "A superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number."
+        }
+      ],
+      "after": [
+        "V26-4270",
+        "V26-4457"
+      ]
     }
   },
   "finish": [
