@@ -108,7 +108,9 @@ memory.
   through the old rule and each step of the new one, against failures the record holds and faults planted in the changed
   code. It showed readers the first draft lost: a test that runs a Python program held in a string, and one
   that parses the source and looks a function up by name. It also showed that
-  dropping a change's direct callers loses real readers, however many checks that would save.
+  dropping a change's direct callers loses real readers, however many checks that would save. A replay speaks only for
+  the changes it holds, though. A review found two more lost readers by editing parsers no replayed story touches: one test
+  appends the tool's path to a list, the other runs the tool with `python -m`. So also plant edits the replay doesn't have.
 
 ## Examples
 

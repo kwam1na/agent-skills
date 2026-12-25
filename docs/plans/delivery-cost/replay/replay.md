@@ -15,34 +15,34 @@ Checks proposed for each story over the binding its base held, with every prereq
 
 | Story | today | a strict | a | b strict | b | c | Seconds, today and (b) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| V26-4245 | 51 (44) | 43 (34) | 43 (34) | 38 (26) | 38 (27) | 26 (14) | 2.5, 4.4 |
-| V26-4326 | 39 (31) | 37 (28) | 37 (28) | 32 (22) | 34 (25) | 24 (15) | 1.7, 2.6 |
-| V26-3527 | 19 (18) | 16 (14) | 16 (14) | 15 (13) | 15 (13) | 14 (12) | 1.1, 1.6 |
-| V26-3741 | 39 (28) | 36 (24) | 37 (25) | 34 (22) | 36 (24) | 24 (12) | 1.4, 2.0 |
-| V26-3616 | 33 (25) | 31 (21) | 31 (22) | 31 (21) | 31 (22) | 22 (12) | 1.4, 2.0 |
-| V26-4240 | 66 (51) | 63 (46) | 63 (46) | 61 (42) | 62 (44) | 48 (29) | 4.1, 5.7 |
-| V26-4345 | 70 (56) | 62 (45) | 63 (46) | 62 (42) | 63 (44) | 54 (32) | 3.3, 4.8 |
+| V26-4245 | 51 (44) | 43 (34) | 43 (34) | 38 (26) | 38 (27) | 26 (14) | 2.5, 3.9 |
+| V26-4326 | 39 (31) | 37 (28) | 37 (28) | 33 (23) | 34 (25) | 25 (16) | 1.9, 2.6 |
+| V26-3527 | 19 (18) | 16 (14) | 16 (14) | 15 (13) | 15 (13) | 14 (12) | 1.1, 1.5 |
+| V26-3741 | 39 (28) | 36 (24) | 37 (25) | 34 (22) | 36 (24) | 24 (12) | 1.4, 1.9 |
+| V26-3616 | 33 (25) | 31 (21) | 31 (22) | 31 (21) | 31 (22) | 22 (12) | 1.6, 1.8 |
+| V26-4240 | 66 (51) | 63 (46) | 63 (46) | 61 (42) | 62 (44) | 50 (31) | 4.1, 5.2 |
+| V26-4345 | 70 (56) | 63 (46) | 64 (47) | 63 (43) | 64 (45) | 55 (33) | 3.4, 4.4 |
 | V26-4113 | 16 (15) | 16 (15) | 16 (15) | 16 (15) | 16 (15) | 2 (0) | 0.3, 1.3 |
-| V26-4164 | 32 (22) | 32 (21) | 32 (22) | 32 (21) | 32 (22) | 18 (8) | 1.9, 3.3 |
-| V26-4213 | 27 (16) | 23 (12) | 25 (14) | 23 (12) | 25 (14) | 18 (7) | 1.9, 3.3 |
-| V26-4189 | 22 (12) | 22 (11) | 22 (11) | 21 (10) | 21 (10) | 18 (6) | 2.0, 2.8 |
-| V26-4169 | 16 (12) | 13 (8) | 14 (10) | 13 (8) | 14 (10) | 8 (3) | 1.8, 2.7 |
-| V26-4231 | 16 (6) | 16 (5) | 16 (6) | 16 (5) | 16 (6) | 12 (2) | 1.7, 2.6 |
-| V26-4356 | 24 (13) | 21 (10) | 24 (13) | 21 (10) | 24 (13) | 14 (3) | 1.7, 2.6 |
-| V26-4096 | 27 (7) | 23 (3) | 25 (5) | 23 (3) | 25 (5) | 24 (4) | 2.0, 3.2 |
-| V26-3821 | 14 (4) | 13 (2) | 14 (4) | 13 (2) | 14 (4) | 14 (4) | 1.8, 2.9 |
-| V26-4179 | 14 (4) | 13 (2) | 14 (4) | 13 (2) | 14 (4) | 12 (1) | 1.5, 2.7 |
-| V26-4165 | 14 (3) | 14 (3) | 14 (3) | 14 (3) | 14 (3) | 12 (1) | 1.6, 2.9 |
-| V26-4412 | 15 (3) | 14 (2) | 14 (2) | 14 (2) | 14 (2) | 13 (1) | 1.6, 2.9 |
-| V26-3861 | 10 (4) | 9 (3) | 9 (3) | 9 (3) | 9 (3) | 8 (2) | 1.6, 2.4 |
-| V26-4008 | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 0.3, 1.9 |
-| V26-4190 | 13 (2) | 12 (1) | 13 (2) | 12 (1) | 13 (2) | 13 (1) | 1.5, 1.7 |
-| V26-4384 | 8 (3) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 1.5, 2.4 |
-| All | 594 (385) | 545 (317) | 558 (336) | 529 (292) | 546 (319) | 414 (176) |  |
+| V26-4164 | 32 (22) | 32 (21) | 32 (22) | 32 (21) | 32 (22) | 18 (8) | 1.8, 2.9 |
+| V26-4213 | 27 (16) | 23 (12) | 25 (14) | 23 (12) | 25 (14) | 18 (7) | 1.9, 2.9 |
+| V26-4189 | 22 (12) | 22 (11) | 22 (11) | 21 (10) | 21 (10) | 18 (6) | 2.0, 2.6 |
+| V26-4169 | 16 (12) | 13 (8) | 14 (10) | 13 (8) | 14 (10) | 8 (3) | 1.7, 2.4 |
+| V26-4231 | 16 (6) | 16 (5) | 16 (6) | 16 (5) | 16 (6) | 12 (2) | 1.8, 2.4 |
+| V26-4356 | 24 (13) | 21 (10) | 24 (13) | 21 (10) | 24 (13) | 14 (3) | 1.8, 2.5 |
+| V26-4096 | 27 (7) | 23 (3) | 25 (5) | 23 (3) | 25 (5) | 24 (4) | 2.2, 3.0 |
+| V26-3821 | 14 (4) | 13 (2) | 14 (4) | 13 (2) | 14 (4) | 14 (4) | 1.7, 2.7 |
+| V26-4179 | 14 (4) | 13 (2) | 14 (4) | 13 (2) | 14 (4) | 12 (1) | 1.8, 2.6 |
+| V26-4165 | 14 (3) | 14 (3) | 14 (3) | 14 (3) | 14 (3) | 12 (1) | 1.8, 2.6 |
+| V26-4412 | 15 (3) | 14 (2) | 14 (2) | 14 (2) | 14 (2) | 13 (1) | 2.0, 2.9 |
+| V26-3861 | 10 (4) | 9 (3) | 9 (3) | 9 (3) | 9 (3) | 8 (2) | 1.8, 2.3 |
+| V26-4008 | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 9 (6) | 0.3, 1.7 |
+| V26-4190 | 13 (2) | 12 (1) | 13 (2) | 12 (1) | 13 (2) | 13 (1) | 1.7, 1.8 |
+| V26-4384 | 8 (3) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 1.8, 2.3 |
+| All | 594 (385) | 546 (318) | 559 (337) | 531 (294) | 547 (320) | 418 (180) |  |
 
 **The halving.** V26-4245's merged diff brings 51 checks today, not the 61 its lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step (a) brings 43, step (b) 38 and step (c) 26. The target of 30 is missed, and the 61 couldn't be reproduced. The lead accepts the number as measured. Over the story's own binding, the reader entry V26-4418 adds for `test_run_delivery_tool_commits` makes it 39. Over the whole binding `integrate/code-readers` held on 2026-12-25 it is 40, because that binding's core boundary entry applies too. Neither is the rule's own number.
 
-Over all 23 stories the adopted rule proposes 546 checks where today's proposes 594, which is 8% fewer.
+Over all 23 stories the adopted rule proposes 547 checks where today's proposes 594, which is 8% fewer.
 
 ## Readers lost
 
@@ -201,7 +201,7 @@ These failed with no fault planted, so no fault is credited with them.
 | Story | Tests | Why |
 | --- | --- | --- |
 | V26-4008 | tests.test_merge_queue.MachineClaimQueueTests.test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn | It failed once on a busy machine and passed three times of three alone. No fault ran it. |
-| V26-4096 | tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_deletes_a_local_base_branch_merged_into_the_target_and_says_so; tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_keeps_a_local_base_branch_not_yet_merged_into_the_target_and_says_so; tests.test_run_delivery.RunDeliveryPlanFormatTests.test_a_delivery_joins_another_deliverys_integration_base_by_command_with_no_checkout_of_it | This machine's git 2.39.5: the fixtures relied on git 2.48 setting origin/HEAD on a fetch. They are being fixed on main. |
+| V26-4096 | tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_deletes_a_local_base_branch_merged_into_the_target_and_says_so; tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_keeps_a_local_base_branch_not_yet_merged_into_the_target_and_says_so; tests.test_run_delivery.RunDeliveryPlanFormatTests.test_a_delivery_joins_another_deliverys_integration_base_by_command_with_no_checkout_of_it | This machine's git 2.39.5: the fixtures relied on git 2.48 setting origin/HEAD on a fetch. Pull request 884 has fixed them on main since. |
 | V26-3527 | tests.test_release_integration.ReleaseIntegrationTests.test_profiles_and_release_payload_include_exact_new_closure | It fails at the merged commit itself, alone too: its list of release files lacks three the story added. |
 
 - `import-2` proved no kind, so `import-3` stands in for it.
@@ -220,7 +220,10 @@ The readers a draft of steps (a) and (b) lost, each kept now and held by a test:
 - a module another source's function gives back, such as `tool._collab()` (V26-4345 `test_collab_join`, `test_planning_record`);
 - a command run through a path a test function builds (V26-4345 `test_delivery_views_adopter`).
 
-The last three were found by reading every dropped mention, not by a fault.
+The last three were found by reading every dropped mention, not by a fault. A review then found two parser edits whose readers a later draft lost. Each reader fails under its edit and is proposed now:
+
+- `writer-upgrade` in `skills/orchestrate-work/scripts/delivery_state.py`: `tests.test_orchestration_state` (red there: 3 of WriterGenerationTests) runs the "writer-upgrade" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_orchestration_state.py line 150).
+- `validate` in `agent_skills/cli.py`: `tests.test_release_archive` (red there: test_archive_validates_outside_checkout) runs the "validate" command, which the story changes in agent_skills/cli.py (tests/test_release_archive.py line 389).
 
 Faults that prove each kind: import 2, name 3, patch 5, command 2, program 2, source 2, direct caller 4.
 
@@ -244,24 +247,22 @@ Every module a step drops, by the form its mentions of a changed name or command
 
 | Form | Modules | The modules |
 | --- | --- | --- |
-| part of a longer string | 24 | V26-4245 test_linear_profile: handoff line 134; V26-4245 test_program_view: rows line 44; V26-4245 test_lane_rows: forge line 262; V26-4245 test_run_delivery_plan_review: ready line 332; V26-4326 test_linear_profile: handoff line 134; V26-4326 test_run_delivery_gaps: handoff line 284; V26-3527 test_release_integration: run line 148; V26-3527 test_profile_inventory: run line 39; V26-3527 test_lead_wait: run line 24; V26-3741 test_linear_profile: handoff line 134; V26-3741 test_lane_rows: handoff line 781; V26-4240 test_release_integration: knowledge line 48; V26-4240 test_orchestration_state: serve line 3882; V26-4240 test_profile_inventory: knowledge line 22; V26-4345 test_program_state: question line 70; V26-4345 test_program_hub_docs: read line 91; V26-4345 test_messaging_contract: markers line 338; V26-4345 test_compound_learning_corpus: decision line 46; V26-4345 test_core_boundary: model line 31; V26-4345 test_readme: checked line 74; V26-4345 test_messaging_adapters: checked line 499; V26-4213 test_lead_add_lane: joins line 228; V26-4096 test_run_delivery: watch line 18522; V26-4096 test_orchestration_render: watch line 3286 |
-| local variable | 11 | V26-4245 test_program_view: rows line 211; V26-4245 test_lane_rows: rows line 775; V26-4245 test_collab_scopes: ready line 85; V26-3527 test_lead_wait: state_tool line 39; V26-3616 test_lead_add_lane: rows line 252; V26-4240 test_release_integration: node line 265; V26-4345 test_program_state: sys line 28; V26-4345 test_program_hub_docs: sys line 14; V26-4345 test_core_boundary: change line 188; V26-4096 test_run_delivery: watch line 20587; V26-4384 test_run_delivery: close_out line 17760 |
-| comment | 11 | V26-4245 test_program_view: forge line 82; V26-4245 test_lane_rows: rows line 571; V26-4245 test_planning_record: rows line 383; V26-4240 test_release_integration: knowledge line 46; V26-4240 test_orchestration_state: serve line 6309; V26-4240 test_profile_inventory: knowledge line 25; V26-4345 test_program_state: ship line 84; V26-4345 test_program_hub_docs: read line 87; V26-4213 test_collab_partitions: joins line 1145; V26-4096 test_run_delivery: watch line 20585; V26-4096 test_orchestration_render: watch line 1990 |
-| argument or keyword | 8 | V26-4245 test_program_view: rows line 102; V26-4245 test_collab_scopes: ready line 80; V26-3527 test_release_integration: text line 240; V26-3527 test_profile_inventory: text line 64; V26-3527 test_lead_wait: lanes line 64; V26-4240 test_release_integration: node line 264; V26-4345 test_program_state: read line 38; V26-4345 test_core_boundary: change line 194 |
-| docstring | 7 | V26-4245 test_program_view: forge line 1103; V26-4245 test_plan_sync: forge line 1; V26-3527 test_lead_wait: run line 255; V26-4240 test_orchestration_state: serve line 3289; V26-4345 test_program_state: command line 209; V26-4345 test_program_hub_docs: read line 1; V26-4345 test_messaging_adapters: checked line 1 |
-| string in a Dict | 7 | V26-4245 test_program_view: rows line 690; V26-4245 test_lane_rows: forge line 263; V26-3527 test_lead_wait: lanes line 66; V26-4345 test_program_state: question line 70; V26-4345 test_messaging_contract: markers line 256; V26-4345 test_core_boundary: source line 234; V26-4345 test_messaging_adapters: markers line 75 |
-| attribute of another object | 6 | V26-4245 test_lane_rows: handoff line 186; V26-3527 test_release_integration: run line 240; V26-3527 test_profile_inventory: run line 59; V26-3527 test_lead_wait: run line 55; V26-3741 test_lane_rows: handoff line 186; V26-4412 test_program_view: member_slug line 287 |
-| string in a Subscript | 5 | V26-3527 test_lead_wait: lanes line 568; V26-4345 test_program_state: rows line 510; V26-4345 test_messaging_contract: markers line 94; V26-4345 test_core_boundary: source line 213; V26-4345 test_messaging_adapters: markers line 201 |
-| its own attribute | 5 | V26-3616 test_region_grants: one_pass line 251; V26-4345 test_core_boundary: model line 232; V26-4169 test_region_grants: one_pass line 251; V26-4169 test_region_claims: one_pass line 579; V26-3861 test_run_delivery_messaging: write_needs line 440 |
-| string given to self.assertEqual | 4 | V26-4245 test_release_integration: gh line 250; V26-3527 test_release_integration: git line 163; V26-4240 test_release_integration: node line 249; V26-4345 test_core_boundary: eligible line 211 |
-| import from another module | 2 | V26-4345 test_program_state: sys line 13; V26-4345 test_program_hub_docs: sys line 8 |
-| string given to self.ok | 2 | V26-4345 test_messaging_contract: markers line 92; V26-4345 test_messaging_adapters: markers line 201 |
-| its own definition | 2 | V26-4169 test_region_claims: one_pass line 550; V26-3861 test_run_delivery_messaging: write_needs line 89 |
+| part of a longer string | 23 | V26-3527 test_lead_wait: run line 24; V26-3527 test_profile_inventory: run line 39; V26-3527 test_release_integration: run line 148; V26-3741 test_lane_rows: handoff line 781; V26-3741 test_linear_profile: handoff line 134; V26-4096 test_orchestration_render: watch line 3286; V26-4096 test_run_delivery: watch line 18522; V26-4213 test_lead_add_lane: joins line 228; V26-4240 test_orchestration_state: serve line 3882; V26-4240 test_profile_inventory: knowledge line 22; V26-4240 test_release_integration: knowledge line 48; V26-4245 test_lane_rows: forge line 262; V26-4245 test_linear_profile: handoff line 134; V26-4245 test_program_view: rows line 44; V26-4245 test_run_delivery_plan_review: ready line 332; V26-4326 test_linear_profile: handoff line 134; V26-4326 test_run_delivery_gaps: handoff line 284; V26-4345 test_compound_learning_corpus: decision line 46; V26-4345 test_messaging_adapters: checked line 499; V26-4345 test_messaging_contract: markers line 338; V26-4345 test_program_hub_docs: read line 91; V26-4345 test_program_state: question line 70; V26-4345 test_readme: checked line 74 |
+| comment | 11 | V26-4096 test_orchestration_render: watch line 1990; V26-4096 test_run_delivery: watch line 20585; V26-4213 test_collab_partitions: joins line 1145; V26-4240 test_orchestration_state: serve line 6309; V26-4240 test_profile_inventory: knowledge line 25; V26-4240 test_release_integration: knowledge line 46; V26-4245 test_lane_rows: rows line 571; V26-4245 test_planning_record: rows line 383; V26-4245 test_program_view: forge line 82; V26-4345 test_program_hub_docs: decision line 87; V26-4345 test_program_state: ship line 84 |
+| local variable | 10 | V26-3527 test_lead_wait: state_tool line 39; V26-3616 test_lead_add_lane: rows line 252; V26-4096 test_run_delivery: watch line 20587; V26-4240 test_release_integration: node line 265; V26-4245 test_collab_scopes: ready line 85; V26-4245 test_lane_rows: rows line 775; V26-4245 test_program_view: rows line 211; V26-4345 test_program_hub_docs: sys line 14; V26-4345 test_program_state: sys line 28; V26-4384 test_run_delivery: close_out line 17760 |
+| argument or keyword | 7 | V26-3527 test_lead_wait: lanes line 64; V26-3527 test_profile_inventory: text line 64; V26-3527 test_release_integration: text line 240; V26-4240 test_release_integration: node line 264; V26-4245 test_collab_scopes: ready line 80; V26-4245 test_program_view: rows line 102; V26-4345 test_program_state: read line 38 |
+| docstring | 7 | V26-3527 test_lead_wait: run line 255; V26-4240 test_orchestration_state: serve line 3289; V26-4245 test_plan_sync: forge line 1; V26-4245 test_program_view: forge line 1103; V26-4345 test_messaging_adapters: checked line 1; V26-4345 test_program_hub_docs: read line 1; V26-4345 test_program_state: command line 209 |
+| string in a Dict | 6 | V26-3527 test_lead_wait: lanes line 66; V26-4245 test_lane_rows: forge line 263; V26-4245 test_program_view: rows line 690; V26-4345 test_messaging_adapters: markers line 75; V26-4345 test_messaging_contract: markers line 256; V26-4345 test_program_state: question line 70 |
+| attribute of another object | 6 | V26-3527 test_lead_wait: run line 55; V26-3527 test_profile_inventory: run line 59; V26-3527 test_release_integration: run line 240; V26-3741 test_lane_rows: handoff line 186; V26-4245 test_lane_rows: handoff line 186; V26-4412 test_program_view: member_slug line 287 |
+| string in a Subscript | 4 | V26-3527 test_lead_wait: lanes line 568; V26-4345 test_messaging_adapters: markers line 201; V26-4345 test_messaging_contract: markers line 94; V26-4345 test_program_state: rows line 510 |
+| its own attribute | 4 | V26-3616 test_region_grants: one_pass line 251; V26-3861 test_run_delivery_messaging: write_needs line 440; V26-4169 test_region_claims: one_pass line 579; V26-4169 test_region_grants: one_pass line 251 |
+| string given to self.assertEqual | 3 | V26-3527 test_release_integration: git line 163; V26-4240 test_release_integration: node line 249; V26-4245 test_release_integration: gh line 250 |
+| import from another module | 2 | V26-4345 test_program_hub_docs: sys line 8; V26-4345 test_program_state: sys line 13 |
+| string given to self.ok | 2 | V26-4345 test_messaging_adapters: markers line 201; V26-4345 test_messaging_contract: markers line 92 |
+| its own definition | 2 | V26-3861 test_run_delivery_messaging: write_needs line 89; V26-4169 test_region_claims: one_pass line 550 |
 | string given to self.assertIn | 1 | V26-4240 test_release_integration: harness line 350 |
 | string given to self.channel.run | 1 | V26-4345 test_messaging_contract: markers line 248 |
 | string in a Set | 1 | V26-4345 test_messaging_contract: markers line 93 |
-| string given to self.assertNotIn | 1 | V26-4345 test_core_boundary: model line 111 |
-| string in a For | 1 | V26-4345 test_core_boundary: source line 138 |
 | string given to self.adapter | 1 | V26-4345 test_messaging_adapters: markers line 472 |
 | string given to discord_adapter.run | 1 | V26-4345 test_messaging_adapters: markers line 457 |
 
@@ -269,25 +270,25 @@ Every module a step drops, by the form its mentions of a changed name or command
 
 | Form | Modules | The modules |
 | --- | --- | --- |
-| part of a longer string | 7 | V26-4245 test_program_state: ship line 855; V26-4245 test_collab_colead: handoff line 64; V26-4245 test_run_delivery_gaps: handoff line 284; V26-4326 test_program_state: ship line 665; V26-4326 test_waits: merging line 271; V26-3527 test_delivery_posture_vectors: run line 31; V26-4240 test_plan_sync: committed line 250 |
-| docstring | 6 | V26-4245 test_program_state: ship line 829; V26-4245 test_collab_colead: rows line 1; V26-4326 test_program_state: ship line 639; V26-4326 test_waits: merging line 241; V26-3527 test_delivery_posture_vectors: git line 43; V26-4240 test_plan_sync: forge line 1 |
-| string in a Dict | 6 | V26-4245 test_program_state: "handoff" line 546; V26-4245 test_lead_add_lane: "start" line 120; V26-4245 test_run_delivery_gaps: "followup" line 417; V26-4326 test_program_state: "handoff" line 357; V26-4326 test_waits: "merged" line 81; V26-4326 test_run_delivery_plan_review: "merged" line 968 |
-| comment | 4 | V26-4245 test_program_state: ship line 131; V26-4326 test_program_state: ship line 84; V26-3527 test_delivery_posture_vectors: git line 28; V26-4240 test_plan_sync: committed line 557 |
-| attribute of another object | 3 | V26-4245 test_collab_colead: handoff line 55; V26-4326 test_waits: handoff line 391; V26-3527 test_delivery_posture_vectors: run line 47 |
-| local variable | 2 | V26-4245 test_program_state: rows line 870; V26-4245 test_lead_add_lane: rows line 274 |
+| part of a longer string | 7 | V26-3527 test_delivery_posture_vectors: run line 31; V26-4240 test_plan_sync: committed line 250; V26-4245 test_collab_colead: handoff line 64; V26-4245 test_program_state: ship line 855; V26-4245 test_run_delivery_gaps: handoff line 284; V26-4326 test_program_state: ship line 665; V26-4326 test_waits: merging line 271 |
+| string in a Dict | 6 | V26-4245 test_lead_add_lane: "start" line 120; V26-4245 test_program_state: handoff line 546; V26-4245 test_run_delivery_gaps: "followup" line 417; V26-4326 test_program_state: handoff line 357; V26-4326 test_run_delivery_plan_review: "merged" line 968; V26-4326 test_waits: "merged" line 81 |
+| docstring | 6 | V26-3527 test_delivery_posture_vectors: git line 43; V26-4240 test_plan_sync: forge line 1; V26-4245 test_collab_colead: rows line 1; V26-4245 test_program_state: ship line 829; V26-4326 test_program_state: ship line 639; V26-4326 test_waits: merging line 241 |
+| comment | 4 | V26-3527 test_delivery_posture_vectors: git line 28; V26-4240 test_plan_sync: committed line 557; V26-4245 test_program_state: ship line 131; V26-4326 test_program_state: ship line 84 |
+| attribute of another object | 3 | V26-3527 test_delivery_posture_vectors: run line 47; V26-4245 test_collab_colead: handoff line 55; V26-4326 test_waits: handoff line 391 |
 | string in a Subscript | 2 | V26-4245 test_program_state: rows line 699; V26-4245 test_run_delivery_gaps: "followup" line 419 |
-| argument or keyword | 2 | V26-4245 test_program_state: rows line 997; V26-3527 test_delivery_posture_vectors: text line 48 |
+| local variable | 2 | V26-4245 test_lead_add_lane: rows line 274; V26-4245 test_program_state: rows line 870 |
+| argument or keyword | 2 | V26-3527 test_delivery_posture_vectors: text line 48; V26-4245 test_program_state: rows line 997 |
 | string in a For | 2 | V26-4326 test_program_state: merging line 392; V26-4326 test_waits: merging line 484 |
-| its own attribute | 1 | V26-4245 test_program_state: rows line 926 |
-| string given to self.runner().run_command | 1 | V26-4245 test_collab_colead: "run" line 479 |
 | string in a Compare | 1 | V26-4245 test_run_delivery_tool_commits: "run" line 59 |
 | string given to m.get | 1 | V26-4245 test_run_delivery_gaps: "followup" line 420 |
+| string given to self.runner().run_command | 1 | V26-4245 test_collab_colead: "run" line 479 |
+| its own attribute | 1 | V26-4245 test_program_state: rows line 926 |
 | string in a Assign | 1 | V26-4326 test_waits: "merged" line 296 |
 | string given to apply | 1 | V26-4326 test_waits: "merged" line 1453 |
 | string given to self.sibling | 1 | V26-4326 test_waits: "merged" line 1502 |
-| string given to run_git | 1 | V26-3527 test_delivery_posture_vectors: config line 89 |
+| string given to run_git | 1 | V26-3527 test_delivery_posture_vectors: "config" line 89 |
 | string in a BinOp | 1 | V26-3527 test_delivery_posture_vectors: lanes line 395 |
-| string given to self.record.tool | 1 | V26-3741 test_lead_wait: "handoff" line 191 |
+| string given to self.record.tool | 1 | V26-3741 test_lead_wait: handoff line 191 |
 | string given to git | 1 | V26-4240 test_plan_sync: "add" line 108 |
 | string given to original['text'].replace | 1 | V26-4189 test_delivery_views_hosted_projection: "lead-wait" line 229 |
 

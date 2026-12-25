@@ -4,8 +4,9 @@
 
 Reads `stories.json`, `faults.json`, `failures.json` (the recorded failures) and `results.json` (what `plant.py` found),
 and prints each step's proposals, its losses with their references, and which kind of reference each fault proves.
-`--write` keeps the whole answer in `replay.json`, and `replay.md` for reading. It exits 1 when a step proposes a check today's rule doesn't, or when
-an adopted step (`ADOPTED`) loses a reader.
+`--write` keeps the whole answer in `replay.json`, and `replay.md` for reading. It exits 1 when a step proposes a check
+today's rule doesn't, when the adopted step (`ADOPTED`) loses a reader that `ACCEPTED` doesn't name, or when it misses a
+reader of a `PARSERS` edit. Outside a checkout that knows its delivery, set RUN_DELIVERY_DELIVERY to any key.
 
 The steps, each over the one before: "a" counts a name or a command only in code; "b" counts a command only where it
 reaches the tool's entry point; "c" no longer counts a direct caller. "a strict" and "b strict" leave out programs held
@@ -20,9 +21,11 @@ import collections
 import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tokenize
 import types
@@ -36,8 +39,18 @@ ROOT = today.ROOT
 STEPS = {"a strict": {"reach", "program", "source"}, "a": {"reach"}, "b strict": {"program", "source"}, "b": set(),
          "c": {"callers"}}
 ADOPTED = "b"
-KNOWN = {"V26-4096": "This machine's git 2.39.5: the fixtures relied on git 2.48 setting origin/HEAD on a fetch. They are "
-                     "being fixed on main.",
+ACCEPTED = {("V26-4384", "tests.test_run_delivery"), ("V26-4245", "tests.test_run_delivery_tool_commits")}
+# Edits to a sub-command's parser that a review found a draft blind to, over this story's first commit: each breaks the
+# module that runs the command, and the adopted step has to propose it.
+PARSERS = [
+    {"base": "6a69d10263", "path": "skills/orchestrate-work/scripts/delivery_state.py", "old": 'add_argument("--expected",',
+     "new": 'add_argument("--expected-writer",', "module": "tests.test_orchestration_state", "command": "writer-upgrade",
+     "red": "3 of WriterGenerationTests"},
+    {"base": "6a69d10263", "path": "agent_skills/cli.py", "old": '    _release_arguments(validate)\n',
+     "new": '    _release_arguments(validate)\n    validate.add_argument("--why", required=True)\n',
+     "module": "tests.test_release_archive", "command": "validate", "red": "test_archive_validates_outside_checkout"}]
+KNOWN = {"V26-4096": "This machine's git 2.39.5: the fixtures relied on git 2.48 setting origin/HEAD on a fetch. Pull "
+                     "request 884 has fixed them on main since.",
          "V26-4008": "It failed once on a busy machine and passed three times of three alone. No fault ran it.",
          "V26-3527": "It fails at the merged commit itself, alone too: its list of release files lacks three the story added."}
 KINDS = ("import", "name", "patch", "command", "program", "source")
@@ -58,6 +71,30 @@ def new_rule():
 
 def git(*argv: str) -> str:
     return subprocess.run(["git", *argv], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def parser_edits(tool) -> list[dict]:
+    """Each edit of PARSERS, with whether today's rule and the adopted step propose the module it breaks. The edit is a
+    commit of its own that no branch holds, so no checkout is touched."""
+    found = []
+    with tempfile.TemporaryDirectory() as folder:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+        run = lambda *argv, text=None: subprocess.run(["git", *argv], cwd=ROOT, check=True, capture_output=True, text=True,
+                                                      env=env, input=text).stdout.strip()
+        for edit in PARSERS:
+            text = git("show", f"{edit['base']}:{edit['path']}")
+            if text.count(edit["old"]) != 1:
+                raise SystemExit(f"{edit['old']!r} isn't in {edit['path']} once")
+            run("read-tree", edit["base"])
+            blob = run("hash-object", "-w", "--stdin", text=text.replace(edit["old"], edit["new"]))
+            run("update-index", "--cacheinfo", f"100644,{blob},{edit['path']}")
+            head = run("commit-tree", run("write-tree"), "-p", edit["base"], "-m", f"plant {edit['command']}")
+            before, _ = today.proposal(ROOT, head)
+            after, _ = tool.caller_modules(None, edit["base"], head, ROOT, off=frozenset(STEPS[ADOPTED]))
+            found.append({**{key: edit[key] for key in ("path", "command", "module", "red")},
+                          "today": edit["module"] in before, "why": after[edit["module"]].why() if edit["module"] in after
+                          else None})
+    return found
 
 
 class Story:
@@ -159,7 +196,7 @@ def helper_only(tool) -> list[str]:
     it: today's rule never proposes them, and neither does the new one."""
     files = [file for file in git("ls-tree", "-r", "--name-only", "HEAD").splitlines() if file.endswith(".py")]
     texts = tool.blobs_at(ROOT, "HEAD", [file for file in files if file.startswith("tests/")])
-    code = tool.TestCode(texts, files, lambda file: tool.blobs_at(ROOT, "HEAD", [file]).get(file, ""))
+    code = tool.TestCode(texts, files, [], lambda file: tool.blobs_at(ROOT, "HEAD", [file]).get(file, ""))
     return sorted(Path(path).stem for path, text in texts.items()
                   if re.fullmatch(r"tests/test_\w+\.py", path) and not re.search(r"\brun_delivery\b", text)
                   and any("run_delivery" in code.names_in(at) for at in code.closure(path)))
@@ -279,7 +316,11 @@ def document(answer: dict, faults: dict, results: dict) -> str:
               "- a module another source's function gives back, such as `tool._collab()` (V26-4345 `test_collab_join`, "
               "`test_planning_record`);",
               "- a command run through a path a test function builds (V26-4345 `test_delivery_views_adopter`).", "",
-              "The last three were found by reading every dropped mention, not by a fault.", ""]
+              "The last three were found by reading every dropped mention, not by a fault. A review then found two parser edits "
+              "whose readers a later draft lost. Each reader fails under its edit and is proposed now:", ""]
+    lines += [f"- `{one['command']}` in `{one['path']}`: `{one['module']}` (red there: {one['red']}) "
+              + (one["why"] or "the adopted step MISSES") + "." for one in answer["parsers"]]
+    lines += [""]
     lines += ["Faults that prove each kind: " + ", ".join(f"{kind} {counts[kind]}" for kind in (*KINDS, "direct caller"))
               + ".", ""]
     failures = load("failures.json")
@@ -297,7 +338,7 @@ def document(answer: dict, faults: dict, results: dict) -> str:
     for step in ("a", "b"):
         lines += [f"### Step ({step})", ""]
         lines += table(["Form", "Modules", "The modules"],
-                       [[form, len(held), "; ".join(one.replace("tests.", "") for one in held)]
+                       [[form, len(held), "; ".join(sorted(one.replace("tests.", "") for one in held))]
                         for form, held in sorted(answer["forms"][step].items(), key=lambda one: -len(one[1]))])
     lines += ["## Reached only through a helper", "",
               f"{len(answer['helperOnly'])} test modules reach `run_delivery.py` only through a test helper and never "
@@ -378,6 +419,9 @@ def main() -> int:
                 "red": {module: len(tests) for module, tests in held["red"].items()},
                 "proves": {kind: {module: found["b"][module].why() for module in modules}
                            for kind, modules in proved.items() if modules}}
+    answer["parsers"] = parser_edits(tool)
+    for one in answer["parsers"]:
+        print(f"parser edit {one['command']}: {one['module']} " + (one["why"] or "MISSED"))
     for step, lost in answer["losses"].items():
         print(f"step {step} loses {len({(one['story'], one['module']) for one in lost})} readers"
               + ("" if not lost else ":"))
@@ -390,7 +434,11 @@ def main() -> int:
     if args.write:
         (HERE / "replay.md").write_text(document(answer, faults, load("results.json") or results), encoding="utf-8")
         (HERE / "replay.json").write_text(json.dumps(answer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return 1 if wrong or answer["losses"][ADOPTED] else 0
+    lost = {(one["story"], one["module"]) for one in answer["losses"][ADOPTED]} - ACCEPTED
+    missed = [one for one in answer["parsers"] if not one["why"]]
+    for story, module in sorted(lost):
+        print(f"step {ADOPTED} loses {module} for {story}, which nobody accepted")
+    return 1 if wrong or lost or missed else 0
 
 
 if __name__ == "__main__":

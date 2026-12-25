@@ -22854,7 +22854,20 @@ class StoryProposalTests(unittest.TestCase):
             "test_patch_object": (self.LOADED + "from unittest import mock\nmock.patch.object(tool, 'lead_assign')\n",
                                   "patches", 8),
             "test_patch_multiple": (self.LOADED + "from unittest import mock\nmock.patch.multiple(tool, lead_assign=1)\n",
-                                    "patches", 8)}
+                                    "patches", 8),
+            "test_patch_parts": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(f'{M}.lead_assign')\n", "patches", 4),
+            "test_patch_joined": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(M + '.lead_assign')\n",
+                                  "patches", 4),
+            "test_patch_dict": ("from unittest import mock\nfrom tools import app\n\n"
+                                "mock.patch.dict(app.__dict__, {'lead_assign': 1})\n", "patches", 4),
+            "test_patch_wrapper": ("from unittest import mock\nfrom tools import app\n\n\ndef swap(name):\n"
+                                   "    return mock.patch.object(app, name)\n\n\nswap('lead_assign')\n", "patches", 9),
+            "test_setattr": ("from tools import app\n\n\ndef test_it(monkeypatch):\n"
+                             "    monkeypatch.setattr(app, 'lead_assign', None)\n", "patches", 5),
+            "test_getattr": ("from tools import app\n\ngetattr(app, 'lead_assign')(None)\n", "patches", 3),
+            "test_modules": ("import sys\n\nsys.modules['tools.app'].lead_assign(None)\n", "names", 3),
+            "test_reload": ("import importlib\nfrom tools import app\n\nimportlib.reload(app).lead_assign(None)\n", "names", 4),
+            "test_run_path": ("import runpy\n\nrunpy.run_path('tools/app.py')['lead_assign'](None)\n", "names", 3)}
         found = self.read_as({name: text for name, (text, _, _) in cases.items()}, *self.HANDLER)
         self.assertEqual(found, {name: f"{kind} lead_assign, which the story changes in tools/app.py "
                                        f"(tests/{name}.py line {line})" for name, (_, kind, line) in cases.items()})
@@ -22870,12 +22883,42 @@ class StoryProposalTests(unittest.TestCase):
             "test_file_in_prose": "# as app does\ndef check(tool):\n    tool.lead_assign(None)\n",
             "test_own_object": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
                                 "    def lead_assign(self):\n        return app.LIMIT\n\n    def test_it(self):\n"
-                                "        self.lead_assign()\n")}, *self.HANDLER)
+                                "        self.lead_assign()\n"),
+            "test_other_source": "from tools import app, other\n\napp.main([])\nother.lead_assign(None)\n",
+            "test_library": "import json\nfrom tools import app\n\napp.main([])\njson.lead_assign(None)\n",
+            "test_patch_other": ("from unittest import mock\nfrom tools import app, other\n\napp.main([])\n"
+                                 "mock.patch.object(other, 'lead_assign')\n"),
+            "test_patch_other_string": ("from unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                        "mock.patch('tools.other.lead_assign')\n"),
+            "test_patch_library": ("import os\nfrom unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                   "mock.patch.dict(os.environ, {'lead_assign': '1'})\n"),
+            "test_run_other": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                               "subprocess.run(['python3', 'tools/other.py', 'lead-assign'])\n"),
+            "test_run_other_module": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['python3', '-m', 'tools.other', 'lead-assign'])\n"),
+            "test_other_main": "from tools import app, other\n\napp.main([])\nother.main(['lead-assign'])\n",
+            "test_other_run": ("from tools import app\nfrom tools.other import main as run\n\napp.main([])\n"
+                               "run(['lead-assign'])\n"),
+            "test_library_main": ("import unittest\nfrom tools import app\n\napp.main([])\n"
+                                  "unittest.main(argv=['app', 'lead-assign'])\n"),
+            "test_plain_dict": "from tools import app\n\napp.main([])\nROWS = dict(lead_assign=1)\n",
+            "test_literal": "from tools import app\n\napp.main([])\n''.lead_assign()\n",
+            "test_only_asserts": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        self.assertIn('lead-assign', 'tools/app.py')\n"),
+            "test_given_the_module": ("import json\nfrom tools import app\n\njson.dump(app, 'lead-assign')\n")},
+            *self.HANDLER)
         self.assertEqual(found, dict.fromkeys(found), "each holds the file's stem and the name or the quoted command")
 
+    RUNS = ("import subprocess\nimport sys\n\n\ndef flow(*argv):\n"
+            "    return subprocess.run([sys.executable, 'tools/app.py', *argv])\n\n\n")
+
+    def runs_the_command(self, cases: dict[str, tuple[str, int]]) -> None:
+        found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                       f"(tests/{name}.py line {line})" for name, (_, line) in cases.items()})
+
     def test_a_command_counts_where_it_reaches_the_entry_point_however_it_gets_there(self) -> None:
-        runs = ("import subprocess\nimport sys\n\n\ndef flow(*argv):\n"
-                "    return subprocess.run([sys.executable, 'tools/app.py', *argv])\n\n\n")
+        runs = self.RUNS
         self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
                                     "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
         cases = {
@@ -22886,10 +22929,55 @@ class StoryProposalTests(unittest.TestCase):
             "test_installed": ("import subprocess\n\n\ndef installed(name):\n    return '/release/' + name\n\n\n"
                                "def flow(*argv):\n    return subprocess.run(['python3', installed('tools/app.py'), *argv])"
                                "\n\n\nflow('lead-assign')\n", 12),
-            "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4)}
-        found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
-        self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '
-                                       f"(tests/{name}.py line {line})" for name, (_, line) in cases.items()})
+            "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4),
+            "test_module_option": ("import subprocess\n\nsubprocess.run(['python3', '-m', 'tools.app', 'lead-assign'])\n", 3),
+            "test_module_option_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                           "    return subprocess.run(['python3', '-m', 'tools.app', *argv])\n\n\n"
+                                           "flow('lead-assign')\n", 8),
+            "test_args_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                  "    return subprocess.run(args=['python3', 'tools/app.py', *argv])\n\n\n"
+                                  "flow('lead-assign')\n", 8),
+            "test_appended_tool": ("import subprocess\n\n\nclass Own:\n    def setUp(self):\n        self.tools = []\n"
+                                   "        self.tools.append('tools/app.py')\n\n    def command(self, at, *argv):\n"
+                                   "        return subprocess.run(['python3', self.tools[at], *argv])\n\n"
+                                   "    def test_it(self):\n        self.command(0, 'lead-assign')\n", 13),
+            "test_appended_command": (runs + "argv = []\nargv.append('lead-assign')\nflow(*argv)\n", 10),
+            "test_bound_wrapper": ("from tests.running import Fixture  # app\n\nflow_run = Fixture().flow\n"
+                                   "flow_run('lead-assign')\n", 4),
+            "test_bound_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                                   "        self.run_app = app.main\n\n    def test_it(self):\n"
+                                   "        self.run_app(['lead-assign'])\n", 9),
+            "test_lambda": ("import subprocess\n\nflow = lambda *argv: subprocess.run(['python3', 'tools/app.py', *argv])\n"
+                            "flow('lead-assign')\n", 4),
+            "test_main_as": ("from tools.app import main as run\n\nrun(['lead-assign'])\n", 3)}
+        self.runs_the_command(cases)
+
+    def test_a_command_counts_through_the_lists_and_names_that_carry_it(self) -> None:
+        runs = self.RUNS
+        self.runs_the_command({
+            "test_built_argv": ("import subprocess\n\n\ndef built(*argv):\n    return ['python3', 'tools/app.py', *argv]\n\n\n"
+                                "subprocess.run(built('lead-assign'))\n", 8),
+            "test_returned": (runs + "def words():\n    return ['lead-assign', 'FX-1']\n\n\nflow(*words())\n", 10),
+            "test_extended": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                              "    cmd.extend(argv)\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_added": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                           "    cmd += argv\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_annotated": ("import subprocess\n\n\ndef flow(*argv):\n"
+                               "    cmd: list = ['python3', 'tools/app.py', *argv]\n    return subprocess.run(cmd)\n\n\n"
+                               "flow('lead-assign')\n", 9),
+            "test_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                             "        self.argv = ['lead-assign']\n\n    def test_it(self):\n        app.main(self.argv)\n", 6),
+            "test_on_class": ("from tools import app\n\n\nclass Own:\n    ARGV = ['lead-assign']\n\n"
+                              "    def test_it(self):\n        app.main(self.ARGV)\n", 5),
+            "test_args_keyword": ("import subprocess\n\nsubprocess.run(args=['python3', 'tools/app.py', 'lead-assign'])\n", 3),
+            "test_argv_object": ("import sys\nfrom unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch.object(sys, 'argv', ['app', 'lead-assign']):\n    app.main()\n", 5),
+            "test_argv_string": ("from unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch('sys.argv', ['app', 'lead-assign']):\n    app.main()\n", 4),
+            "test_argv_assigned": ("import sys\nfrom tools import app\n\nsys.argv = ['app', 'lead-assign']\napp.main()\n", 4),
+            "test_parametrized": ("import pytest\nfrom tools import app\n\n\n"
+                                  "@pytest.mark.parametrize('command', ['lead-assign', 'lead-close'])\n"
+                                  "def test_it(command):\n    app.main([command])\n", 5)})
 
     def test_a_program_a_test_runs_from_a_string_reads_what_it_names(self) -> None:
         found = self.read_as({
@@ -22897,7 +22985,12 @@ class StoryProposalTests(unittest.TestCase):
                              "subprocess.run(['python3', '-c', CODE])\n"),
             "test_loader": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(sys.argv[1])\\n"
                             "tool.lead_assign(None)'\nsubprocess.run(['python3', '-c', CODE, 'tools/app.py'])\n"),
+            "test_asker": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(\"tools/app.py\")\\n"
+                           "getattr(tool, sys.argv[1])()'\n\n\ndef call(name):\n"
+                           "    return subprocess.run(['python3', '-c', CODE, name])\n\n\ncall('lead_assign')\n"),
             "test_prose": "SAID = 'tools/app.py holds lead_assign'\n"}, *self.HANDLER)
+        self.assertEqual(found["test_asker"], "names lead_assign, which the story changes in tools/app.py "
+                                              "(tests/test_asker.py line 10)", "the program looks up the name it is given")
         self.assertEqual(found["test_program"], "names in a program it runs lead_assign, which the story changes in "
                                                 "tools/app.py (tests/test_program.py line 3)")
         self.assertIn("(tests/test_loader.py line 3)", found["test_loader"] or "", "it loads the file its argument names")
@@ -22920,16 +23013,54 @@ class StoryProposalTests(unittest.TestCase):
         found = self.read_as({
             "test_one_helper": "from tests.loading import tool  # app\n\ntool.lead_assign(None)\n",
             "test_two_helpers": "from tests.further import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_relative": "from .loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_bare": "from loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_as_a_module": ("import subprocess\nfrom tests import loading  # app\n\n\ndef flow(*argv):\n"
+                                 "    return subprocess.run(['python3', loading.TOOL, *argv])\n\n\nflow('lead-assign')\n"),
             # The helper names the app and this module's text doesn't, so it was never proposed, and still isn't.
             "test_helper_only": "from tests.loading import tool\n\ntool.lead_assign(None)\n"}, *self.HANDLER)
         said = "names lead_assign, which the story changes in tools/app.py (tests/{}.py line 3)"
-        self.assertEqual(found, {"test_one_helper": said.format("test_one_helper"),
-                                 "test_two_helpers": said.format("test_two_helpers"), "test_helper_only": None})
+        self.assertEqual(found, {**{name: said.format(name) for name in (
+            "test_one_helper", "test_two_helpers", "test_relative", "test_bare")}, "test_helper_only": None,
+            "test_as_a_module": 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                "(tests/test_as_a_module.py line 9)"})
 
     def test_a_removed_definition_a_test_still_names_brings_it(self) -> None:
         found = self.read_as({"test_both": self.READERS["test_both"]},
                              "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n", "")
         self.assertIn("names lead_assign", found["test_both"] or "")
+
+    USERS = {"test_both": READERS["test_both"], "test_command": READERS["test_command"],
+             "test_patch": "from unittest import mock\nfrom tools import app\n\nmock.patch.object(app, 'lead_assign')\n",
+             "test_run": "import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign'])\n"}
+
+    def test_a_deleted_or_moved_source_brings_the_tests_that_still_use_it(self) -> None:
+        self.callers_base(self.USERS)
+        sh("git", "mv", "tools/app.py", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: move the app")
+        moved = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(moved)[0]), {f"tests.{name}" for name in self.USERS})
+        sh("git", "rm", "-q", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: delete the app")
+        deleted = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(deleted)[0]), {f"tests.{name}" for name in self.USERS})
+
+    def test_a_source_under_a_dot_folder_keeps_its_readers(self) -> None:
+        text = {name: held.replace("tools/app.py", ".ci/app.py").replace("from tools import app", "import app")
+                for name, held in self.USERS.items()}
+        self.callers_base(text)
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        sh("git", "rm", "-q", "tools/app.py", cwd=self.repo)
+        self.change(".ci/app.py", self.APP)
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+        head = self.change(".ci/app.py", self.APP.replace(*self.HANDLER))
+        self.assertEqual(set(self.callers(head)[0]), {f"tests.{name}" for name in text})
+
+    def test_an_integration_side_s_reason_says_a_command_is_one(self) -> None:
+        caller = self.tool.Caller('"lead-assign"', "tools/app.py", "tests/test_one.py", "command", 4, True)
+        self.assertEqual(caller.why_side(), 'changes the command "lead-assign" in tools/app.py, which tests.test_one runs '
+                                            "(tests/test_one.py line 4)")
 
     def test_a_module_that_does_not_parse_is_read_as_text_and_the_proposal_says_so(self) -> None:
         self.callers_base({"test_broken": "from tools import app\n\n# lead_assign\ndef (:\n"})

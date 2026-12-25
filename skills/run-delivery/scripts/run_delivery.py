@@ -7754,7 +7754,7 @@ def _caller_modules(base: str, head: str, root: Path, read_at: str, off: frozens
                      if file.endswith(".py")]
             helpers = blobs_at(root, read_at, [file for file in files if file.startswith("tests/")])
             texts = {file: text for file, text in helpers.items() if re.fullmatch(r"tests/test_\w+\.py", file)}
-            code = TestCode(helpers, files, lambda file: blobs_at(root, read_at, [file]).get(file, ""))
+            code = TestCode(helpers, files, paths, lambda file: blobs_at(root, read_at, [file]).get(file, ""))
         stem = re.compile(rf"\b{re.escape(Path(path).stem)}\b")
         words = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")\b"
                            if names else r"(?!)")
@@ -7797,6 +7797,13 @@ def walked(node, parent: dict | None = None) -> list:
     return found
 
 
+def names_read(node) -> set[str]:
+    """Every name in an expression."""
+    if type(node) is ast.Name:
+        return {node.id}
+    return set() if type(node) is ast.Constant else {held.id for held in walked(node) if type(held) is ast.Name}
+
+
 class TestFile:
     """One test file's code, walked once: what each reference, call and binding needs to be found by name. `tree` is
     None when it doesn't parse. A scope is the outermost function a node sits in, or None at module level."""
@@ -7823,6 +7830,8 @@ class TestFile:
         self.given: dict = {}  # a function: the names that hold what it was given, once asked
         self.returned: dict = {}  # a function: whether it gives back what it was given, once asked
         self.asks: set = set()  # the calls handed one of those programs
+        self.aliases: dict[str, list] = {}  # a name bound to a function: the functions, as written
+        self.bound_as: dict[str, set[str]] = {}  # a function's name: the names bound to it
         self.handed: dict = {}  # a call: the names it hands on, once asked
         self.around: dict = {}  # a node: the values, calls and return it is part of, once asked
         try:
@@ -7833,7 +7842,7 @@ class TestFile:
             self.tree = None
             return
         functions = (ast.FunctionDef, ast.AsyncFunctionDef)
-        docs = set()
+        docs, added = set(), []
         stack = [(self.tree, None, ())]
         while stack:
             node, scope, within = stack.pop()
@@ -7856,6 +7865,10 @@ class TestFile:
             elif kind is ast.Call:
                 self.calls.setdefault(last_name(node.func), []).append(node)
                 self.within[node] = within
+                if type(node.func) is ast.Attribute and node.func.attr in ADDS:
+                    added.append((node, scope))
+            elif kind is ast.Lambda:
+                within = (*within, node)
             elif kind is ast.Return:
                 self.within[node] = within
             elif kind is ast.keyword:
@@ -7904,10 +7917,22 @@ class TestFile:
                     if isinstance(child, ast.AST) and child._fields:  # a context or an operator holds nothing
                         self.parent[child] = node
                         stack.append((child, scope, within))
+        for node, scope in added:
+            for target in bound_in(node.func.value):
+                if type(target) is ast.Name and (target.id, scope) not in self.own:
+                    scope = None
+                for value in node.args:
+                    self.binds.append((("name", target.id, scope) if type(target) is ast.Name else ("attr", target.attr),
+                                       value, scope))
         for name, scope in self.loads:
             self.scopes.setdefault(name, []).append(scope)
         for key, value, _ in self.binds:
             self.values.setdefault(value, []).append(key)
+            if type(value) in (ast.Name, ast.Attribute, ast.Lambda) and type(self.parent.get(value)) in (
+                    ast.Assign, ast.AnnAssign, ast.NamedExpr):
+                self.aliases.setdefault(key[1], []).append(value)
+                if type(value) is not ast.Lambda and last_name(value) != key[1]:
+                    self.bound_as.setdefault(last_name(value), set()).add(key[1])
             if type(value) is ast.Constant and isinstance(value.value, str) and "getattr(" in value.value:
                 self.programs.add(key[1])
         for (name, _), nodes in self.loads.items() if self.programs else ():
@@ -7937,6 +7962,10 @@ def bound_in(target) -> list:
     return [target] if isinstance(target, (ast.Name, ast.Attribute)) else []
 
 
+# A call that puts what it is given in the object it is called on.
+ADDS = {"append", "extend", "insert", "add", "update", "appendleft", "setdefault"}
+
+
 def last_name(func) -> str:
     return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
 
@@ -7961,20 +7990,20 @@ class TestCode:
                 "sorted", "reversed", "iter", "enumerate", "zip", "chain", "product", "dict", "items", "keys", "values",
                 "copy", "deepcopy", "cycle", "partial", "param"}
     LOADS = {"module_from_spec", "spec_from_file_location", "import_module", "__import__", "SourceFileLoader",
-             "load_module", "run_path"}
-    PATCHES = {"object", "multiple", "patch", "getattr", "setattr", "hasattr", "delattr", "attrgetter", "methodcaller"}
+             "load_module", "run_path", "reload"}
+    PATCHES = {"object", "multiple", "patch", "getattr", "setattr", "hasattr", "delattr", "attrgetter", "methodcaller",
+               "dict"}
     ARGUMENTS = {None, "args", "argv", "command", "name", "names", "input"}  # the keywords that carry what is handed on
-    ADDS = {"append", "extend", "insert", "add", "update", "appendleft", "setdefault"}
     # A call given the tool's path that doesn't run it.
     NOT_RUN = HANDS_ON | LOADS | PATCHES | {"open", "isinstance", "print", "len", "replace", "write_text", "read_text",
                                             "index", "count", "startswith", "endswith", "exists", "subTest", "dumps",
                                             "loads", "relative_to", "copy2", "copytree", "symlink_to"}
 
-    def __init__(self, texts: dict[str, str], files: list[str], read: Callable[[str], str]) -> None:
+    def __init__(self, texts: dict[str, str], files: list[str], changed: list[str], read: Callable[[str], str]) -> None:
         self.texts, self.read = texts, read
         self.sources: dict[str, list[str]] = {}  # the repository's own modules outside the tests, by stem
-        for file in files:
-            if file not in texts and not file.startswith("."):  # an installed copy is no source of the repository's
+        for file in dict.fromkeys([*changed, *files]):  # what changes is one wherever it is, moved or deleted included
+            if file not in texts and (file in changed or not file.startswith(".")):  # an installed copy is none
                 self.sources.setdefault(Path(file).stem, []).append(file)
         self.files: dict[str, TestFile] = {}
         self.helpers: dict[tuple, str | None] = {}
@@ -7985,6 +8014,7 @@ class TestCode:
         self.attrs: dict[str, dict] = {}
         self.facts: dict[str, dict[str, set]] = {}
         self.settled: set[str] = set()
+        self.holders: dict[tuple, list] = {}  # (a test file, a name): the functions it may be there, as (file, name)
         self.seen_by: dict[str, list[str]] = {}  # a test file: the files that import it, to any depth, and itself
         self.read_in: dict[str, list] = {}  # a test file: each source whose text it reads, with the function it does in
         self.passed_on: dict[str, set[str]] = {}  # a source: every name it imports from another
@@ -8057,7 +8087,8 @@ class TestCode:
         file, kind = self.files[path], type(node)
         again = lambda child: self.origin(path, child, depth + 1)
         if kind is ast.Constant:
-            found = re.search(r"(?:^|[/\s])([\w-]+)\.py$", node.value) if isinstance(node.value, str) else None
+            found = (re.search(r"(?:^|[/\s])([\w-]+)\.py$", node.value)
+                     if isinstance(node.value, str) and node.value.rstrip().endswith(".py") else None)
             return {("path", found[1])} if found and found[1] in self.sources else set()
         if kind is ast.Name:
             scope, held = file.scope.get(node), self.names[path]
@@ -8104,11 +8135,19 @@ class TestCode:
                 found |= {("module", stem) for arg in given for _, stem in again(arg)} | {
                     ("module", arg.value) for arg in given if isinstance(arg, ast.Constant) and arg.value in self.sources}
             return found
+        module = ({("path", held) for held in self.run_as_module(node.elts)}
+                  if kind in (ast.List, ast.Tuple) and "-m" in file.strings else set())
         if kind in (ast.BinOp, ast.JoinedStr, ast.FormattedValue, ast.List, ast.Tuple, ast.Set, ast.Starred, ast.IfExp,
                     ast.BoolOp, ast.Subscript, ast.Dict, ast.NamedExpr, ast.Await):
             return set().union(*map(again, (child for child in ast.iter_child_nodes(node)
-                                            if isinstance(child, ast.expr))), set())
+                                            if isinstance(child, ast.expr))), module)
         return set()
+
+    def run_as_module(self, given: list) -> set[str]:
+        """The source some arguments run by its dotted name, as `python -m tools.app` does."""
+        said = [held.value if type(held) is ast.Constant else None for held in given]
+        return {name.rpartition(".")[2] for option, name in zip(said, said[1:])
+                if option == "-m" and isinstance(name, str)} & set(self.sources)
 
     def import_origin(self, path: str, module: str, name: str | None) -> set[tuple[str, str]]:
         held = self.helper(path, module, name)
@@ -8146,11 +8185,33 @@ class TestCode:
             if bound:
                 held = self.helper(path, *bound)
                 return [(held, bound[1] or func.id)] if held and held in self.facts else []
-            return [(path, func.id)] if func.id in file.defs else []
+            return [(path, func.id)] if func.id in file.defs or func.id in file.aliases else []
         root = root_of(func)
         if isinstance(func, ast.Attribute) and not (root is func.value and self.library(path, root)):
-            return [(at, func.attr) for at in self.closures[path] if func.attr in self.files[at].defs]
+            held = self.holders.get((path, func.attr))
+            if held is None:
+                held = self.holders[path, func.attr] = [
+                    (at, func.attr) for at in self.closures[path]
+                    if func.attr in self.files[at].defs or func.attr in self.files[at].aliases]
+            return held
         return []
+
+    def entries(self, path: str, func) -> list[tuple[str, object]]:
+        """Each `main` a call may reach, as (file, the object it is on or the name it was imported as): called by that
+        name, imported as another, or bound to one."""
+        if last_name(func) == "main":
+            return [(path, func if isinstance(func, ast.Name) else func.value)]
+        file, last = self.files[path], last_name(func)
+        if isinstance(func, ast.Name):
+            bound = file.imports.get((func.id, file.scope.get(func))) or file.imports.get((func.id, None))
+            if bound:
+                return [(path, func)] if bound[1] == "main" else []
+        elif not isinstance(func, ast.Attribute):
+            return []
+        return [(at, value if isinstance(value, ast.Name) else value.value)
+                for at in (self.closures[path] if isinstance(func, ast.Attribute) else (path,))
+                if last in self.files[at].bound_as.get("main", ()) for value in self.files[at].aliases[last]
+                if not isinstance(value, ast.Lambda) and last_name(value) == "main"]
 
     def settle(self, path: str) -> None:
         """Work out, for the file and its helpers together, where each name comes from and which test functions run a
@@ -8167,15 +8228,18 @@ class TestCode:
         for at in wanted:
             file = self.files[at]
             for value, nodes in file.strings.items():
-                if value.endswith(".py"):
+                if value.endswith(".py") or value == "-m":
                     self.look(at, nodes, waiting)
             for name in file.programs:
                 self.look(at, self.read_as(at, name, None), waiting)
             for (name, scope), bound in file.imports.items():
                 if self.helper(at, *bound) or self.import_origin(at, *bound):  # a helper settled earlier says nothing more
                     self.look(at, self.read_as(at, name, scope), waiting)
-            for name in {"main", *self.PATCHES, *self.LOADS}:
-                self.look(at, file.calls.get(name, ()), waiting)
+            mains = {name for held in self.closures[at] for name in self.files[held].bound_as.get("main", ())}
+            mains |= {name for (name, _), (_, imported) in file.imports.items() if imported == "main"}
+            for name in {"main", *mains, *self.PATCHES, *self.LOADS}:
+                self.look(at, [call for call in file.calls.get(name, ()) if name not in self.PATCHES
+                               or self.patching(call)], waiting)
             for held in self.closures[at]:  # what an earlier module's helpers were found to be
                 if held in self.settled:
                     for name in self.facts[held]:
@@ -8189,7 +8253,7 @@ class TestCode:
                     within = self.files[at].within[node]
                     if type(node) is ast.Call:
                         self.learn(at, node, within, waiting)
-                    else:
+                    elif type(within[-1]) is not ast.Lambda:
                         self.note(at, within[-1].name,
                                   {("returns", origin) for origin in self.origin(at, node.value)}, waiting)
                 later = {}
@@ -8251,24 +8315,26 @@ class TestCode:
             held |= found
             for at in self.seen_by[path]:
                 self.look(at, self.files[at].calls.get(name, ()), waiting)
+                for other in self.files[at].bound_as.get(name, ()):  # a name bound to the function does what it does
+                    self.note(at, other, found, waiting)
 
     def learn(self, path: str, call, functions: tuple, waiting: dict) -> None:
         """What a call says of the functions it sits in: one that hands on what it was given does what the call does."""
-        file, found = self.files[path], self.does(path, call)
-        if last_name(call.func) in self.LOADS:
-            found = found | {("loads",)}
-        program = call in file.asks
-        if not found and not program:
-            return
+        file = self.files[path]
         if call not in file.handed:
             values = [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg in self.ARGUMENTS)]
-            file.handed[call] = {node.id for value in values for node in walked(value) if type(node) is ast.Name}
-        handed = file.handed[call]
+            file.handed[call] = set().union(*map(names_read, values)) if values else set()
+        handed, program = file.handed[call], call in file.asks
+        loads = {("loads",)} if last_name(call.func) in self.LOADS else set()
+        carry = {function for function in functions if handed & self.given(path, function)} if handed else set()
+        found = self.does(path, call) | loads if carry or loads else set()
         for function in functions if found or program else ():
-            if program:
-                self.note(path, function.name, {("looks up",)}, waiting)
-            if found and (("loads",) in found or handed & self.given(path, function)):
-                self.note(path, function.name, found, waiting)
+            does = {("looks up",)} if program else set()
+            if loads or function in carry:
+                does |= found
+            names = [key[1] for key in file.values.get(function, ())] if type(function) is ast.Lambda else [function.name]
+            for name in names if does else ():
+                self.note(path, name, does, waiting)
 
     def returns_given(self, path: str, function) -> bool:
         """Whether a test function gives back something built from what it was given."""
@@ -8286,11 +8352,14 @@ class TestCode:
             spec = function.args
             given = {arg.arg for arg in [*spec.posonlyargs, *spec.args, *spec.kwonlyargs,
                                          *filter(None, (spec.vararg, spec.kwarg))]} - {"self", "cls"}
-            nodes = walked(function)
+            nodes = walked(function) if given else ()
             held = [(node.targets, node.value) for node in nodes if type(node) is ast.Assign]
             held += [([node.target], node.iter) for node in nodes if type(node) in (ast.For, ast.comprehension)]
-            names = lambda node: {n.id for n in walked(node) if type(n) is ast.Name}
-            built = [(set().union(*map(names, targets)), names(value)) for targets, value in held]
+            held += [([node.target], node.value) for node in nodes
+                     if type(node) in (ast.AnnAssign, ast.AugAssign, ast.NamedExpr) and node.value is not None]
+            held += [([node.func.value], value) for node in nodes if type(node) is ast.Call
+                     and type(node.func) is ast.Attribute and node.func.attr in ADDS for value in node.args]
+            built = [(set().union(*map(names_read, targets)), names_read(value)) for targets, value in held]
             for _ in range(3):
                 for bound, read in built:
                     if read & given:
@@ -8306,19 +8375,20 @@ class TestCode:
             return set()
         if last in self.PATCHES and self.patching(call):
             return {("patches",)}
+        found, entries = set(), self.entries(path, call.func)
+        for at, node in entries:
+            ran, root = self.origin(at, node), root_of(node)
+            if ran:
+                found |= {("runs", stem) for _, stem in ran}
+            elif root is None or not self.library(at, root):
+                found.add(("runs", "*"))
         if last == "main":
-            if isinstance(call.func, ast.Name):
-                found = self.origin(path, call.func)
-            else:
-                found = self.origin(path, call.func.value)
-                root = root_of(call.func)
-                if not found and root is not None and self.library(path, root):
-                    return set()
-            return {("runs", stem) for _, stem in found} or {("runs", "*")}
-        found = set()
+            return found
         for at, name in self.functions(path, call.func):
             found |= {fact for fact in self.facts[at].get(name, ()) if fact[0] in ("runs", "patches", "looks up")}
         if last not in self.NOT_RUN:
+            if "-m" in self.files[path].strings:
+                found |= {("runs", stem) for stem in self.run_as_module(call.args)}
             for value in [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg in (None, "args", "argv"))]:
                 found |= {("runs", stem) for how, stem in self.origin(path, value) if how == "path"}
         return found
@@ -8326,7 +8396,7 @@ class TestCode:
     @staticmethod
     def patching(call) -> bool:
         last, func = last_name(call.func), call.func
-        if last in ("object", "multiple"):
+        if last in ("object", "multiple", "dict"):
             return isinstance(func, ast.Attribute) and last_name(func.value) == "patch"
         return True
 
@@ -8371,6 +8441,10 @@ class TestCode:
         for value, nodes in file.strings.items():
             if value == name:
                 for node in nodes:
+                    held = file.parent.get(node)
+                    if type(held) is ast.Subscript and node is held.slice and any(
+                            how == "module" and at == stem for how, at in self.origin(path, held.value)):
+                        found.append(("name", node.lineno))
                     for call in self.reached(path, node):
                         did = self.does(path, call)
                         if ("patches",) in did and (last_name(call.func) not in self.PATCHES
@@ -8378,7 +8452,7 @@ class TestCode:
                             found.append(("patch", node.lineno))
                         elif ("looks up",) in did and node in call.args:
                             found.append(("name", node.lineno))
-            elif value.endswith(f".{name}") and stem in value.split("."):
+            elif value == f".{name}" or value.endswith(f".{name}") and stem in value.split("."):  # or its last part
                 found += [("patch", node.lineno) for node in nodes for call in self.reached(path, node)
                           if ("patches",) in self.does(path, call)]
         return found
@@ -8390,15 +8464,21 @@ class TestCode:
                      or not self.elsewhere(path, call.args[0], stem, name)))
 
     def commands(self, path: str, stem: str, name: str, off: frozenset) -> list[tuple[str, int]]:
-        nodes = self.files[path].strings.get(name, ())
-        return [("command", node.lineno) for node in nodes if "reach" in off or any(
-            {("runs", stem), ("runs", "*")} & self.does(path, call) or self.sets_argv(call)
-            for call in self.reached(path, node))]
+        found = []
+        for node in self.files[path].strings.get(name, ()):
+            held: list = []
+            if "reach" in off or any({("runs", stem), ("runs", "*")} & self.does(path, call) or self.sets_argv(call)
+                                     for call in self.reached(path, node, held)) or any(
+                    isinstance(target, ast.Attribute) and target.attr == "argv" and last_name(target.value) == "sys"
+                    for target in held):
+                found.append(("command", node.lineno))
+        return found
 
     @staticmethod
     def sets_argv(call) -> bool:
-        return last_name(call.func) == "object" and any(isinstance(arg, ast.Constant) and arg.value == "argv"
-                                                        for arg in call.args)
+        """Whether a call puts another list in `sys.argv`."""
+        return last_name(call.func) in ("object", "patch", "setattr") and any(
+            isinstance(arg, ast.Constant) and arg.value in ("argv", "sys.argv") for arg in call.args)
 
     def in_programs(self, path: str, stem: str, name: str, command: bool, off: frozenset) -> list[tuple[str, int]]:
         """The references of the programs the file holds in strings, each at its string's line: a program run by a test
@@ -8423,7 +8503,7 @@ class TestCode:
         the read in one function or at module level."""
         file = self.files[path]
         if path not in self.read_in:
-            self.read_in[path] = [(held, file.within[call][:1]) for last in ("read_text", "read_bytes", "open")
+            self.read_in[path] = [(held, [at for at in file.within[call] if type(at) is not ast.Lambda][:1]) for last in ("read_text", "read_bytes", "open")
                                   for call in file.calls.get(last, ())
                                   for how, held in self.origin(path, call.func.value if isinstance(call.func, ast.Attribute)
                                                                else call.args[0] if call.args else None) if how == "path"]
@@ -8446,6 +8526,8 @@ class TestCode:
                 how == "module" for how, _ in found)
         if isinstance(node, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple, ast.JoinedStr)):
             return True
+        if type(node) is ast.Subscript and type(node.slice) is ast.Constant and str(node.slice.value).split(".")[-1] == stem:
+            return False  # as sys.modules["tools.app"] is
         root = root_of(node)
         if root is None:
             return False
@@ -8465,9 +8547,9 @@ class TestCode:
                 return False
         return True
 
-    def reached(self, path: str, node) -> list:
+    def reached(self, path: str, node, onto: list | None = None) -> list:
         """Every call a value is handed to, directly, inside a list or another value, or through the names and the
-        functions that carry it."""
+        functions that carry it. What it is assigned to is put in `onto` when it is given."""
         file, calls, seen, waiting = self.files[path], [], set(), [node]
         while waiting and len(seen) < 4000:
             node = waiting.pop()
@@ -8489,9 +8571,12 @@ class TestCode:
             if kind is ast.Call and node is not parent.func:
                 calls.append(parent)
                 last = last_name(parent.func)
-                if last in self.HANDS_ON:
+                if last in self.HANDS_ON or any(self.returns_given(at, held) for at, name in self.functions(path, parent.func)
+                                                for held in self.files[at].defs.get(name, ())):
                     waiting.append(parent)
-                elif last in self.ADDS and isinstance(parent.func, ast.Attribute):
+                elif last == "parametrize":
+                    waiting += self.parametrized(path, parent)
+                elif last in ADDS and isinstance(parent.func, ast.Attribute):
                     carried = [parent.func.value]
             elif kind is ast.Attribute and parent.attr in self.HANDS_ON and type(file.parent.get(parent)) is ast.Call:
                 waiting.append(file.parent[parent])
@@ -8508,6 +8593,8 @@ class TestCode:
                 if isinstance(at, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     waiting += file.calls.get(at.name, ())
             for target in carried:
+                if onto is not None:
+                    onto.append(target)
                 for held in bound_in(target):
                     if type(held) is ast.Name:
                         scope = file.scope.get(held)
@@ -8517,6 +8604,17 @@ class TestCode:
                     elif type(held) is ast.Attribute:
                         waiting += [node for node in file.attributes.get(held.attr, ()) if type(node.ctx) is ast.Load]
         return calls
+
+
+    def parametrized(self, path: str, call) -> list:
+        """Where a test reads the arguments its `parametrize` decorator gives it."""
+        file = self.files[path]
+        function = file.parent.get(call)
+        if not call.args or type(function) not in (ast.FunctionDef, ast.AsyncFunctionDef):
+            return []
+        names = {name for node in walked(call.args[0]) if type(node) is ast.Constant and isinstance(node.value, str)
+                 for name in re.findall(r"\w+", node.value)}
+        return [node for node in walked(function) if type(node) is ast.Name and node.id in names]
 
 
 def blobs_at(root: Path, ref: str, paths: list[str]) -> dict[str, str]:
