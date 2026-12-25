@@ -1,0 +1,536 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4420",
+  "headline": "Make every test hold on a busy machine",
+  "outcome": {
+    "summary": "Make every test hold on a busy machine",
+    "text": "No open load-sensitive test decides its verdict by how busy the machine is, and the program has one measured baseline:"
+  },
+  "baseBranch": "integrate/steady-tests",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-cost/steady-tests.md",
+  "laneBrief": "docs/plans/delivery-cost/steady-tests.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "scripts/run-tests.py",
+        "tests/test_run_tests.py",
+        "docs/plans/delivery-cost/baseline/*",
+        "AGENTS.md",
+        "tests/test_run_delivery_supervisor.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "hosted/delivery-viewer/src/node/main.ts",
+        "hosted/delivery-viewer/test/*",
+        "tests/test_run_delivery_hosted.py"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "tests/test_collab_two_machines.py",
+        "tests/test_merge_queue.py",
+        "tests/test_run_delivery.py",
+        "tests/test_lead_wait.py",
+        "scripts/measure-test-writes.py",
+        "tests/test_measure_test_writes.py",
+        "tests/delivery_views_page/*",
+        "docs/solutions/test-failures/*"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4425": {
+      "title": "Record the program's baseline, with every test id run and skipped",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4425-1",
+          "text": "`discoveredTests` equals the ids run, skipped and unreported together, on a fixture holding a method skip, a decorated class, a `setUpClass` skip, a `setUpClass` failure, a `setUpModule` skip, a skip on import and a crashed unit."
+        },
+        {
+          "id": "v26-4425-2",
+          "text": "The fixture's test asserts which list each id lands in, and removing any one test changes `discoveredTests`."
+        },
+        {
+          "id": "v26-4425-3",
+          "text": "A reader of today's keys reads the same values."
+        },
+        {
+          "id": "v26-4425-4",
+          "text": "The baseline is committed with its commit, machine, load at start and end, and exit code."
+        }
+      ]
+    },
+    "V26-4388": {
+      "title": "Make the lead listener test wait for its first supervisor to stop before resuming",
+      "lane": "lane-1",
+      "after": [
+        "V26-4425"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4388-1",
+          "text": "The evidence names which process held the lock at the failing resume."
+        },
+        {
+          "id": "v26-4388-2",
+          "text": "The row waits until the supervisor it stopped is gone and its lock is free."
+        },
+        {
+          "id": "v26-4388-3",
+          "text": "It still fails when a resume succeeds beside a live supervisor, and keeps its wait-command assertions."
+        }
+      ]
+    },
+    "V26-4389": {
+      "title": "Make the killed-supervisor adoption row steady",
+      "lane": "lane-1",
+      "after": [
+        "V26-4388"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4389-1",
+          "text": "The evidence says how two `base.verified` entries came about, in the fixture or in the product (decision 4)."
+        },
+        {
+          "id": "v26-4389-2",
+          "text": "The row waits on the first supervisor's exit and the second's adoption."
+        },
+        {
+          "id": "v26-4389-3",
+          "text": "A mutant that verifies the adopted run again fails it."
+        }
+      ]
+    },
+    "V26-4328": {
+      "title": "Wait for the supervisor lock's address before reading it",
+      "lane": "lane-1",
+      "after": [
+        "V26-4389"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4328-1",
+          "text": "A lock held empty between truncate and write no longer errors the row."
+        },
+        {
+          "id": "v26-4328-2",
+          "text": "A supervisor that never records an address still fails it."
+        }
+      ]
+    },
+    "V26-4267": {
+      "title": "Wait for the live view's fallback line in the supervisor log",
+      "lane": "lane-1",
+      "after": [
+        "V26-4328"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4267-1",
+          "text": "A log line written late no longer fails the row."
+        },
+        {
+          "id": "v26-4267-2",
+          "text": "A supervisor that never writes the line, or names another holder, still does."
+        }
+      ]
+    },
+    "V26-4303": {
+      "title": "Name the give that holds the full-health lock",
+      "lane": "lane-1",
+      "after": [
+        "V26-4267"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4303-1",
+          "text": "Decision 7's confirmation is recorded."
+        },
+        {
+          "id": "v26-4303-2",
+          "text": "During a give, a pass says the queue is being handed over and names no run."
+        },
+        {
+          "id": "v26-4303-3",
+          "text": "During a give, `stop_full_health_run` signals no process and says at once that a hand-over holds the lock; the commands that call it, a close or a record's replacement, then refuse and name the give."
+        },
+        {
+          "id": "v26-4303-4",
+          "text": "The last run's lock record, with its `command`, `commandStarted` and `checkout`, survives the give whether it succeeds, is refused or is killed by SIGKILL."
+        },
+        {
+          "id": "v26-4303-5",
+          "text": "A run killed outright, then a give with each of those endings, then a new start: the start stops the orphaned command and removes its checkout."
+        },
+        {
+          "id": "v26-4303-6",
+          "text": "A give killed mid-way isn't reported once its lock is free, and a real run that takes the lock after a give is named by a pass and can still be stopped."
+        }
+      ]
+    },
+    "V26-4391": {
+      "title": "Install the hosted server's signal handlers before it says it is listening",
+      "lane": "lane-2",
+      "after": [
+        "V26-4425"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4391-1",
+          "text": "A signal sent on the \"listening\" line exits 0, for SIGTERM and SIGINT, with the announcement held open so that the old order fails every time."
+        },
+        {
+          "id": "v26-4391-2",
+          "text": "A signal during start-up exits 0 and closes what was opened: a second server opens the same data directory at once."
+        },
+        {
+          "id": "v26-4391-3",
+          "text": "A request in flight at the signal still finishes."
+        }
+      ]
+    },
+    "V26-4277": {
+      "title": "Always measure the pending bar's 400ms minimum",
+      "lane": "lane-2",
+      "after": [
+        "V26-4391"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4277-1",
+          "text": "No run passes without measuring the minimum."
+        },
+        {
+          "id": "v26-4277-2",
+          "text": "A viewer that drops the bar at 300ms fails it, in Chromium and WebKit."
+        }
+      ]
+    },
+    "V26-4407": {
+      "title": "Read the hanging child's pid only once it is written",
+      "lane": "lane-2",
+      "after": [
+        "V26-4277"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4407-1",
+          "text": "The child writes its marker whole, by rename, or the row waits for a pid in it."
+        },
+        {
+          "id": "v26-4407-2",
+          "text": "A child left running past the terminal deadline still fails the row."
+        }
+      ]
+    },
+    "V26-4297": {
+      "title": "Judge the hosted close by its receipt and its own budget",
+      "lane": "lane-2",
+      "after": [
+        "V26-4407"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4297-1",
+          "text": "The published case waits on the receipt, and the unavailable case ends by its own deadline."
+        },
+        {
+          "id": "v26-4297-2",
+          "text": "A close that ignores its `seconds` budget still fails the row."
+        }
+      ]
+    },
+    "V26-4405": {
+      "title": "Make the base-change restart row steady",
+      "lane": "lane-2",
+      "after": [
+        "V26-4297"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4405-1",
+          "text": "The evidence names which wait expired."
+        },
+        {
+          "id": "v26-4405-2",
+          "text": "A restart that never hands the token over, or publishes no new cut, still fails the row."
+        }
+      ]
+    },
+    "V26-4266": {
+      "title": "Measure how long the two machines take to converge",
+      "lane": "lane-3",
+      "after": [
+        "V26-4425"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4266-1",
+          "text": "The passes each step may take are written in the test before the measurement."
+        },
+        {
+          "id": "v26-4266-2",
+          "text": "Each step's passes and seconds, over ten runs under load, are posted on the ticket."
+        },
+        {
+          "id": "v26-4266-3",
+          "text": "Decision 6's outcome is recorded."
+        }
+      ]
+    },
+    "V26-4275": {
+      "title": "Follow the measured convergence in the first-draft row",
+      "lane": "lane-3",
+      "after": [
+        "V26-4266"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4275-1",
+          "text": "The row follows decision 6's outcome."
+        },
+        {
+          "id": "v26-4275-2",
+          "text": "Records that never converge, a sync loop that stops after the merge, and a loop that acts only on every third poll each still fail it."
+        }
+      ]
+    },
+    "V26-4278": {
+      "title": "Act in the stopped re-run row only once its pid file is there",
+      "lane": "lane-3",
+      "after": [
+        "V26-4275"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4278-1",
+          "text": "`when` fails the test, naming what it waited for, when its condition never holds, and never acts then. A row with such a condition shows the test itself red, though the wait runs in a thread."
+        },
+        {
+          "id": "v26-4278-2",
+          "text": "Every other user of `when` still passes."
+        },
+        {
+          "id": "v26-4278-3",
+          "text": "A queue that journals a second break still fails the row."
+        }
+      ]
+    },
+    "V26-4280": {
+      "title": "Judge the upgrade writer's wait by its cause, and split the characterization class",
+      "lane": "lane-3",
+      "after": [
+        "V26-4278"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4280-1",
+          "text": "The row asserts the refusal, the holder it names and the bound it waited, and a writer that ignores its bound still fails."
+        },
+        {
+          "id": "v26-4280-2",
+          "text": "Each unit of the split class fits under 450s in an idle run, and every test id it held is still run, listed old to new."
+        }
+      ]
+    },
+    "V26-4264": {
+      "title": "Give the lead-wait rows a process that can't expire first",
+      "lane": "lane-3",
+      "after": [
+        "V26-4280"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4264-1",
+          "text": "The rows journal only once the wait process has made its first read, told by a shim in the test and not by a sleep, and the process lasts until the event."
+        },
+        {
+          "id": "v26-4264-2",
+          "text": "A wait that reads the journal only once, or misses its event, still fails them."
+        }
+      ]
+    },
+    "V26-4283": {
+      "title": "Say when a unit's file events were lost",
+      "lane": "lane-3",
+      "after": [
+        "V26-4264"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4283-1",
+          "text": "A run that lost one unit's events carries a caveat naming that unit, and a unit that writes nothing but whose canaries arrived carries none."
+        },
+        {
+          "id": "v26-4283-2",
+          "text": "The `units/0` mutant still fails the case, naming the module (decision 8)."
+        },
+        {
+          "id": "v26-4283-3",
+          "text": "Ten loaded runs hold passes and skips only."
+        }
+      ]
+    },
+    "V26-4257": {
+      "title": "Close the last overtaken tickets on evidence",
+      "lane": "lane-3",
+      "after": [
+        "V26-4283"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4257-1",
+          "text": "The navigation page file closes as obsolete or is fixed, under decision 1. Its control is run at a revision where that control was reported failing, since this lane's own flakes are fixed by then."
+        },
+        {
+          "id": "v26-4257-2",
+          "text": "The peers row fails under load at `aaf58f99^` and passes in a row at the base."
+        },
+        {
+          "id": "v26-4257-3",
+          "text": "The solution note holds the patterns the Docs response names."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "The baseline is committed: the commit, machine, wall time, unit and serial times, and every discovered test id as run, skipped or unreported, with nothing unreported, or each such id named with its unit's failure. It was taken on Olorin with nothing else running, before any other story merged.",
+      "covers": {
+        "criteria": [
+          "v26-4425-1",
+          "v26-4425-2",
+          "v26-4425-3",
+          "v26-4425-4"
+        ],
+        "proofs": []
+      },
+      "label": "The baseline is committed",
+      "generatedLabel": "The baseline is committed"
+    },
+    {
+      "id": "finish-2",
+      "text": "The operator has confirmed or changed the 3,000s target and the 3,300s budget from it.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The operator has confirmed or changed the 3,000s target and the 3,300s budget…",
+      "generatedLabel": "The operator has confirmed or changed the 3,000s target and the 3,300s budget…"
+    },
+    {
+      "id": "finish-3",
+      "text": "Every load-flake story is Done on decision 1's evidence, closed as obsolete with its control, or still open in the epic with what was run. The program can't finish while one is open, so the operator then decides it. None closed on an idle run, a wider bound alone, or a move to `serial`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Every load-flake story is Done on decision 1's evidence",
+      "generatedLabel": "Every load-flake story is Done on decision 1's evidence"
+    },
+    {
+      "id": "finish-4",
+      "text": "Every changed test names its defect and fails on a mutant with that defect.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Every changed test names its defect and fails on a mutant with that defect",
+      "generatedLabel": "Every changed test names its defect and fails on a mutant with that defect"
+    },
+    {
+      "id": "finish-5",
+      "text": "A signal sent the moment the hosted server announces itself makes it exit 0.",
+      "covers": {
+        "criteria": [
+          "v26-4391-1",
+          "v26-4391-2",
+          "v26-4391-3"
+        ],
+        "proofs": []
+      },
+      "label": "A signal sent the moment the hosted server announces itself makes it exit 0",
+      "generatedLabel": "A signal sent the moment the hosted server announces itself makes it exit 0"
+    },
+    {
+      "id": "finish-6",
+      "text": "While a give holds the full-health lock, a pass names the give, and `stop_full_health_run` neither signals a process nor waits on a run that isn't there. The last run's record survives every give.",
+      "covers": {
+        "criteria": [
+          "v26-4303-2",
+          "v26-4303-3",
+          "v26-4303-4",
+          "v26-4303-5",
+          "v26-4303-6"
+        ],
+        "proofs": []
+      },
+      "label": "While a give holds the full-health lock",
+      "generatedLabel": "While a give holds the full-health lock"
+    },
+    {
+      "id": "finish-7",
+      "text": "V26-4266's times are posted and V26-4275 follows decision 6.",
+      "covers": {
+        "criteria": [
+          "v26-4266-1",
+          "v26-4266-2",
+          "v26-4266-3",
+          "v26-4275-1",
+          "v26-4275-2"
+        ],
+        "proofs": []
+      },
+      "label": "V26-4266's times are posted and V26-4275 follows decision 6",
+      "generatedLabel": "V26-4266's times are posted and V26-4275 follows decision 6"
+    },
+    {
+      "id": "finish-8",
+      "text": "A second full suite passes on Olorin at the integration candidate while a load run occupies the machine, apart from the units listed `serial` at `145d96fb`. A test left open under item 3 is named beside the result.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A second full suite passes on Olorin at the integration candidate while a load…",
+      "generatedLabel": "A second full suite passes on Olorin at the integration candidate while a load…"
+    },
+    {
+      "id": "finish-9",
+      "text": "The overtaken and duplicate tickets are closed, each with its reason.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The overtaken and duplicate tickets are closed, each with its reason",
+      "generatedLabel": "The overtaken and duplicate tickets are closed, each with its reason"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Kwamina",
+    "grantedOn": "2026-12-25"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/steady-tests, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Kwamina"
+    }
+  ]
+}
