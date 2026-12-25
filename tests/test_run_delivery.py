@@ -22673,6 +22673,7 @@ class StoryProposalTests(unittest.TestCase):
         self.write_binding(self.binding)
         (self.repo / "tools").mkdir(exist_ok=True)
         (self.repo / "tools/app.py").write_text(self.APP)
+        (self.repo / "tools/other.py").write_text("def loaded(name):\n    return __import__(name)\n")
         (self.repo / "tests").mkdir(exist_ok=True)
         for name, text in readers.items():
             (self.repo / f"tests/{name}.py").write_text(text)
@@ -22847,6 +22848,8 @@ class StoryProposalTests(unittest.TestCase):
             "test_from_import": ("from tools.app import lead_assign\n", "imports", 1),
             "test_alias": ("from tools import app as subject\n\nsubject.lead_assign(None)\n", "names", 3),
             "test_loaded": (self.LOADED + "tool.lead_assign(None)\n", "names", 7),
+            "test_loaded_by_the_tool": ("from tools import other\n\n_, tool = other, other.loaded('app')\n"
+                                        "tool.lead_assign(None)\n", "names", 4),
             "test_patch_string": ("from unittest import mock\n\nmock.patch('tools.app.lead_assign')\n", "patches", 3),
             "test_patch_object": (self.LOADED + "from unittest import mock\nmock.patch.object(tool, 'lead_assign')\n",
                                   "patches", 8),
@@ -22880,6 +22883,9 @@ class StoryProposalTests(unittest.TestCase):
             "test_wrapper": (runs + "flow('lead-assign', 'FX-1')\n", 9),
             "test_value": (runs + "argv = ['lead-assign', 'FX-1']\nflow(*argv)\n", 9),
             "test_loop": (runs + "for command in ('lead-assign', 'lead-close'):\n    flow(command, 'FX-1')\n", 9),
+            "test_installed": ("import subprocess\n\n\ndef installed(name):\n    return '/release/' + name\n\n\n"
+                               "def flow(*argv):\n    return subprocess.run(['python3', installed('tools/app.py'), *argv])"
+                               "\n\n\nflow('lead-assign')\n", 12),
             "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4)}
         found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
         self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '

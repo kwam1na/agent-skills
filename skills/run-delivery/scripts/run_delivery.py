@@ -7820,6 +7820,7 @@ class TestFile:
         self.programs: set[str] = set()  # the names of the programs that look a definition up by its name
         self.scopes: dict[str, list] = {}  # a name: the scopes that read it
         self.given: dict = {}  # a function: the names that hold what it was given, once asked
+        self.returned: dict = {}  # a function: whether it gives back what it was given, once asked
         self.asks: set = set()  # the calls handed one of those programs
         self.handed: dict = {}  # a call: the names it hands on, once asked
         self.around: dict = {}  # a node: the values, calls and return it is part of, once asked
@@ -8095,6 +8096,8 @@ class TestCode:
                 facts = self.facts[at].get(name, set())
                 found |= {fact[1] for fact in facts if fact[0] == "returns"}
                 loads |= ("loads",) in facts
+                if given and any(self.returns_given(at, node) for node in self.files[at].defs.get(name, ())):
+                    found |= {(how, stem) for arg in given for how, stem in again(arg) if how == "path"}
             if loads:
                 found |= {("module", stem) for arg in given for _, stem in again(arg)} | {
                     ("module", arg.value) for arg in given if isinstance(arg, ast.Constant) and arg.value in self.sources}
@@ -8265,6 +8268,15 @@ class TestCode:
             if found and (("loads",) in found or handed & self.given(path, function)):
                 self.note(path, function.name, found, waiting)
 
+    def returns_given(self, path: str, function) -> bool:
+        """Whether a test function gives back something built from what it was given."""
+        file = self.files[path]
+        if function not in file.returned:
+            file.returned[function] = not isinstance(function, ast.ClassDef) and any(
+                type(node) is ast.Name and node.id in self.given(path, function) for held in walked(function)
+                if type(held) is ast.Return and held.value is not None for node in walked(held.value))
+        return file.returned[function]
+
     def given(self, path: str, function) -> set[str]:
         """The names in a function that hold something it was given, itself or in a value built from it."""
         file = self.files[path]
@@ -8411,8 +8423,9 @@ class TestCode:
         if found:
             if any(held == stem for _, held in found):
                 return False
-            others = {held for how, held in found if how == "module"}
-            return bool(others) and all(self.keeps(held, name) for held in others)
+            # What a source's own function gives back can be anything, another source it loads included.
+            return all(how == "module" and self.keeps(held, name) for how, held in found if how != "path") and any(
+                how == "module" for how, _ in found)
         if isinstance(node, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple, ast.JoinedStr)):
             return True
         root = root_of(node)
