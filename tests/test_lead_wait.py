@@ -2971,6 +2971,9 @@ class QuietByRunTests(unittest.TestCase):
         later = self.start("r3")
         self.file("r3", advanced=2 * self.HOUR, displaced=[displaced])
         self.assert_quiet(False)
+        # Nor when the later run has itself stopped: the earlier one may still advance.
+        self.file("r3", advanced=2 * self.HOUR, displaced=[{**displaced, "advancedAt": self.ago(3 * self.HOUR)}])
+        self.assert_quiet(False)
         # That copy stopped moving when it was taken, so it can't say its run stopped: the lane isn't judged while the
         # process lives, however old the copy, and a process that is gone counts to it.
         self.finish(later, 2 * self.HOUR)
