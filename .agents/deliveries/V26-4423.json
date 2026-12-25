@@ -420,6 +420,36 @@
       ],
       "after": [
         "V26-4270",
+        "V26-4460"
+      ]
+    },
+    "V26-4460": {
+      "title": "Show a delivery on main from its own record, whatever its last branch was called",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.",
+      "criteria": [
+        {
+          "id": "v26-4460-1",
+          "text": "A closed member whose record says it landed on the repository's default branch reads On main, whatever its branch was called and with no ship pull request."
+        },
+        {
+          "id": "v26-4460-2",
+          "text": "A landing on any other target doesn't read On main."
+        },
+        {
+          "id": "v26-4460-3",
+          "text": "A landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date."
+        },
+        {
+          "id": "v26-4460-4",
+          "text": "A member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this change reads right."
+        },
+        {
+          "id": "v26-4460-5",
+          "text": "A member with ship pull requests reads as it does today, In QA and waiting ones included."
+        }
+      ],
+      "after": [
         "V26-4457"
       ]
     }
@@ -578,6 +608,20 @@
         "proofs": []
       },
       "at": "2026-12-25T16:16:18.044235Z"
+    },
+    {
+      "id": "finish-12",
+      "text": "A delivery that landed on the default branch reads On main on the program page, whatever its last branch was called.",
+      "label": "A landed delivery reads On main",
+      "covers": {
+        "criteria": [
+          "v26-4460-1",
+          "v26-4460-3",
+          "v26-4460-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T17:23:28.347699Z"
     }
   ],
   "authority": {
