@@ -86,6 +86,9 @@ wider bound would only have moved the miss. These patterns held:
 - **Act once the process says it has read, not after a sleep.** A test of a waiting process acts once the wait's own
   read count, seen through a shim in the test, says it has read. A sleep before the action lets a busy machine run the
   action before the wait's first read. Rows that slept failed 5 of 10 runs under load, journaling before that read.
+- **Time a wait from the waiter's own record.** Read how long a wait took from its own stamps, such as its start
+  stamp and the moment its file was removed, not from a clock around the command. A clock around the command also
+  counts a slow start under load as part of the wait: one base run read 5.37s against a 5s bound.
 - **Count from the cause the outcome depends on.** A bound in passes of a sync loop counts each loop's passes from
   when that loop could act: the writer's from its entry, and its peer's from when the writer's push of that entry
   landed. A peer pass begun while the push is still in flight can ingest nothing, so counting it measures the push's
