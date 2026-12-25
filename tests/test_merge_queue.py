@@ -11438,6 +11438,18 @@ class SealedRunTests(MergeQueueTestCase):
         self.assertIn("Its output names docs/needed.txt, which its list leaves out.", stopped["stop"]["detail"])
         self.assertEqual(self.runs(adopter), {"a": 2})
 
+    def test_a_listed_check_whose_program_its_list_leaves_out_fails_and_names_it(self) -> None:
+        program = {**listed_entry("a", "open", "x", "docs/needed.txt"), "argv": ["./tools/probe.py"], "files": ["docs/**"]}
+        adopter = self.listing([program])
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        runner = adopter.runner()
+        runner.load()
+        checkout = runner.checkout(adopter.tip("main"), "base")
+        self.addCleanup(runner.remove_checkouts)
+        completed = runner.run_one(runner.catalogue()["a"], checkout, queue.Context({}))
+        self.assertEqual((completed.returncode, completed.timed_out), (127, False))
+        self.assertIn("Its output names tools/probe.py, which its list leaves out.", completed.stderr)
+
     def test_a_base_that_holds_none_of_a_checks_files_is_not_judged_by_it(self) -> None:
         adopter = self.listing([listed_entry("a", "open", "gone.txt", **{"files": ["new/**"], "argv": [PY, "new/check.py"]})])
         self.candidate_with(adopter, ["a"], {"new/check.py": "raise SystemExit(1)\n"})
