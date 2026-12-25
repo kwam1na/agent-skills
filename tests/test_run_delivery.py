@@ -22689,6 +22689,7 @@ class StoryProposalTests(unittest.TestCase):
     def callers(self, head: str) -> tuple[dict, list]:
         base = sh("git", "merge-base", "main", head, cwd=self.repo).stdout.strip()
         found, over = self.tool.caller_modules(self.c, base, head, self.repo)
+        self.assertTrue(gc.isenabled(), "the collector is paused only while the trees are read")
         return {name: caller.why() for name, caller in found.items()}, over
 
     def test_a_changed_handler_brings_the_modules_naming_it_and_its_file_with_why(self) -> None:
@@ -22860,8 +22861,10 @@ class StoryProposalTests(unittest.TestCase):
             "test_doc": '"""Not lead_assign, and not "lead-assign"."""\nfrom tools import app\n\napp.main([])\n',
             "test_comment": "from tools import app\n\napp.main([])  # lead_assign, or \"lead-assign\"\n",
             "test_fixture": "from tools import app\n\nROWS = {'said': 'lead-assign'}\nassert app.LIMIT and ROWS\n",
-            "test_other_tool": ("import subprocess\nfrom tools import app\n\n"
-                                "subprocess.run(['git', 'lead-assign'])\nassert app.LIMIT\n"),
+            "test_other_tool": ("import subprocess\n\n\ndef run(*argv):\n"
+                                "    return subprocess.run(['python3', 'tools/app.py', *argv])\n\n\n"
+                                "run('lead-close')\nsubprocess.run(['git', 'lead-assign'])\n"),
+            "test_file_in_prose": "# as app does\ndef check(tool):\n    tool.lead_assign(None)\n",
             "test_own_object": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
                                 "    def lead_assign(self):\n        return app.LIMIT\n\n    def test_it(self):\n"
                                 "        self.lead_assign()\n")}, *self.HANDLER)
