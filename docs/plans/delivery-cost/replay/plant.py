@@ -6,7 +6,8 @@
 Each story's modules run once without a fault, then once under each fault, with at most four workers. A module is red
 under a fault when a test fails that passed without it. Results are merged into `results.json` beside this file.
 `--decides` runs only the modules `replay.json` says a fault can speak about: each one some step drops, or that only one
-kind of reference brings. The rest are proposed at every step or by something else, so no fault can show them lost.
+kind of reference brings. The rest are proposed at every step or by something else, so no fault can show them lost. The
+three `SLOW` modules run only where step (b) drops them, so a loss of one at step (c) can go unseen.
 A story whose faults all say `"modules": "dropped"` runs the ones step (b) drops, the only ones those faults ask about.
 `--check` only plants and removes each fault, to show that its text is in the story's source once.
 """
@@ -26,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import today  # noqa: E402
 
+SLOW = {"tests.test_run_delivery", "tests.test_run_delivery_supervisor", "tests.test_merge_queue"}
 RESULTS = HERE / "results.json"
 
 
@@ -89,7 +91,8 @@ def main() -> None:
         if args.decides:
             held = json.loads((HERE / "replay.json").read_text())["stories"][story]
             only = {fault.get("modules") for fault in faults if fault["story"] == story} == {"dropped"}
-            speak = held["dropped"]["b"] if only else held["decides"]
+            speak = held["dropped"]["b"] if only else [
+                module for module in held["decides"] if module not in SLOW or module in held["dropped"]["b"]]
             modules = [module for module in modules if module in speak]
         if not args.check:
             sh("python3", "scripts/bootstrap-test-environment.py", cwd=tree)

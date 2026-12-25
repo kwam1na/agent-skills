@@ -22889,9 +22889,12 @@ class StoryProposalTests(unittest.TestCase):
         found = self.read_as({
             "test_program": ("import subprocess\n\nCODE = 'from tools import app\\napp.lead_assign(None)'\n"
                              "subprocess.run(['python3', '-c', CODE])\n"),
+            "test_loader": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(sys.argv[1])\\n"
+                            "tool.lead_assign(None)'\nsubprocess.run(['python3', '-c', CODE, 'tools/app.py'])\n"),
             "test_prose": "SAID = 'tools/app.py holds lead_assign'\n"}, *self.HANDLER)
         self.assertEqual(found["test_program"], "names in a program it runs lead_assign, which the story changes in "
                                                 "tools/app.py (tests/test_program.py line 3)")
+        self.assertIn("(tests/test_loader.py line 3)", found["test_loader"] or "", "it loads the file its argument names")
         self.assertIsNone(found["test_prose"], "a sentence is no program")
 
     def test_the_file_is_named_through_a_helper_and_a_helper_s_helper(self) -> None:

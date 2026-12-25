@@ -8385,17 +8385,20 @@ class TestCode:
                                                         for arg in call.args)
 
     def in_programs(self, path: str, stem: str, name: str, command: bool, off: frozenset) -> list[tuple[str, int]]:
-        """The references of the programs the file holds in strings and names the source in, each at its string's
-        line: a program run by a test refers to the source as the test's own code does."""
+        """The references of the programs the file holds in strings, each at its string's line: a program run by a test
+        refers to a source as the test's own code does. It names the source, or loads the file an argument gives it."""
         found = []
         word = re.compile(rf"\b{re.escape(name)}\b")
         for line, text in self.programs[path]:
-            if not word.search(text) or not re.search(rf"\b{re.escape(stem)}\b", text):
+            if not word.search(text) or not (re.search(rf"\b{re.escape(stem)}\b", text) or "argv" in text):
                 continue
             at = f"{path}#{line}"
             if at not in self.texts:
                 self.texts[at] = text
-            if self.file(at).tree is not None and self.reference(at, f"{stem}.py", name, command, off & {"reach"} | {"program"}):
+            if self.file(at).tree is None:
+                continue
+            self.settle(at)
+            if self.commands(at, stem, name, off) if command else self.definitions(at, stem, name):
                 found.append(("program", line))
         return found
 

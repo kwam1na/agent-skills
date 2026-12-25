@@ -49,6 +49,21 @@
       ],
       "seconds": 537,
       "failing": {}
+    },
+    "V26-4008": {
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_render",
+        "tests.test_merge_queue",
+        "tests.test_orchestration_render",
+        "tests.test_run_delivery_supervisor"
+      ],
+      "seconds": 991,
+      "failing": {
+        "tests.test_merge_queue": [
+          "tests.test_merge_queue.MachineClaimQueueTests.test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn"
+        ]
+      }
     }
   },
   "faults": {
