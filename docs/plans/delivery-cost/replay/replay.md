@@ -2,9 +2,11 @@
 
 Written by `replay.py --write`; don't edit it by hand. The rule and its steps are in [the plan](../check-selection.md).
 
+**Steps (a) and (b) are adopted; step (c) is not.** The lead decided that from this page, and the operator hasn't reviewed it.
+
 - **Step (a)** counts a name or a command only in a test's code, never in a docstring, a comment or an unrelated string.
 - **Step (b)** also counts a command only where it reaches the tool's entry point.
-- **Step (c)** also stops counting the direct callers of what changed. It is measured here and not adopted.
+- **Step (c)** also stops counting the direct callers of what changed. It is measured here only.
 - **Strict** leaves out programs held in strings and tests that read the source's own text, which decision 1 doesn't list. The strict columns show what those corrections keep.
 
 ## Proposals
@@ -38,7 +40,9 @@ Checks proposed for each story over the binding its base held, with every prereq
 | V26-4384 | 8 (3) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 1.5, 2.4 |
 | All | 594 (385) | 545 (317) | 558 (336) | 529 (292) | 546 (319) | 414 (176) |  |
 
-**The halving.** V26-4245's merged diff brings 51 checks today, not the 61 its lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step (a) brings 43, step (b) 38 and step (c) 26. The target is 30.
+**The halving.** V26-4245's merged diff brings 51 checks today, not the 61 its lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step (a) brings 43, step (b) 38 and step (c) 26. The target of 30 is missed, and the 61 couldn't be reproduced. The lead accepts the number as measured. Over the story's own binding, the reader entry V26-4418 adds for `test_run_delivery_tool_commits` makes it 39.
+
+Over all 23 stories the adopted rule proposes 546 checks where today's proposes 594, which is 8% fewer.
 
 ## Readers lost
 
@@ -132,7 +136,7 @@ Steps (a) and (b) each lose a module that runs a whole delivery and never refers
 - V26-4384 `test_run_delivery` closes a delivery, which reaches `full_health_step` through the supervisor. It is proposed today for a local variable called `close_out`. Step (a) drops it. The fault turned it red in both of two runs, and it passed without the fault both times.
 - V26-4245 `test_run_delivery_tool_commits` starts a delivery through another test's fixture, which reaches `_init`. It is proposed today for the string "run", which it compares syntax-tree names with. Step (b) drops it.
 
-Neither holds a reference the rule could recognise, and neither only reads a file's text, so decision 5 doesn't let an entry stand in for the step on this ground. The second also polices `run_delivery.py`'s text, and an entry that says so would bring it for V26-4245.
+Neither holds a reference the rule could recognise, and neither only reads a file's text, so decision 5 doesn't let an entry stand in for the step on this ground. The lead accepts the loss of `test_run_delivery` for V26-4384. The second module also polices `run_delivery.py`'s text, and the reader entry V26-4418 adds for it lists `skills/run-delivery/scripts/run_delivery.py`, so that entry brings it back for V26-4245.
 
 ## Planted faults
 
