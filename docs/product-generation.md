@@ -206,8 +206,10 @@ A final becomes latest. A candidate is a prerelease and never does.
 
 The publish command reads no CI result and runs no suite. A release rests on whoever tags:
 before tagging, they run the full suite locally on macOS with Python 3.11, as
-[`AGENTS.md`](../AGENTS.md) describes, and it must pass. The publish command cannot
-verify it. A run that passes every test and goes over the suite's time budget does not hold
+[`AGENTS.md`](../AGENTS.md) describes, and it must pass. An earlier run at an identical
+tree stands in for it when `lead-suite --covers` names one, as `AGENTS.md` says, and the
+tag's annotation cites that run. The publish command cannot verify it. A run that passes
+every test and goes over the suite's time budget does not hold
 the release; the tag's annotation says it went over. A known flake does not hold a release
 either, and needs no rerun: a named test an open flake ticket names, in a test module the
 release doesn't change since the previous version tag and reading no path it changes, is named
