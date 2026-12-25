@@ -17,7 +17,11 @@ a count is not the number of distinct files. A child that ignores ``TMPDIR``,
 because a test cleared it or as macOS's ``mktemp -d`` does, writes outside the
 root and is not counted. Events the system
 dropped are reported as ``droppedBatches``; a run that has any undercounts, as
-does one with ``settled`` false, whose last events never arrived.
+does one with ``settled`` false, whose last events never arrived. The system
+can also lose one unit's events while it delivers the rest: each unit's folder
+gets two canary files of the script's own, one as the unit starts and one once
+it ended, and a unit whose canaries' events didn't both arrive is named in
+``lostUnits``, its counts low. The canaries count in no unit's numbers.
 
     .venv/bin/python scripts/measure-test-writes.py --output before.json --workers 4
     .venv/bin/python scripts/measure-test-writes.py --output after.json --workers 4
@@ -62,6 +66,8 @@ LATENCY_SECONDS = 0.1
 SETTLE_SECONDS = 5
 SETTLE_ATTEMPTS = 6
 COUNTS = ("events", "filesWritten", "foldersCreated", "left")
+# The script's own files in each unit's temp folder: one written as the unit starts, one once it ended.
+CANARIES = (".measure-canary-start", ".measure-canary-end")
 _terminated = threading.Event()
 
 
@@ -85,8 +91,9 @@ class Tally:
         if not path.startswith(self.prefix):
             return
         owner, separator, _rest = path[len(self.prefix):].partition(b"/")
-        # An event on the unit's folder itself is the runner making it, not the unit writing.
-        if not separator:
+        # An event on the unit's folder itself is the runner making it, not the unit writing, and its canaries are
+        # the script's.
+        if not separator or os.fsdecode(_rest) in CANARIES:
             return
         count = self.counts.setdefault(owner.decode(errors="replace"),
                                        {"events": 0, "filesWritten": 0, "foldersCreated": 0})
@@ -94,6 +101,67 @@ class Tally:
         count["events"] += 1
         count["filesWritten"] += written
         count["foldersCreated"] += created
+
+
+class Canaries:
+    """Each unit's two canaries, and whether their events arrived.
+
+    They are read from the raw stream, before `Tally` sorts events by unit: a fault that dropped a unit's events
+    there would leave its canaries seen, and its counts read as low rather than as lost.
+    """
+
+    def __init__(self) -> None:
+        self.written: dict[str, list[bytes]] = {}
+        self.seen: set[bytes] = set()
+        self.lock = threading.Lock()
+
+    def saw(self, path: bytes) -> None:
+        if os.fsdecode(os.path.basename(path)) in CANARIES:
+            with self.lock:
+                self.seen.add(path)
+
+    def write(self, unit: str, folder: str, name: str) -> None:
+        path = Path(folder) / name
+        # A unit that removed its own folder leaves nothing to write in: its end is then not checked.
+        try:
+            path.write_bytes(b"")
+        except OSError:
+            return
+        with self.lock:
+            self.written.setdefault(unit, []).append(os.fsencode(path))
+
+    def lost(self) -> list[str]:
+        """Every unit one of whose written canaries' events never arrived."""
+        with self.lock:
+            return sorted(unit for unit, paths in self.written.items() if any(path not in self.seen for path in paths))
+
+    def hooked(self, empty_result: Callable[[], dict]) -> Callable[[], dict]:
+        """``empty_result`` with a result whose ``unitTemp`` writes a unit's start canary as the runner names its
+        folder, before the unit starts, and whose ``units`` writes its end canary as the runner records it ended."""
+        canaries = self
+
+        class Started(dict):
+            def __setitem__(self, unit: str, folder: str) -> None:
+                super().__setitem__(unit, folder)
+                canaries.write(unit, folder, CANARIES[0])
+
+        class Ended(dict):
+            def __init__(self, temps: dict) -> None:
+                super().__init__()
+                self.temps = temps
+
+            def __setitem__(self, unit: str, seconds: float) -> None:
+                super().__setitem__(unit, seconds)
+                if unit in self.temps:
+                    canaries.write(unit, self.temps[unit], CANARIES[1])
+
+        def result() -> dict:
+            combined = empty_result()
+            combined["unitTemp"] = Started()
+            combined["units"] = Ended(combined["unitTemp"])
+            return combined
+
+        return result
 
 
 class Settle:
@@ -250,6 +318,8 @@ def caveats(summary: dict) -> list[str]:
     # A busy system can lose a whole suite's events and still deliver the markers around them.
     if summary.get("testsRun") and not summary.get("total", {}).get("events", 1):
         found.append("no unit's file events arrived: no unit wrote a file, or the system lost them")
+    found += [f"the file events of unit {unit} didn't arrive, so its counts are low"
+              for unit in summary.get("lostUnits", [])]
     return found
 
 
@@ -308,8 +378,11 @@ def measure(args: argparse.Namespace) -> int:
 
         # The system delivers events late, and may start a stream late.
         settle = Settle(base / "runner")
+        canaries = Canaries()
+        runner.empty_result = canaries.hooked(runner.empty_result)
 
         def add(path: bytes, flags: int) -> None:
+            canaries.saw(path)
             with lock:
                 tally.add(path, flags)
             settle.saw(path)
@@ -335,14 +408,24 @@ def measure(args: argparse.Namespace) -> int:
         finally:
             watch.stop()
         _open_folders(base)
+        # Read once the stream has stopped, so no event is still on its way; then the canaries go, out of `left`.
+        lost = canaries.lost()
+        for folder in combined["unitTemp"].values():
+            for name in CANARIES:
+                try:
+                    (Path(folder) / name).unlink(missing_ok=True)
+                except OSError:
+                    pass
         with lock:
             summary = summarize(units, tally.counts, combined["unitTemp"])
         summary |= {"seconds": round(seconds, 3), "workers": args.workers, "testsRun": combined["testsRun"],
-                    "passed": passed, "droppedBatches": tally.dropped_batches, "settled": settled}
+                    "passed": passed, "droppedBatches": tally.dropped_batches, "settled": settled, "lostUnits": lost}
         table(summary, sys.stdout)
         print(f"dropped event batches: {tally.dropped_batches}")
         if not settled:
             print("the last events never arrived, so these counts are low")
+        for unit in lost:
+            print(f"the file events of unit {unit} didn't arrive, so its counts are low")
         if args.output:
             args.output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     finally:
