@@ -1040,7 +1040,7 @@ describe("the hosted page draws what the local page draws", () => {
         local.window.close();
       }
       dom.window.document.querySelector<HTMLElement>('[data-subject="A"]')!.click();
-      const section = () => dom.window.document.querySelector("#detail .d-run");
+      const section = () => dom.window.document.querySelector("#detail .d-lane-run");
       expect(section()!.querySelector(".now-failure-id")!.textContent).toBe("tests.test_pay.CardTests.test_declined");
       expect(section()!.querySelector(".now-failures-more")!.textContent).toBe("and 2 more");
       // Its count moves with a push that changes nothing else, and goes with the run.

@@ -78,17 +78,17 @@ test("the line and the story's section say the count the progress file holds, th
   const [, shot] = await openPage(html, { now: minute(351), steps: [pick] });
   expect([file.done, file.total]).toEqual([3, 5]);
   expect(row(shot)).toEqual([LONG, "started 51m ago"]);
-  expect(one(shot, "#detail .d-run .ck-run-name")).toBe(LONG);
-  expect(one(shot, "#detail .d-run .ck-run-time b")).toBe("51m 00s");
-  expect(one(shot, "#detail .d-run-hand")).toBe("This check: 1m 00s of about 5m 00s");
-  expect(shot.app.querySelector("#detail .d-run .now-run-fill").style.width).toBe("60%");
+  expect(one(shot, "#detail .d-lane-run .ck-run-name")).toBe(LONG);
+  expect(one(shot, "#detail .d-lane-run .ck-run-time b")).toBe("51m 00s");
+  expect(one(shot, "#detail .d-lane-run-hand")).toBe("This check: 1m 00s of about 5m 00s");
+  expect(shot.app.querySelector("#detail .d-lane-run .now-run-fill").style.width).toBe("60%");
   expect([...shot.app.querySelectorAll("#detail .now-failure-id")].map((node) => node.textContent)).toEqual(file.results[1].failing);
-  expect(one(shot, "#detail .d-run-check")).toBe("tests.test_pay");
+  expect(one(shot, "#detail .d-lane-run-check")).toBe("tests.test_pay");
   expect(one(shot, "#detail .now-failures-more")).toBe("and 3 more");
   // Past its usual time, the check in hand takes the wait colour, and not at it.
   const over = await openPage(html, { now: minute(355), steps: [pick, at(later(minute(355), 1)), tick] });
-  expect([over[1], over[3]].map((each) => each.app.querySelector("#detail .d-run-hand").classList.contains("over"))).toEqual([false, true]);
-  expect(one(over[3], "#detail .d-run .ck-run-time b")).toBe("55m 01s");
+  expect([over[1], over[3]].map((each) => each.app.querySelector("#detail .d-lane-run-hand").classList.contains("over"))).toEqual([false, true]);
+  expect(one(over[3], "#detail .d-lane-run .ck-run-time b")).toBe("55m 01s");
   // The page holds nothing of the machine's own.
   for (const kept of ["41712", "pidStarted", "Fri Oct 30"]) expect(html).not.toContain(kept);
 });
@@ -105,15 +105,15 @@ test("an ended run stays in the story's section, with its failures, until the st
   const failed = ends(320, "E1", 2, { result: "failed", results: runFile().results, failed: ["tests.test_pay"] });
   const section = async (entries) => (await openPage(page(entries, { updatedAt: minute(360) }), { now: minute(360), steps: [pick] }))[1];
   const shown = await section([...GOING, failed]);
-  expect(one(shown, "#detail .d-run-said")).toBe("Its checks failed at 9f3c2b1 · 3 checks done · 40 minutes ago");
+  expect(one(shown, "#detail .d-lane-run-said")).toBe("Its checks failed at 9f3c2b1 · 3 checks done · 40 minutes ago");
   expect([...shown.app.querySelectorAll("#detail .now-failure-id")]).toHaveLength(2);
-  expect(one(await section([...GOING, ends(320, "E1", 2)]), "#detail .d-run-said")).toBe("Its checks passed at 9f3c2b1 · 2 checks done · 40 minutes ago");
-  expect(one(await section([...GOING, ends(320, "E1", 2, { result: "stopped", stopped: true, results: [] })]), "#detail .d-run-said"))
+  expect(one(await section([...GOING, ends(320, "E1", 2)]), "#detail .d-lane-run-said")).toBe("Its checks passed at 9f3c2b1 · 2 checks done · 40 minutes ago");
+  expect(one(await section([...GOING, ends(320, "E1", 2, { result: "stopped", stopped: true, results: [] })]), "#detail .d-lane-run-said"))
     .toBe("Its checks stopped part way at 9f3c2b1 · 0 checks done · 40 minutes ago");
-  expect(one(await section([...GOING, failed, [330, "candidate.handed", "E1", { lane: "lane-3" }]]), "#detail .d-run")).toBeNull();
+  expect(one(await section([...GOING, failed, [330, "candidate.handed", "E1", { lane: "lane-3" }]]), "#detail .d-lane-run")).toBeNull();
   // A second run is told apart from the first by its own entry, and the first one's failures go.
   const again = await section([...GOING, failed, starts(330, "E1", { run: "b".repeat(32) })]);
-  expect([one(again, "#detail .d-run .ck-run-name"), one(again, "#detail .now-failure-id")]).toEqual(["Checking before hand-off", null]);
+  expect([one(again, "#detail .d-lane-run .ck-run-name"), one(again, "#detail .now-failure-id")]).toEqual(["Checking before hand-off", null]);
 });
 
 test("a run two hours in, whose file moved a minute ago, is live with its clock running, with or without a supervisor's list", async () => {
@@ -124,14 +124,14 @@ test("a run two hours in, whose file moved a minute ago, is live with its clock 
   for (const needs of [null, list]) {
     const html = renderPage(laneDelivery(journal(entries), { updatedAt: minute(230) }), { config: CONFIG, needs, laneRuns: { E1: runFile({ advancedAt: minute(350) }) } });
     const shots = await openPage(html, { now, steps: [pick, at(later(now, 5)), tick, note] });
-    expect([1, 3].map((index) => one(shots[index], "#detail .d-run .ck-run-time b"))).toEqual(["2h 01m 00s", "2h 01m 05s"]);
+    expect([1, 3].map((index) => one(shots[index], "#detail .d-lane-run .ck-run-time b"))).toEqual(["2h 01m 00s", "2h 01m 05s"]);
     expect(row(shots[0])).toEqual([LONG, "started 2h 1m ago"]);
   }
   // With no list and a file unmoved for over ninety minutes, the clock stops at the file's last move, not the record's.
   const html = renderPage(laneDelivery(journal(entries), { updatedAt: minute(230) }), { config: CONFIG, laneRuns: { E1: runFile({ advancedAt: minute(350) }) } });
   const shots = await openPage(html, { now: minute(440), steps: [pick, note, at(later(minute(440), 1)), tick, note] });
   expect(clocks).toEqual([null, null, null, "stopped"]);
-  expect(one(shots.at(-1), "#detail .d-run .ck-run-time b")).toBe("2h 00m 00s");
+  expect(one(shots.at(-1), "#detail .d-lane-run .ck-run-time b")).toBe("2h 00m 00s");
   expect(row(shots.at(-1))).toEqual([LONG + " · running when last updated", "running 2h when last updated"]);
   expect(one(shots.at(-1), ".now-fact")).toContain("may be out of date");
 });
@@ -143,8 +143,8 @@ test("a run started on another seat is drawn from its entry, without a count, an
     expect(html).not.toContain('id="delivery-lane-runs"');
     const [, shot] = await openPage(html, { now: minute(310), steps: [pick] });
     expect(row(shot)).toEqual(["Checking before hand-off", "started 10m ago"]);
-    expect([one(shot, "#detail .d-run .ck-run-name"), one(shot, "#detail .d-run .ck-run-time b")]).toEqual(["Checking before hand-off", "10m 00s"]);
-    expect(shot.app.querySelector("#detail .d-run .now-run-bar")).toBeNull();
+    expect([one(shot, "#detail .d-lane-run .ck-run-name"), one(shot, "#detail .d-lane-run .ck-run-time b")]).toEqual(["Checking before hand-off", "10m 00s"]);
+    expect(shot.app.querySelector("#detail .d-lane-run .now-run-bar")).toBeNull();
   }
 });
 
@@ -155,7 +155,7 @@ test("a record with no run draws as before: no block, no run in its section, and
   expect(html).not.toContain('"laneLines"');
   const [, shot] = await openPage(html, { now: minute(360), steps: [pick] });
   expect(row(shot)).toEqual(["Writing the tests", "Updated 10m ago"]);
-  expect(shot.app.querySelector(".d-run")).toBeNull();
+  expect(shot.app.querySelector(".d-lane-run")).toBeNull();
 });
 
 test("a page told that something moved reads the run's count again, and the run's end takes its count away", async () => {

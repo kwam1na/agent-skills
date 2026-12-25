@@ -4159,9 +4159,9 @@
   function laneFailures(run) {
     var failed = failedOf(run);
     if (!failed.length) { return null; }
-    var box = el("ul", "now-failures d-run-failed");
+    var box = el("ul", "now-failures d-lane-run-failed");
     failed.forEach(function (result) {
-      var item = add(el("li"), el("b", "d-run-check", text(result.check)), " failed");
+      var item = add(el("li"), el("b", "d-lane-run-check", text(result.check)), " failed");
       var names = list(result.failing).filter(function (name) { return typeof name === "string"; });
       var more = typeof result.more === "number" && result.more > 0 ? result.more : 0;
       if (names.length || more) {
@@ -4181,11 +4181,11 @@
   function laneRunBox(doc, subject) {
     var run = laneRunOf(doc, subject);
     if (!run || journalFor(doc, subject, { "candidate.handed": true }).some(function (entry) { return entry.id > run.start.id; })) { return null; }
-    var box = el("div", "d-run");
+    var box = el("div", "d-lane-run");
     if (!run.going) {
       var ended = run.end || { at: run.progress.finishedAt, data: { result: failedOf(run).length ? "failed" : "passed" } };
       var how = isObject(ended.data) ? ended.data.result : null, name = run.start.data.kind === "gate" ? "gates" : "checks";
-      add(box, el("p", "d-run-said" + (how === "failed" ? " failing" : ""), "Its " + name + (how === "passed" ? " passed" : how === "failed" ? " failed" : " stopped part way")
+      add(box, el("p", "d-lane-run-said" + (how === "failed" ? " failing" : ""), "Its " + name + (how === "passed" ? " passed" : how === "failed" ? " failed" : " stopped part way")
         + " at " + short(run.start.data.head) + " \u00b7 " + (run.results.length + (run.results.length === 1 ? " check" : " checks")) + " done"
         + (spoken(ended.at) ? " \u00b7 " + spoken(ended.at) : "")), laneFailures(run));
       return box;
@@ -4193,7 +4193,7 @@
     var at = run.progress, began = seconds(run.start.at);
     var check = at && !isObject(at.waiting) && isObject(at.check) ? at.check : null;
     var since = check ? seconds(check.startedAt) : null, usual = check && check.usualSeconds > 0 ? check.usualSeconds : null;
-    var row = el("div", "ck-run now-run d-run-row"), clock = el("b"), hand = el("p", "d-run-hand"), bar = null;
+    var row = el("div", "ck-run now-run d-lane-run-row"), clock = el("b"), hand = el("p", "d-lane-run-hand"), bar = null;
     if (at && at.total > 0) {
       bar = add(el("span", "now-run-bar"), el("i", "now-run-fill"));
       bar.setAttribute("aria-hidden", "true");
@@ -4204,7 +4204,7 @@
       clock.textContent = began === null ? "" : clockTime(Math.max(0, pageNow() - began));
       if (since === null) { return; }
       var spent = Math.max(0, pageNow() - since);
-      hand.className = "d-run-hand" + (usual !== null && spent > usual ? " over" : "");
+      hand.className = "d-lane-run-hand" + (usual !== null && spent > usual ? " over" : "");
       hand.textContent = "This check: " + clockTime(spent) + (usual !== null ? " of about " + clockTime(usual) : "");
     }
     tick();
