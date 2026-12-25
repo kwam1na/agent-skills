@@ -224,7 +224,8 @@ checks may need no file at all.
   "cleanup": {                                // optional
     "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
-                                              // the supervisor keeps its current copy, `latest`
+                                              // the supervisor keeps its current copy, `latest`;
+                                              // `lead-suite --covers` reads the suite logs there
   },
   "forge": { "mergeNeedsReady": true },       // optional: the binding's merge step refuses a draft pull request
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes

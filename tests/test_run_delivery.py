@@ -24580,8 +24580,8 @@ class IntegrationStepTests(unittest.TestCase):
         # Neither its start nor its finish.
         self.assertEqual(self.record(fx)["journal"], before)
         line = self.lines(fx)[-1]
-        self.assertEqual(sorted(line), sorted(["commit", "result", "exit", "argv", "seconds", "output", "platform",
-                                               "interpreter", "at"]))
+        self.assertEqual(sorted(line), sorted(["commit", "tree", "result", "exit", "argv", "seconds", "output",
+                                               "platform", "interpreter", "at"]))
         self.assertEqual(line["result"], "over-budget")
 
     def test_a_failed_lead_suite_names_its_failing_checks_their_failures_and_a_log_of_the_whole_output(self) -> None:
@@ -24738,6 +24738,188 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.suite(fx, "pass")
         self.assertEqual(code, 0, out)
         self.assertNotIn("expectedSeconds", self.journal(fx, "integration.suite.started")[-1]["data"])
+
+    # -- lead-suite --covers ---------------------------------------------------------------------------------------
+
+    def covers(self, fx: Fixture, commit: str, *argv: str) -> tuple[int, str]:
+        """--covers asked for the version the fixture's interpreter stub reports, unless the case names one."""
+        return fx.flow("lead-suite", "--covers", commit, *(argv or ("--python", "3.99")), cwd=fx.main)
+
+    def logged(self, path: Path, *lines: dict | str) -> Path:
+        """A suite log holding exactly these lines."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join((line if isinstance(line, str) else json.dumps(line)) + "\n" for line in lines))
+        return path
+
+    def test_covers_names_the_run_a_real_lead_suite_logged_at_the_same_tree_and_no_other(self) -> None:
+        fx = self.fixture()
+        code, out = self.suite(fx, "budget", "--", "--budget", "budget.json")
+        self.assertEqual(code, 3, out)
+        [line] = self.lines(fx)
+        ran = sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout.strip()
+        tree = sh("git", "rev-parse", f"{ran}^{{tree}}", cwd=fx.main).stdout.strip()
+        self.assertEqual((line["commit"], line["tree"]), (ran, tree))
+        sh("git", "commit", "-q", "--allow-empty", "-m", "FX-1: the same tree", cwd=fx.main)
+        same = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        log, before = fx.tmp / "flow-log/FX-1.suite.jsonl", self.record(fx)
+        written = log.read_bytes()
+        # Read from the line that run wrote, on this machine's own system: macOS names itself Darwin elsewhere.
+        code, out = self.covers(fx, "HEAD")
+        self.assertEqual(code, 0, out)
+        for said in (f"covers {same}: FX-1's run at {ran}, over-budget at {line['at']}", str(log), f"tree {tree}",
+                     line["platform"], line["interpreter"]):
+            self.assertIn(said, out)
+        self.assertEqual((log.read_bytes(), self.record(fx)), (written, before), "the question wrote something")
+        # By how much it went over: the suite's own words, else its seconds beside the budget the commit holds.
+        for change, said in (({"output": "OK\nOVER BUDGET: the run took 1300s, 40s over its 1260s\n"},
+                              "over its budget: OVER BUDGET: the run took 1300s, 40s over its 1260s"),
+                             ({"output": "OK", "seconds": 1270.5}, "it took 1270.5s, 10.5s over its 1260s"),
+                             ({"output": "OK", "seconds": 5}, "by an amount its log doesn't say")):
+            self.logged(log, {**line, **change})
+            code, out = self.covers(fx, same)
+            self.assertEqual(code, 0, out)
+            self.assertIn(said, out)
+        # Each clause alone refuses the same line and says which it was: were any of these taken, the answer would be 0.
+        elsewhere = "Windows-11" if line["platform"].startswith("Linux") else "Linux-6.1-x86_64"
+        refused = [({"tree": None}, "it recorded no tree"),
+                   ({"argv": [*line["argv"], "-p", "test_one.py"]}, "it didn't run the binding's fullHealth alone"),
+                   ({"platform": elsewhere}, f"it ran on {elsewhere}"),
+                   ({"interpreter": "Python 3.9.1"}, "it ran Python 3.9.1, not 3.99"),
+                   ({"interpreter": None}, "it ran an unread version, not 3.99")]
+        changed = lambda change: {key: value for key, value in {**line, **change}.items()
+                                  if value is not None or key == "interpreter"}
+        self.logged(log, *(changed({**change, "at": f"2026-12-01T00:00:0{n}Z"}) for n, (change, _) in enumerate(refused)))
+        code, out = self.covers(fx, same)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("a full suite covers", out)
+        for n, (_, said) in enumerate(refused):
+            self.assertRegex(out, rf"over-budget at 2026-12-01T00:00:0{n}Z, its log \S+: {re.escape(said)}")
+        for change, said in (({"result": "unreadable"}, "no suite log on this machine holds a finished run at its tree"),
+                             ({"result": "flaky", "flakes": [{"id": "tests.test_a.A.test_b", "ref": "FX-9"}]},
+                              "with the known flakes tests.test_a.A.test_b (FX-9)")):
+            self.logged(log, changed(change))
+            code, out = self.covers(fx, same)
+            self.assertEqual(code, 1, out)
+            self.assertIn(said, out)
+        self.logged(log, line)
+        (fx.main / "src/app.txt").write_text("app!\n")
+        commit(fx.main, "FX-1: one byte more")
+        code, out = self.covers(fx, "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no suite log on this machine holds a finished run at its tree", out)
+
+    def test_covers_takes_only_the_whole_fullhealth_and_the_system_and_python_it_is_given(self) -> None:
+        fx = self.fixture()
+        self.assertEqual(self.suite(fx, "pass")[0], 0)
+        [line] = self.lines(fx)
+        log, head, whole = fx.tmp / "flow-log/FX-1.suite.jsonl", line["commit"], line["argv"]
+        at = lambda n: f"2026-12-01T00:00:{n:02}Z"
+        # Each narrowed run is passed over by name; none of them covers.
+        narrowed = [[], whole[:-1], [*whole[:-1], "tools/other.py"], [*whole, "-p", "test_a.py"], [*whole, "tests.test_a"],
+                    [*whole, "--workers"], [*whole, "--budget", "--failfast"], [*whole, "--budget="],
+                    [*whole, "--timings-from", "t.json"], [*whole, "--workers", "4", "tests.test_a"], "gen/python"]
+        self.logged(log, *({**line, "argv": argv, "at": at(n)} for n, argv in enumerate(narrowed)))
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 1, out)
+        for n in range(len(narrowed)):
+            self.assertRegex(out, rf"at {at(n)}, its log \S+: it didn't run the binding's fullHealth alone")
+        # Each allowed argument leaves it whole: the failure under it counts, and the pass after them all covers.
+        allowed = [whole, [*whole, "--workers", "2"], [*whole, "--workers=2"], [*whole, "--budget", "budget.json"],
+                   [*whole, "--timings", "t.json", "--budget=budget.json", "--workers", "4"]]
+        self.logged(log, *({**line, "argv": argv, "result": "failed", "at": at(n)} for n, argv in enumerate(allowed)),
+                    {**line, "at": at(30)})
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"passed at {at(30)}", out)
+        for n in range(len(allowed)):
+            self.assertIn(f"an earlier run at this tree didn't pass: FX-1's run at {head}, failed at {at(n)}", out)
+        # The system either way it is spelled, and only that one.
+        self.logged(log, {**line, "platform": "macOS-15.6.1-arm64-arm-64bit-Mach-O"})
+        for system, exit_code in (("Darwin", 0), ("macOS", 0), ("Linux", 1)):
+            code, out = self.covers(fx, head, "--python", "3.99", "--system", system)
+            self.assertEqual(code, exit_code, out)
+        self.logged(log, line)
+        self.assertEqual(self.covers(fx, head, "--python", "3.9")[0], 1)
+        # With no --python it is the version this machine's suite interpreter reports, not the tool's own.
+        code, out = fx.flow("lead-suite", "--covers", head, cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("name it with --python", out)
+        stub = fx.main / "gen/python"
+        stub.parent.mkdir()
+        for version, exit_code in (("3.99.7", 0), ("3.98.1", 1)):
+            stub.write_text(f"#!/bin/sh\necho 'Python {version}'\n")
+            stub.chmod(0o755)
+            code, out = fx.flow("lead-suite", "--covers", head, cwd=fx.main)
+            self.assertEqual(code, exit_code, out)
+        for argv, said in ((("--covers", "no-such-commit"), "is no commit in this repository"),
+                           (("--covers", head, "--python", "3"), "is no major.minor version"),
+                           (("--covers", head, "--at", head), "--covers runs nothing"),
+                           (("--covers", head, "--", "--workers", "4"), "--covers runs nothing"),
+                           (("--system", "macOS"), "say which runs --covers accepts")):
+            code, out = fx.flow("lead-suite", *argv, cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(said, out)
+        self.assertEqual(self.lines(fx), [line], "a refused question ran the suite")
+
+    def test_covers_lets_the_latest_run_at_the_tree_decide_whichever_delivery_logged_it(self) -> None:
+        fx = self.fixture()
+        self.assertEqual(self.suite(fx, "pass")[0], 0)
+        [line] = self.lines(fx)
+        own, head = fx.tmp / "flow-log/FX-1.suite.jsonl", line["commit"]
+        checkout = fx.tmp / "elsewhere"
+        sh("git", "worktree", "add", "-q", "--detach", checkout, cwd=fx.main)
+        # Where another delivery's log may be: a checkout of this repository, a lane folder git no longer lists, the
+        # work directory, and an archive alone.
+        places = {"FX-20": checkout / ".orchestration/flow-log", "FX-21": fx.main / "lanes/FX-21/.orchestration/flow-log",
+                  "FX-22": fx.main / ".orchestration/deliveries/FX-22/.orchestration/flow-log",
+                  "FX-23": fx.tmp / "archive/FX-23/20261201T000000.000000/flow-log"}
+        for folder in list(places.values())[1:3]:
+            (folder.parent / "state").mkdir(parents=True)
+        early, late = {**line, "at": "2026-12-01T00:00:00Z"}, {**line, "at": "2026-12-02T00:00:00.5Z"}
+        logs = {key: folder / f"{key}.suite.jsonl" for key, folder in places.items()}
+        # A failure in each, then a pass here: covered, and each failure is named.
+        for other in logs.values():
+            self.logged(other, {**early, "result": "failed"})
+        self.logged(own, late)
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"covers {head}: FX-1's run", out)
+        for key, other in logs.items():
+            self.assertIn(f"an earlier run at this tree didn't pass: {key}'s run at {head}, failed at {early['at']}, its "
+                          f"log {other.resolve()}", out)
+        # A pass here, then a failure in another delivery's log: refused, naming the failure and its own log.
+        self.logged(own, early)
+        self.logged(logs["FX-20"], {**late, "result": "failed", "log": "/kept/whole-output.log"})
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"the latest at its tree didn't pass: FX-20's run at {head}, failed at {late['at']}, its log "
+                      "/kept/whole-output.log", out)
+        # The only pass is one an archive kept.
+        for path in (own, *logs.values()):
+            path.unlink()
+        self.logged(logs["FX-23"], late)
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"FX-23's run at {head}", out)
+        logs["FX-23"].unlink()
+        # An archive holds its delivery's log more than once, and the same line is one run.
+        self.logged(own, late)
+        for copy_of in ("latest", "20261203T000000.000000"):
+            self.logged(fx.tmp / f"archive/FX-1/{copy_of}/flow-log/FX-1.suite.jsonl", {**early, "result": "failed"}, late)
+        code, out = self.covers(fx, head)
+        self.assertEqual((code, out.count("an earlier run at this tree didn't pass")), (0, 1), out)
+        # Two that finished at one instant never cover when one failed, whichever log is read first.
+        shutil.rmtree(fx.tmp / "archive/FX-1")
+        for first, second in (("passed", "failed"), ("failed", "passed")):
+            self.logged(own, {**late, "result": first}, {**late, "result": second})
+            self.assertEqual(self.covers(fx, head)[0], 1)
+        # A line that can't be read could be a later failure.
+        for torn in ('{"commit": "', "[]", {**early, "at": "yesterday"}):
+            self.logged(own, late, torn)
+            code, out = self.covers(fx, head)
+            self.assertEqual(code, 1, out)
+            self.assertIn("can't be read, and could hold a later failure", out)
+            self.assertIn("FX-1.suite.jsonl line 2", out)
 
     def test_a_start_the_journal_refuses_never_holds_the_run(self) -> None:
         fx = self.fixture()

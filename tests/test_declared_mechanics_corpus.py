@@ -229,6 +229,8 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "The default branch is unprotected, and CI on it informs rather than blocks",
         "it falls to whoever merges to read the result and fix what it shows",
         "Before tagging, run the full suite locally on macOS with Python 3.11. A release rests on that run passing",
+        "An earlier run at an identical tree stands in for it when run-delivery's `lead-suite --covers <commit to tag>"
+        " --system macOS --python 3.11` names one; the tag's annotation then cites that run's commit, tree and date.",
         "`runtimeVersion` does not identify runtime bytes",
         "A green local run does not prove another operating system",
         "clear the local environment's variables first",

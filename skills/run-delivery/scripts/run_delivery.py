@@ -26710,7 +26710,12 @@ def lead_suite(args) -> None:
     """The lead's own run of the binding's fullHealth, under any posture, at --at or the base head on the remote: in a
     detached checkout of that commit under the binding's work folder, prepared first and removed after, so nothing the
     lead does in its own checkout reaches the run. Its result is one line of the flow log's suite.jsonl, which the lead
-    cites when marking a finish line, and, on a record with an integration step, an integration.suite entry."""
+    cites when marking a finish line, and, on a record with an integration step, an integration.suite entry. With
+    --covers it runs nothing: see suite_covers."""
+    if args.covers is not None:
+        return suite_covers(args)
+    if args.system or args.python:
+        raise Stop("--system and --python say which runs --covers accepts; give them with it")
     c = cfg()
     binding = c.shelf.json(".agents/orchestration.json") or {}
     if not binding.get("fullHealth"):
@@ -26817,7 +26822,8 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         if flakes:
             result = "flaky"
     checks = suite_checks(failed, flakes)
-    append_log("suite", c.delivery, {"commit": commit, "result": result, "exit": code, "argv": argv, "seconds": seconds,
+    tree = git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False)
+    append_log("suite", c.delivery, {"commit": commit, **({"tree": tree} if tree else {}), "result": result, "exit": code, "argv": argv, "seconds": seconds,
                                      "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
                                      **({"interpreterUnread": unread} if unread else {}),
                                      **({"failed": failed, "log": str(log)} if failed is not None else {}),
@@ -26979,6 +26985,176 @@ def suite_started(c, commit: str, argv: list[str]) -> None:
     if done.returncode:
         print(f"lead-suite: the journal refused the run's start, so the live view shows it only once it finishes: "
               f"{(done.stderr or done.stdout).strip()}", file=sys.stderr, flush=True)
+
+
+# What a run may add to the binding's fullHealth and still be the full suite, each with its value: how many workers run
+# it, the budget it is checked against and where its timings go. Anything else could leave tests out.
+SUITE_EXTRAS = ("--workers", "--budget", "--timings")
+
+
+def whole_suite(full_health: object, argv: object) -> bool:
+    """Whether `argv` ran the binding's whole `fullHealth`: that argv, with nothing added but SUITE_EXTRAS."""
+    if not isinstance(full_health, list) or not full_health or not isinstance(argv, list) \
+            or argv[:len(full_health)] != full_health:
+        return False
+    added = iter(argv[len(full_health):])
+    for arg in added:
+        name, given, value = str(arg).partition("=")
+        if not given:
+            value = str(next(added, ""))
+        if name not in SUITE_EXTRAS or not value or value.startswith("-"):
+            return False
+    return True
+
+
+def suite_system(name: str) -> str:
+    """The system a platform names, spelled one way: a suite log's line starts `macOS-` where platform.system() says
+    `Darwin`."""
+    system = name.split("-")[0].lower()
+    return "macos" if system == "darwin" else system
+
+
+def suite_log_files(c) -> list[Path]:
+    """Every delivery's suite log on this machine, live ones first: beside each record a checkout of this repository, a
+    lane folder, the work directory or a delivery file's stateDirectory holds, then in each archive."""
+    states = [Path(os.environ["DELIVERY_STATE"])] if os.environ.get("DELIVERY_STATE") else []
+    states += [checkout / c.state_rel for checkout in checkouts_of(c.main)]
+    states += [found for _, found in placed(str(c.main / c.work / "deliveries" / "{key}" / c.state_rel), "key")]
+    states += [found for _, found in placed(str(c.main / expand(c.lane_pattern, key="{key}") / c.state_rel), "key")]
+    for path in [path for root in (c.main, c.root) for path in sorted((root / c.deliveries_rel).glob("*.json"))]:
+        named = json_object(path).get("stateDirectory")
+        if isinstance(named, str):
+            states.append(c.main / named)
+    folders = [state.parent / "flow-log" for state in states]
+    archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
+    for _, root in placed(expand(archive, repo=c.main.name, delivery="{delivery}"), "delivery"):
+        folders += sorted(root.glob("*/flow-log"))
+    return list(dict.fromkeys(real(path) for folder in folders for path in sorted(folder.glob("*.suite.jsonl"))))
+
+
+def suite_log_runs(c) -> tuple[list[dict], list[str]]:
+    """Every finished lead-suite run this machine's suite logs hold, the latest last, each with its `delivery` and the
+    `suiteLog` it was read from, an archive's copy of a line counted once; and what couldn't be read."""
+    runs, unread, seen = [], [], set()
+    for path in suite_log_files(c):
+        delivery = path.name.removesuffix(".suite.jsonl")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:  # an archive's copy replaced while it is read
+            continue
+        except (OSError, ValueError) as error:
+            unread.append(f"{path}: {error}")
+            continue
+        for number, line in enumerate(text.split("\n"), 1):
+            if not line.strip() or (delivery, line) in seen:
+                continue
+            seen.add((delivery, line))
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                entry = None
+            if isinstance(entry, dict) and entry.get("result") not in SUITE_FINISHED:
+                continue
+            if not isinstance(entry, dict) or stamp_seconds(entry.get("at")) is None:
+                unread.append(f"{path} line {number}: it is no run with the time it finished")
+                continue
+            runs.append({**entry, "delivery": delivery, "suiteLog": str(path)})
+    # Of two that finished at one instant the one that didn't pass is the later, so a tie never covers.
+    runs.sort(key=lambda entry: (stamp_seconds(entry["at"]), entry["result"] not in ("passed", "over-budget")))
+    return runs, unread
+
+
+def suite_run_words(entry: dict) -> str:
+    """One logged run, as --covers names it."""
+    flakes = ", ".join(f"{flake.get('id')} ({flake.get('ref')})" for flake in entry.get("flakes") or [])
+    return (f"{entry['delivery']}'s run at {entry.get('commit')}, {entry['result']} at {entry['at']}"
+            + (f" with the known flakes {flakes}" if flakes else "") + f", its log {entry.get('log') or entry['suiteLog']}")
+
+
+def suite_over_budget(entry: dict, commit: str) -> str:
+    """By how much an over-budget run went over: its suite's own words where its output holds them, else its seconds
+    beside the budget's, which the commit holds as the run read it."""
+    said = [line.strip() for line in str(entry.get("output") or "").splitlines() if "over budget" in line.lower()]
+    if said:
+        return "; ".join(said)
+    named = budget_named(entry["argv"])
+    limit = budget_seconds(git("show", f"{commit}:{named}", check=False)) if named else None
+    seconds = entry.get("seconds")
+    if limit is not None and isinstance(seconds, (int, float)) and seconds > limit:
+        return f"it took {seconds:g}s, {seconds - limit:g}s over its {limit:g}s"
+    return f"by an amount its log doesn't say; it took {seconds}s"
+
+
+def suite_covers(args) -> None:
+    """lead-suite --covers: name the full-suite run that covers a commit, or exit 1 saying why none does. A run covers
+    it when it ran the binding's whole fullHealth at the commit's tree, on the system and Python given or this
+    machine's, and passed, over its budget or not, and no later such run, whichever delivery logged it, did otherwise.
+    It runs and records nothing."""
+    if args.at or args.now or args.why or args.extra:
+        raise Stop("lead-suite --covers runs nothing: it takes only --system and --python")
+    if args.python and not re.fullmatch(r"\d+\.\d+", args.python):
+        raise Stop(f"--python {args.python} is no major.minor version, such as 3.11")
+    c = Config(repo(), need_delivery=False, pick=False)
+    commit = git("rev-parse", "--verify", "--quiet", f"{args.covers}^{{commit}}", check=False)
+    if not commit:
+        raise Stop(f"{args.covers} is no commit in this repository; fetch it, or name another")
+    tree = git("rev-parse", f"{commit}^{{tree}}")
+    # The commit's own binding: a run at its tree ran under the same one.
+    try:
+        binding = json.loads(git("show", f"{commit}:.agents/orchestration.json", check=False))
+    except ValueError:
+        binding = None
+    full_health = binding.get("fullHealth") if isinstance(binding, dict) else None
+    if not full_health:
+        raise Stop(f"the binding at {commit[:10]} declares no fullHealth, so no run covers it")
+    system = suite_system(args.system or platform.platform())
+    python = args.python
+    if python is None:
+        # As a lead-suite run here would read it, never the Python running this tool, which the suite may not use.
+        version, unread = program_version(full_health[0], c.root)
+        python = ".".join(map(str, (numbers(version or "") or ())[:2]))
+        if "." not in python:
+            raise Stop(f"this machine's version for the suite can't be read ({unread or version}); name it with --python")
+    runs, unread = suite_log_runs(c)
+    held, passed_over = [], []
+    trees: dict[str, str] = {}
+    for entry in runs:
+        ran = str(entry.get("commit"))
+        if not entry.get("tree"):
+            if ran not in trees:
+                trees[ran] = git("rev-parse", "--verify", "--quiet", f"{ran}^{{tree}}", check=False)
+            if trees[ran] == tree:
+                passed_over.append((entry, "it recorded no tree"))
+        elif entry["tree"] != tree:
+            continue
+        elif not whole_suite(full_health, entry.get("argv")):
+            passed_over.append((entry, "it didn't run the binding's fullHealth alone: "
+                                       + shlex.join(map(str, entry.get("argv") or []))))
+        elif suite_system(str(entry.get("platform"))) != system:
+            passed_over.append((entry, f"it ran on {entry.get('platform')}, not {args.system or system}"))
+        elif ".".join(map(str, (numbers(str(entry.get("interpreter"))) or ())[:2])) != python:
+            passed_over.append((entry, f"it ran {entry.get('interpreter') or 'an unread version'}, not {python}"))
+        else:
+            held.append(entry)
+    latest = held[-1] if held else None
+    if latest is None or unread or latest["result"] not in ("passed", "over-budget"):
+        print(f"lead-suite: no full suite covers {commit} (tree {tree})")
+        for problem in unread:
+            print(f"  can't be read, and could hold a later failure: {problem}")
+        if latest is not None and latest["result"] not in ("passed", "over-budget"):
+            print(f"  the latest at its tree didn't pass: {suite_run_words(latest)}")
+        for entry, why in passed_over:
+            print(f"  {suite_run_words(entry)}: {why}")
+        if not (latest or unread or passed_over):
+            print("  no suite log on this machine holds a finished run at its tree")
+        raise SystemExit(1)
+    print(f"lead-suite: a full suite covers {commit}: {suite_run_words(latest)}")
+    print(f"  tree {tree}, on {latest['platform']} with {latest['interpreter']}")
+    if latest["result"] == "over-budget":
+        print(f"  over its budget: {suite_over_budget(latest, commit)}")
+    for entry in held[:-1]:
+        if entry["result"] not in ("passed", "over-budget"):
+            print(f"  an earlier run at this tree didn't pass: {suite_run_words(entry)}")
 
 
 # The record's integration step, {base, target, remote}, or None for a delivery without one or with no record yet.
@@ -31378,6 +31554,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--at", help="the commit to run at; the base head on the remote when absent")
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.add_argument("--covers", metavar="COMMIT", help="run nothing: name the logged full-suite run that covers this "
+                   "commit, or exit 1 saying why none does")
+    p.add_argument("--system", help="with --covers: the system the run must have been on; this machine's when absent")
+    p.add_argument("--python", metavar="X.Y", help="with --covers: the version the suite's interpreter must have been; "
+                   "this machine's when absent")
     q = command(sub, "lead-integrate", help="journal a fact of the integration step under the delivery's own key, "
                 "or prepare and reduce its review's rounds")
     facts = q.add_subparsers(dest="fact", required=True)
