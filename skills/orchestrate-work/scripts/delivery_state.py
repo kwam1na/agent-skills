@@ -7798,15 +7798,16 @@ def _run_goes(run: dict) -> bool:
 
 
 def _run_standing(start: dict, said: dict, advanced: float) -> dict:
-    """What a run going on tells a reader who asks whether it advances: when it last did, whether it waits for slots,
-    where it stands, and twice the usual time of the check in hand."""
+    """What a run going on tells a reader who asks whether it advances: when it last did, where it stands, twice the
+    usual time of the check in hand, and ``unjudged``, true while it waits for slots or when what it says is a copy a
+    later run took the file with, which stopped moving then and can't say whether the run did."""
     check = said.get("check") if isinstance(said.get("check"), dict) else None
     usual = check.get("usualSeconds") if check else None
     usual = usual if isinstance(usual, (int, float)) and not isinstance(usual, bool) and 0 < usual < math.inf else 0
     named = check.get("id") if check and isinstance(check.get("id"), str) else None
     return {"run": start["data"]["run"], "story": start["subject"], "kind": start["data"]["kind"], "advanced": advanced,
             "advancedAt": datetime.datetime.fromtimestamp(advanced, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-            "waiting": said.get("waiting") is not None, "allowed": 2 * usual,
+            "unjudged": said.get("waiting") is not None or said.get("copied") is True, "allowed": 2 * usual,
             "stoppedAt": "checking" if named else "preparing" if said.get("preparing") is True else "between",
             **({"check": named} if named else {})}
 
@@ -7834,7 +7835,8 @@ def lane_run_facts(directory: Path, state: dict, entries: list[dict]) -> dict[st
         if story not in files:
             latest = _merge_queue_module().read_run_progress(Path(directory) / LANE_RUNS / f"{story}.json") or {}
             displaced = latest.get("displaced")
-            files[story] = {run["run"]: run for run in [*(displaced if isinstance(displaced, list) else []), latest]
+            files[story] = {run["run"]: {**run, "copied": run is not latest}
+                            for run in [*(displaced if isinstance(displaced, list) else []), latest]
                             if isinstance(run, dict) and isinstance(run.get("run"), str)}
         return files[story].get(start["data"]["run"], {})
 
@@ -7868,7 +7870,7 @@ def quiet_lanes(state: dict, limit: float, at: float, runs: dict[str, dict] | No
 
     ``runs`` is what ``lane_run_facts`` says of each lane's runs. A lane with a run going is judged by the run alone: it
     is quiet once every such run has stopped, with nothing moved for ``limit`` or, when longer, twice the usual time of
-    its check in hand, and none waits for slots. It then says so in ``run``, for the one that advanced last. Otherwise
+    its check in hand, and none is ``unjudged``. It then says so in ``run``, for the one that advanced last. Otherwise
     the lane is judged from the later of its row and its last run's end, and a lane whose latest run another seat holds
     open isn't judged."""
     quiet = {}
@@ -7885,7 +7887,7 @@ def quiet_lanes(state: dict, limit: float, at: float, runs: dict[str, dict] | No
             continue
         said = {"id": lane["id"], "focus": lane["focus"], "state": lane["state"], "waitingOn": lane["waitingOn"]}
         if ran.get("going"):
-            if any(run["waiting"] or at - run["advanced"] <= max(limit, run["allowed"]) for run in ran["going"]):
+            if any(run["unjudged"] or at - run["advanced"] <= max(limit, run["allowed"]) for run in ran["going"]):
                 continue
             run = max(ran["going"], key=lambda run: run["advanced"])
             quiet[_quiet_token(lane, [run["run"], run["advanced"]])] = {

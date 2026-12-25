@@ -1562,7 +1562,9 @@ wait's `quietLanes` and in "Needs you" alike, each by its own limit:
   limit, or than twice the usual time of the check in hand when that is longer. The item then names the check and how
   long it has stood, or says the run stopped while preparing or between checks, and it clears when the run advances or
   ends: the row moving doesn't clear it.
-- A run waiting for machine slots isn't quiet. A long wait for a claim wakes the lead by itself.
+- A run waiting for machine slots isn't quiet. A long wait for a claim wakes the lead by itself. Nor is a run going on
+  after a later run of its story took the file: its copy under `displaced` no longer moves, so nothing says whether the
+  run advances.
 - A run moves its lane's clock. Once it has ended, the lane is judged from the later of its row and the run's
   `lane.run.finished`. One whose process is gone, its pid ended or held by a process that started at another time, counts
   to its last `advancedAt`, and so does one that ended with `stopped: true`: closing a killed run moves nothing further.

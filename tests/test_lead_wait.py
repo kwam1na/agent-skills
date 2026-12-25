@@ -2907,6 +2907,11 @@ class QuietByRunTests(unittest.TestCase):
         self.assert_quiet(True)
         seat(mine)
         self.assert_quiet(False)
+        # Only the latest run decides: one the other seat never closed doesn't keep this seat's own from being judged.
+        self.finish(self.start("r2", ago=90 * 60, seat=mine), 61 * 60)
+        self.assert_quiet(True)
+        del self.journal[1:]
+        self.assert_quiet(False)
         # Ended, it moves the lane's clock for every seat: a stopped one to its end where no file says when it advanced.
         (self.state / "lane-runs/APP-1.json").unlink()
         self.finish(start, 60, stopped=True)
@@ -2963,9 +2968,39 @@ class QuietByRunTests(unittest.TestCase):
         displaced = self.file("r1", advanced=60)
         self.journal.clear()
         self.start("r1")
-        self.start("r3")
+        later = self.start("r3")
         self.file("r3", advanced=2 * self.HOUR, displaced=[displaced])
         self.assert_quiet(False)
+        # That copy stopped moving when it was taken, so it can't say its run stopped: the lane isn't judged while the
+        # process lives, however old the copy, and a process that is gone counts to it.
+        self.finish(later, 2 * self.HOUR)
+        for process, quiet in (({}, False), ({"pid": self.gone}, True)):
+            with self.subTest(process=process):
+                self.file("r3", advanced=2 * self.HOUR, displaced=[{**displaced, "advancedAt": self.ago(2 * self.HOUR), **process}])
+                self.assert_quiet(quiet)
+
+    def test_a_run_counts_for_its_own_lane_alone(self) -> None:
+        self.row("lane-2", 2 * self.HOUR)
+        self.start()
+        self.file(advanced=60)
+        self.assertEqual([lane["id"] for lane in self.wait().values()], ["lane-2"])
+        self.assertEqual([item["lane"] for item in self.needs()], ["lane-2"])
+
+    def test_a_lane_whose_runs_ended_in_another_order_is_judged_from_the_latest_end(self) -> None:
+        first, second = self.start("r1"), self.start("r2", key="APP-2")
+        self.finish(second, 90 * 60)
+        self.finish(first, 60)
+        self.assert_quiet(False)
+        self.assert_quiet(True, after=self.HOUR)
+
+    def test_a_live_run_whose_start_cannot_be_read_counts_as_going(self) -> None:
+        self.start()
+        self.file(advanced=61 * 60)
+        with mock.patch.object(subprocess, "run", side_effect=OSError("no ps")):
+            [unread] = self.wait().values()
+        self.file(advanced=61 * 60, pidStarted=None)
+        [unnamed] = self.wait().values()
+        self.assertEqual((unread["run"]["check"], unnamed["run"]["check"]), ("suite", "suite"))
 
     def test_an_unanswered_run_with_no_file_or_an_unreadable_one_counts_from_its_start(self) -> None:
         self.start(ago=600)
