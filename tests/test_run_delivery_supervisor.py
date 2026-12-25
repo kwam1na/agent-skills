@@ -5915,7 +5915,7 @@ class LeadListenerTests(unittest.TestCase):
         wait_for(lease_path.exists, "the lease")
         lease = json.loads(lease_path.read_text())
         self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent",
-                                      "session"})
+                                      "session", "limits"})
         self.assertEqual(lease["parent"]["pid"], os.getpid())
         self.assertEqual((lease["pid"], lease["after"], lease["follow"]), (proc.pid, through, False))
         self.assertEqual(Path(lease["checkout"]).resolve(), fx.main.resolve())
