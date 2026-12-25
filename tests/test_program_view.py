@@ -377,8 +377,13 @@ class MembershipTests(unittest.TestCase):
         for claim, title, named in (
                 (other, "later.md", f"the card of {FOLDER}/later.md claims {PLAN} but no Epics row names or links "
                                     f"{FOLDER}/later.md"),
-                (keyed, "PH-8", f"PH-8's record claims {PLAN} but no Epics row names PH-8")):
-            with self.subTest(title=title):
+                (keyed, "PH-8", f"PH-8's record claims {PLAN} but no Epics row names PH-8"),
+                # Neither its card nor its file name is what leaves the program's own out: no key and its whole path are.
+                ({**own, "key": "PH-8"}, "PH-8", f"PH-8's card claims {PLAN} but no Epics row names PH-8"),
+                ({**own, "plan": f"{FOLDER}/part/plan.md"}, "plan.md",
+                 f"the card of {FOLDER}/part/plan.md claims {PLAN} but no Epics row names or links "
+                 f"{FOLDER}/part/plan.md")):
+            with self.subTest(why=named):
                 doc = repo.build(text, claims=[own, claim])
                 self.assertEqual([(line["row"], line["title"], line["member"], line["marks"])
                                   for line in doc["lines"][6:]],
