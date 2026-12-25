@@ -300,7 +300,8 @@ class Boundaries:
             look = self.read()
             with self.lock:
                 (self.gate / mark["key"]).touch()
-                self.released.append({"dir": mark["dir"], "at": time.time(), "polled": mark["polled"], "look": look})
+                self.released.append({"dir": mark["dir"], "at": time.time(), "polled": mark["polled"], "look": look,
+                                      "key": mark["key"]})
 
     def read(self) -> dict | None:
         """Both records as they stand now, kept unless one was caught mid-write."""
@@ -327,14 +328,14 @@ class Boundaries:
                 raise AssertionError(failure(last))
             time.sleep(0.05)
 
-    def begun(self, folder: Path, origin: tuple[str, int], before: float) -> int:
+    def begun(self, folder: Path, origin: tuple[str, int], before: float) -> list[dict]:
         """How many passes of the loop over the record at `folder` began once the entry `origin` was in a record: those
         released, before `before`, after a read that held it. A pass begun after the entry was stamped but before it
         was written could not have seen it."""
         own = os.path.realpath(folder)
         with self.lock:
-            return sum(item["dir"] == own and item["at"] < before and item["look"] is not None
-                       and (origin in item["look"]["a"] or origin in item["look"]["b"]) for item in self.released)
+            return [item for item in self.released if item["dir"] == own and item["at"] < before
+                    and item["look"] is not None and (origin in item["look"]["a"] or origin in item["look"]["b"])]
 
     def polled(self, folder: Path) -> bool:
         own = os.path.realpath(folder)
@@ -532,7 +533,7 @@ class TwoMachinesTests(PlanningRecordCase):
         return sorted(found, key=lambda item: item[0])
 
     def passes(self, origin: tuple[str, int], before: float) -> dict:
-        """How many passes each machine's sync loop began once the entry `origin` was written and before `before`."""
+        """The passes each machine's sync loop began once the entry `origin` was written and before `before`."""
         return {name: self.boundaries.begun(folder, origin, before) for name, folder in (("a", self.a), ("b", self.b))}
 
     def measure(self, step: str, kind: str, begun: float, seen: float, last: dict, **more) -> dict:
@@ -541,7 +542,12 @@ class TwoMachinesTests(PlanningRecordCase):
         each loop began once that entry was written and before that read."""
         origin = (last["origin"]["seat"], last["origin"]["seq"])
         row = {"step": step, "kind": kind, "seconds": round(seen - begun, 2),
-               "fromLastEntry": round(seen - stamp(last["at"]), 2), "passes": self.passes(origin, seen), "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
+               "fromLastEntry": round(seen - stamp(last["at"]), 2)}
+        begun_passes = self.passes(origin, seen)
+        row |= {"passes": {name: len(found) for name, found in begun_passes.items()},
+                # Which passes counted: the loop's process and pass, and its seconds after the entry was stamped.
+                "counted": {name: [[item["key"], round(item["at"] - stamp(last["at"]), 2), item["polled"]]
+                                   for item in found] for name, found in begun_passes.items()}, "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
                **more}
         self.measured.append(row)
         if os.environ.get(MEASUREMENTS):
