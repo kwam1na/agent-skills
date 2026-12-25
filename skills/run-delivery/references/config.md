@@ -1411,6 +1411,17 @@ A name that more than 25 test modules hold is listed with its count and proposes
 doesn't parse is read by its text alone, and its reason says so. A module that polices a file without naming what changed
 in it, such as one that scans every call, isn't found this way: give it a `selection.readers` entry.
 
+For another language or layout, `selection.callers` in the binding says how a changed file maps to its tests. A changed
+file that an entry's `sources` match, Python or not, is read by that entry and not by the rule above. It matches text, so
+prose in a test can count. Its reasons name the entry, and the proposal also says what an entry left out:
+
+```text
+web.cart.spec: names total, which the story changes in web/cart.ts (web/cart.spec.ts line 4, by selection.callers/0)
+web/tax.spec.ts names total, which changes in web/cart.ts, but its check web.tax.spec isn't in the catalogue (selection.callers/0)
+```
+
+The orchestration guide's "The check catalogue" gives its members.
+
 ## Integration-base updates
 
 `baseMove.provenanceWriter` is a non-empty argv array for the adopting repository's provenance writer.

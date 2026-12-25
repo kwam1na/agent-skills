@@ -7655,7 +7655,7 @@ def fallback_ids(c) -> list[str]:
 def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None,
                     callers=()) -> list[str]:
     """What lead-accept proposes when the lead chose nothing: the catalogue ids of the test modules the diff changes,
-    then `callers`, the modules that name what it changes (`caller_modules`), then the checks the lane named at
+    then `callers`, the tests that read what it changes (`change_readers`), then the checks the lane named at
     hand-off, each once, from the base's catalogue and the entries the candidate adds. select adds the guards and the
     readers' checks."""
     known = set(catalogue_ids(c)) | set(added or {})
@@ -7670,20 +7670,22 @@ CALLERS_AT_MOST = 25  # a name more test modules match is named with its count, 
 
 class Caller(typing.NamedTuple):
     """Why a test module reads a change: the changed name, or the command when `command`; the file it changes in; and
-    the module's reference to it, by its kind and line, or kind "text" for a module that doesn't parse."""
+    the module's reference to it, by its kind and line, or kind "text" for a module that doesn't parse. `entry` is the
+    selection.callers entry that found it, for a test the binding maps to the file."""
     name: str
     path: str
     module: str
     kind: str
     line: int
     command: bool
+    entry: str = ""
 
     def at(self) -> str:
         return "names" if self.kind == "text" else f"{READS_BY[self.kind]}"
 
     def where(self) -> str:
         return (f"{self.module} doesn't parse, so it was read as text" if self.kind == "text"
-                else f"{self.module} line {self.line}")
+                else f"{self.module} line {self.line}" + (f", by {self.entry}" if self.entry else ""))
 
     def why(self) -> str:
         what = f"the {self.name} command" if self.command else self.name
@@ -7692,7 +7694,8 @@ class Caller(typing.NamedTuple):
     def why_side(self) -> str:
         """The reason as an integration side's, after the side's own name."""
         what = f"the command {self.name}" if self.command else self.name
-        return f"changes {what} in {self.path}, which tests.{Path(self.module).stem} {self.at()} ({self.where()})"
+        reader = self.module if self.entry else f"tests.{Path(self.module).stem}"
+        return f"changes {what} in {self.path}, which {reader} {self.at()} ({self.where()})"
 
 
 # How a test module refers to what a story changes, as the proposal says it.
@@ -7700,8 +7703,136 @@ READS_BY = {"import": "imports", "name": "names", "patch": "patches", "command":
             "source": "reads the source for"}
 
 
+CALLERS_SECONDS = 10  # what the patterns of one selection.callers entry may take over one set of texts
+# Matches each [pattern, text, every] job in an interpreter of its own, since a pattern that never finishes can only be
+# stopped with its process: each match's [start, end, its first group], every one or the first alone.
+TEXT_MATCHER = """import itertools, json, re, sys
+print(json.dumps([[[m.start(), m.end(), m.group(1) if m.re.groups else None]
+                   for m in itertools.islice(re.finditer(pattern, text, re.MULTILINE), None if every else 1)]
+                  for pattern, text, every in json.load(sys.stdin)]))"""
+
+
+def text_matches(jobs: list[tuple[str, str, bool]]) -> list[list] | str:
+    """What TEXT_MATCHER finds for each job, or why it found nothing for any: it was stopped, or it failed."""
+    if not jobs:
+        return []
+    try:
+        done = run([sys.executable, "-I", "-c", TEXT_MATCHER], check=False, input=json.dumps(jobs), timeout=CALLERS_SECONDS)
+    except subprocess.TimeoutExpired:
+        return f"its patterns didn't finish in {CALLERS_SECONDS} s"
+    if done.returncode != 0:
+        return f"matching its patterns failed ({(done.stderr.strip().splitlines() or ['no output'])[-1]})"
+    return json.loads(done.stdout)
+
+
+def declared_definitions(text: str, matches: list) -> dict[str, list[str]]:
+    """The text of each definition a mapping's pattern found, by name, in order; under "" what belongs to none: the text
+    above the first, and that of a match with no name. A definition starts with the line its match does, or at the match
+    itself when an earlier one starts on that line, and runs to the next one."""
+    starts: list[tuple[int, str]] = []
+    for at, end, name in matches:
+        held = text[at:end]
+        at += len(held) - len(held.lstrip())  # a pattern may begin by matching the blank lines above
+        line = text.rfind("\n", 0, at) + 1
+        starts.append((line if not starts or line > starts[-1][0] else at, name or ""))
+    found: dict[str, list[str]] = {"": [text[:starts[0][0]] if starts else text]}
+    for index, (at, name) in enumerate(starts):
+        found.setdefault(name, []).append(text[at:starts[index + 1][0] if index + 1 < len(starts) else len(text)])
+    return found
+
+
+def change_readers(c, base: str, head: str, root: Path, read_at: str | None = None,
+                   added=()) -> tuple[dict[str, Caller], list, list[str]]:
+    """The checks that read what the diff from `base` to `head` changes: `caller_modules`' for every Python source no
+    selection.callers entry matches, then what each entry finds for the sources it does (`mapped_readers`). Returns
+    ({id: Caller}, caller_modules' over-matched names, what the proposal says of the entries). `added` holds the
+    catalogue ids the candidate adds."""
+    entries = selection_of(c).get("callers") or []
+    if not entries:
+        return (*caller_modules(c, base, head, root, read_at), [])
+    tool = _validator()
+    changed = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0") if path]
+    mapped: set[str] = set()
+    found: dict[str, Caller] = {}
+    notes: list[str] = []
+    for index, entry in enumerate(entries if isinstance(entries, list) else [entries]):
+        where = f"selection.callers/{index}"
+        problems = tool.caller_entry_problems(entry)
+        if problems:
+            notes.append(f"{where} wasn't read: {'; '.join(problem.lstrip('/:') for problem in problems)}")
+            continue
+        matching = {member: [tool._binding_pattern(pattern) for pattern in entry[member]] for member in ("sources", "tests")}
+        matches = lambda member, path: any(pattern.match(path) for pattern in matching[member])
+        sources = [path for path in changed if matches("sources", path) and not matches("tests", path)]
+        if not sources:
+            continue
+        mapped |= set(sources)
+        files = git("ls-tree", "-r", "--name-only", "-z", read_at or head, cwd=root).split("\0")
+        tests = blobs_at(root, read_at or head, [path for path in files if path and matches("tests", path)])
+        callers, said = mapped_readers(tool, entry, where, sources, tests, blobs_at(root, base, sources),
+                                       blobs_at(root, head, sources), {*catalogue_ids(c), *added})
+        for name, caller in callers.items():
+            found.setdefault(name, caller)
+        notes += said
+    default, over = caller_modules(c, base, head, root, read_at, leave=frozenset(mapped))
+    return {**default, **{name: caller for name, caller in found.items() if name not in default}}, over, notes
+
+
+def mapped_readers(tool, entry: dict, where: str, sources: list[str], tests: dict[str, str], before: dict[str, str],
+                   after: dict[str, str], known: set[str]) -> tuple[dict[str, Caller], list[str]]:
+    """What one selection.callers entry finds for the changed `sources`: each test whose text the entry's `reference`
+    matches for the source and that holds, as a whole word, the name of a definition whose text differs. Returns ({its
+    check: Caller}, what the proposal says: text no definition holds, a name too many checks' tests hold, a check
+    outside `known`, or the entry unread)."""
+    unread = lambda why: ({}, [f"{where} wasn't read for {', '.join(sources)}: {why}, so it brings no test"])
+    sides = [(path, side.get(path, "")) for path in sources for side in (before, after)]
+    matched = text_matches([(tool.caller_pattern(entry["definition"]), text, True) for _, text in sides])
+    if isinstance(matched, str):
+        return unread(matched)
+    held = [declared_definitions(text, matches) for (_, text), matches in zip(sides, matched)]
+    notes: list[str] = []
+    hits: list[tuple[str, str, dict[str, int]]] = []  # a source, a test, and the changed names it holds, each where
+    for index, path in enumerate(sources):
+        old, new = held[2 * index], held[2 * index + 1]
+        names = [name for name in {**new, **old} if old.get(name) != new.get(name)]
+        if "" in names:
+            names.remove("")
+            notes.append(f"{path} changes text outside every definition {where} finds, which brings no test")
+        if not names:
+            continue
+        words = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")(?!\w)")
+        for test, text in tests.items():
+            at: dict[str, int] = {}
+            for match in words.finditer(text):
+                at.setdefault(match[0], match.start())
+            if at:
+                hits.append((path, test, {name: at[name] for name in names if name in at}))
+    matched = text_matches([(tool.caller_pattern(entry["reference"], {"stem": Path(path).stem, "path": path}), tests[test],
+                             False) for path, test, _ in hits])
+    if isinstance(matched, str):
+        return unread(matched)
+    readers: dict[tuple[str, str], list[tuple[str, str, int]]] = {}  # (source, name): each test, its check and line
+    for (path, test, at), refers in zip(hits, matched):
+        for name, start in at.items() if refers else ():
+            check = tool.caller_check(entry["check"], {"testStem": Path(test).stem, "testPath": test})
+            readers.setdefault((path, name), []).append((test, check, tests[test].count("\n", 0, start) + 1))
+    found: dict[str, Caller] = {}
+    missing: dict[str, str] = {}
+    for (path, name), reading in readers.items():
+        if len({check for _, check, _ in reading}) > CALLERS_AT_MOST:
+            notes.append(f"not proposed one by one: {name} in {path}, which {len(reading)} tests name ({where})")
+            continue
+        for test, check, line in reading:
+            if check in known:
+                found.setdefault(check, Caller(name, path, test, "name", line, False, where))
+            else:
+                missing.setdefault(check, f"{test} names {name}, which changes in {path}, but its check {check} isn't in "
+                                          f"the catalogue ({where})")
+    return found, [*notes, *missing.values()]
+
+
 def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None, *, off: frozenset = frozenset(),
-                   ) -> tuple[dict[str, Caller], list]:
+                   leave: frozenset = frozenset()) -> tuple[dict[str, Caller], list]:
     """Decision 9: the test modules that read, through code, what the diff from `base` to `head` changes in a Python
     source outside the test folders, as catalogue ids with why, for the lane's and the lead's proposal only; the
     queue's select never adds them. What changes: each top-level function or class and each method whose source
@@ -7717,9 +7848,10 @@ def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = No
     as text, which proposes none).
 
     `off` leaves a kind of READS_BY out, or a tightening: "reach" (any quoted command counts, run or not); and
-    "callers" (a direct caller no longer counts). The replay in docs/plans/delivery-cost/replay measures each with it."""
+    "callers" (a direct caller no longer counts). The replay in docs/plans/delivery-cost/replay measures each with it.
+    `leave` holds the changed sources a selection.callers entry reads instead (`change_readers`)."""
     with collector_paused():
-        return _caller_modules(base, head, root, read_at or head, off)
+        return _caller_modules(base, head, root, read_at or head, off, leave)
 
 
 @contextlib.contextmanager
@@ -7735,7 +7867,8 @@ def collector_paused():
             gc.enable()
 
 
-def _caller_modules(base: str, head: str, root: Path, read_at: str, off: frozenset) -> tuple[dict[str, Caller], list]:
+def _caller_modules(base: str, head: str, root: Path, read_at: str, off: frozenset,
+                    leave: frozenset) -> tuple[dict[str, Caller], list]:
     paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
              if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
     found: dict[str, Caller] = {}
@@ -7743,6 +7876,8 @@ def _caller_modules(base: str, head: str, root: Path, read_at: str, off: frozens
     texts: dict[str, str] | None = None
     code: TestCode | None = None
     for path in paths:
+        if path in leave:
+            continue
         names, commands = changed_names(git("show", f"{base}:{path}", cwd=root, check=False),
                                         git("show", f"{head}:{path}", cwd=root, check=False),
                                         callers="callers" not in off)
@@ -8837,7 +8972,7 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
                       if path})
     added = catalogue_additions(c, head, cwd=root)
-    callers, over = caller_modules(c, base, head, root)
+    callers, over, notes = change_readers(c, base, head, root, added=added)
     named = proposed_checks(c, changed, list(added), added, callers=list(callers))
     why: dict[str, str] = {}
     for path in changed:
@@ -8862,7 +8997,7 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     latest, partial = tree_records(kept_records(root / c.work / "review" / key), tree)
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
-            "overMatched": over, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "overMatched": over, "notes": notes, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
             "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
 
@@ -8924,13 +9059,14 @@ def proposal_lines(proposal: dict) -> list[str]:
     if not proposal["catalogue"]:
         return [f"proposed checks at {at}: none (the binding declares no selection.catalogue)"]
     if not proposal["checks"]:
-        return [f"proposed checks at {at}: none for this diff"]
+        return [f"proposed checks at {at}: none for this diff", *proposal.get("notes", ())]
     lines = [f"proposed checks at {at} (the diff from {proposal['base'][:10]}):"]
     lines += [f"  {name}: {proposal['why'][name]}; {proposal_state(proposal, name)}"
               for name in (check["id"] for check in proposal["checks"])]
     if proposal.get("overMatched"):
         lines.append("not proposed module by module: " + "; ".join(
             f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
+    lines += proposal.get("notes", ())
     rest = proposal_rest(proposal)
     lines.append(f"run the rest: {flow_command()} check {proposal['key']} {','.join(rest)}" if rest
                  else "every proposed check has passed at this tree")
@@ -19388,11 +19524,11 @@ def accept_named(c, args) -> None:
             verify_shared(c, key, tip, [named[name] for name in item.get("leadInputs") or [] if name in named])
     if outside:
         problems.append(f"the branch changes files outside {lane}'s: {outside}")
-    proposal = None
+    proposal, reader_notes = None, []
     if lead_selects(c) and not merged and chosen is None and not args.full_suite:
         # Under lead selection, a candidate accepted with no choice would check on the fallback: the lead says which.
-        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added,
-                                   callers=list(caller_modules(c, base, head, repo())[0]))
+        callers, _, reader_notes = change_readers(c, base, head, repo(), added=added)
+        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added, callers=list(callers))
         if provider_selects(c):
             problems.append(f"choose {key}'s checks: the binding enables lead selection, and a candidate accepted with "
                             "none checks on the provider's selection, widened to the fallback "
@@ -19516,6 +19652,8 @@ def accept_named(c, args) -> None:
             adds = selection_adds(c, proposal, changed, added)
             if adds:
                 print(f"    {adds}")
+            for note in reader_notes:
+                print(f"    {note}")
         sys.exit(1)
     if args.full_suite and not merged and before:
         # A selection still standing would be what the runner runs: the fallback the lead chose wouldn't.
@@ -27031,10 +27169,11 @@ def integration_dir(c) -> Path:
     return path
 
 
-def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list]:
-    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names):
+def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list, list[str]]:
+    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names, what
+    the binding's declared mappings leave out):
     each test module it changes, each check the binding's readers name for a path it changes, guards left out, and each
-    test module at the merged head that names what it changes (`caller_modules`), so a module the other side added
+    test at the merged head that reads what it changes (`change_readers`), so a module the other side added
     counts; a name more than CALLERS_AT_MOST modules match is returned with its count instead."""
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, side, cwd=root).split("\0")
                       if path})
@@ -27048,10 +27187,10 @@ def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[
     for entry in adds or []:
         if entry["id"] not in guards:
             touched.setdefault(entry["id"], entry["why"])
-    callers, over = caller_modules(c, base, side, root, read_at=merged)
+    callers, over, notes = change_readers(c, base, side, root, read_at=merged)
     for name, caller in callers.items():
         touched.setdefault(name, caller.why_side())
-    return touched, over
+    return touched, over, notes
 
 
 def integration_proposal(c, root: Path | None = None) -> dict | None:
@@ -27066,8 +27205,8 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
     ours, theirs = git("rev-list", "--parents", "-n", "1", merge["head"], cwd=root).split()[1:3]
     base = git("merge-base", ours, theirs, cwd=root)
     _, _, problem = selection_resolution(c.binding or {}, [], [])
-    (ours_touch, ours_over), (theirs_touch, theirs_over) = [integration_side(c, base, side, root, merge["head"])
-                                                            for side in (ours, theirs)]
+    (ours_touch, ours_over, ours_notes), (theirs_touch, theirs_over, theirs_notes) = [
+        integration_side(c, base, side, root, merge["head"]) for side in (ours, theirs)]
     sides = [ours_touch, theirs_touch]
     catalogue = {entry["id"]: entry for entry in selection_of(c).get("catalogue") or []
                  if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
@@ -27089,6 +27228,7 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
     return {"key": c.delivery, "base": base, "head": head, "tree": tree, "problem": problem,
             "catalogue": bool(catalogue), "checks": checks,
             "overMatched": ours_over + [item for item in theirs_over if item not in ours_over],
+            "notes": list(dict.fromkeys([*ours_notes, *theirs_notes])),
             "why": {check["id"]: why[check["id"]] for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
             "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
@@ -27102,7 +27242,7 @@ def integration_proposal_lines(c) -> list[str]:
         return [f"proposed checks: none yet: {flow_command()} lead-integrate merged records the merge of the target, "
                 "and names the modules both sides of it touch"]
     lines = [line.replace("(the diff from", "(both sides of the merge, from", 1) for line in proposal_lines(proposal)]
-    if proposal["overMatched"] and lines == [f"proposed checks at {proposal['head'][:10]}: none for this diff"]:
+    if proposal["overMatched"] and lines[0] == f"proposed checks at {proposal['head'][:10]}: none for this diff":
         lines.append("not proposed module by module: " + "; ".join(
             f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
     return lines

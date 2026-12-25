@@ -1868,7 +1868,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
-| `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
+| `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, callers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, `callers` says how a change maps to the tests that read it, for a proposal only, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
 | `batch` | Optional. `{culpritSearch}`: how `batch` finds the member that failed a batch's checks, `bisect` (the default, fewest check runs) or `serial` (each prefix in order). |
 | `environment` | Variables set for every argv the runner runs. It must not set `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` or `GIT_ICASE_PATHSPECS`, which would change the paths the workRoot checks match; these names are matched without case. The runner drops an inherited setting of them before running git or any declared argv; a profile's environment may still set them for its checks. |
 | `inherit` | Optional. Names a check and a `prepare` step inherit from the runner's environment beyond the baseline: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG` and every `LC_*` name. Everything else is dropped from them, and a failed run's output names what was. A listed name's value is in the run's environment digest. It must not name a variable that moves git (`GIT_DIR` and the like) or changes how it reads a pathspec. The runner's own steps keep its whole environment. None when absent. |
@@ -2101,7 +2101,7 @@ It is off unless the binding sets `selection: {"lead": true}`.
 
 Spelling out full check entries for every selection is slow, and a selection
 keyed to the files a story touches misses the tests and fixtures that read
-those files' output. Three optional members of the binding's `selection` make
+those files' output. Four optional members of the binding's `selection` make
 a selection cheaper to write and harder to get wrong. None changes a binding
 or a selection that leaves it out.
 
@@ -2139,6 +2139,42 @@ or a selection that leaves it out.
   `"complete": true` says its paths are everything its checks read, their own
   test modules among them. A check's read set is known only when every entry
   naming it is complete, and is then the paths of all of them together.
+- **Callers.** `selection.callers` declares how a change in one of your files
+  maps to the tests that read it, for a language or a layout the tool that
+  proposes a candidate's checks doesn't read by itself. It feeds that proposal
+  only: `select` and the runner never add what it finds. Each entry has five
+  members, all required:
+
+  | Member | What it holds |
+  | --- | --- |
+  | `sources` | Path patterns for the files whose changes it reads. A file its `tests` match is a test, not a source. |
+  | `tests` | Path patterns for the tests that may read them. |
+  | `reference` | How a test refers to a source, as a Python regular expression. `{stem}` is the changed file's name without its last extension, and `{path}` its path, each matched as written. |
+  | `definition` | How a definition is found, as a regular expression with exactly one group, its name. |
+  | `check` | The test's catalogue id. `{testStem}` is the test file's name without its last extension, so `cart.spec` for `cart.spec.ts`, and `{testPath}` its path. |
+
+  ```json
+  {"sources": ["web/**/*.ts"], "tests": ["web/**/*.spec.ts"],
+   "reference": "from '[^']*/{stem}'", "definition": "function (\\w+)", "check": "web.{testStem}"}
+  ```
+
+  A test is proposed when `reference` matches it and it holds, as a whole
+  word, the name of a definition that changed. `^` and `$` match at each line.
+  A definition starts with the line its match starts on, or at the match when
+  an earlier one starts on that line. It runs to the next one, and it changed
+  when its text differs, so a comment just above a definition belongs to the
+  one before it.
+
+  A mapping matches text, so a name in a matched file's prose or comments
+  counts as a reference. A changed file is read by every entry whose `sources`
+  match it, and then by no default rule; any other keeps the default. A
+  changed test brings its own check only through a `readers` entry, or when it
+  is a `tests/test_*.py` module.
+
+  The proposal says what an entry left out: a change above the first
+  definition, which belongs to none; a check the catalogue lacks; a name the
+  tests of more than 25 checks hold; and an entry whose patterns didn't finish
+  within 10 seconds, which is stopped and brings nothing.
 - **Unread.** `selection.unread` names paths no check reads. A list of
   patterns, under the binding's own rule; the binding file never matches one.
 - **Carried over a base move.** When the base moves after a candidate's checks
@@ -2179,8 +2215,11 @@ or a selection that leaves it out.
 - **Checked.** The runner refuses a binding whose catalogue repeats an id,
   reuses a binding check's id, names a prerequisite outside it, forms a cycle,
   names an unknown profile or exceeds the ceiling, or whose guards or readers
-  name an id outside it or a reader with no path or check. `select` refuses
-  such a binding with `binding_invalid`.
+  name an id outside it or a reader with no path or check. It also refuses a
+  callers entry with no source or test pattern, a pattern that doesn't compile,
+  a `definition` without exactly one group, or a placeholder its member doesn't
+  take; write a literal `{word}` as `\{word\}`. `select` refuses such a binding
+  with `binding_invalid`.
 
 ### Lead inputs and leases
 
