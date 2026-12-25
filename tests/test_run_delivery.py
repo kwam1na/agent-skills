@@ -24670,7 +24670,7 @@ class IntegrationStepTests(unittest.TestCase):
         logs = sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir())
         code, out = self.suite(fx, "pass")
         self.assertEqual(code, 0, out)
-        self.assertEqual(sorted(self.lines(fx)[-1]), sorted(["commit", "result", "exit", "argv", "seconds", "output",
+        self.assertEqual(sorted(self.lines(fx)[-1]), sorted(["commit", "tree", "result", "exit", "argv", "seconds", "output",
                                                               "platform", "interpreter", "at"]))
         self.assertNotIn("checks", self.journal(fx, "integration.suite")[-1]["data"])
         self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
