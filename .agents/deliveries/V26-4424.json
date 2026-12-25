@@ -1,0 +1,351 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4424",
+  "headline": "Reuse a check result while it still holds",
+  "outcome": {
+    "summary": "Reuse a check result while it still holds",
+    "text": "A slow check that passed isn't run again until a file it reads has changed, and a wrong reuse is caught before the default branch:"
+  },
+  "baseBranch": "integrate/reuse-results",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-cost/reuse-results.md",
+  "laneBrief": "docs/plans/delivery-cost/reuse-results.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/delivery-cost/reuse-results.lane-notes.md"
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "tests/test_merge_queue.py",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "AGENTS.md",
+        "tests/test_run_delivery.py",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3812": {
+      "title": "Run a check with only the files it lists, and reuse its pass until one changes",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3812-1",
+          "text": "A fixture check that opens an unlisted file, one whose child process does, one that asks git show for it and one that lists its folder each find it absent, and pass once it is listed."
+        },
+        {
+          "id": "v26-3812-2",
+          "text": "A child process that searches its parent folders for an unlisted file the main checkout holds finds nothing, with workRoot inside that checkout, and a run whose folder sits under a checkout is refused."
+        },
+        {
+          "id": "v26-3812-3",
+          "text": "prepare with an unlisted input fails, and a failed check's message names an unlisted path from its output and a file the candidate added."
+        },
+        {
+          "id": "v26-3812-4",
+          "text": "A pattern that matches nothing yet leaves the check passing, and the candidate that adds the file passes with it."
+        },
+        {
+          "id": "v26-3812-5",
+          "text": "An added, a changed, a removed and a renamed path each run the check again when they match the list, and don't when they don't."
+        },
+        {
+          "id": "v26-3812-6",
+          "text": "A changed path that matches the list runs the check again though it also matches selection.unread, on a carry and on a lane's record, and though a lead's grant covers the check."
+        },
+        {
+          "id": "v26-3812-7",
+          "text": "A run clears a sealed folder whose owner is dead, and leaves one whose owner is still running, whose check then passes."
+        },
+        {
+          "id": "v26-3812-8",
+          "text": "A queue run carries, and a lane's --sealed record is reused, over a base move outside the list."
+        },
+        {
+          "id": "v26-3812-9",
+          "text": "On both paths, a base move that changes only another check's binding entry stops nothing, unless the list holds the binding file, and one that changes only this check's command, timeout or list, or prepare, runs it again."
+        },
+        {
+          "id": "v26-3812-10",
+          "text": "A reused, a carried and a stopped run's pass each keep sealed and the definition digest, and a sealed row without a digest isn't carried."
+        },
+        {
+          "id": "v26-3812-11",
+          "text": "A sealed record doesn't stand for a whole run, nor a whole one for a sealed run, and a whole pass isn't carried by its check's list."
+        },
+        {
+          "id": "v26-3812-12",
+          "text": "The base re-run of a failed listed check is sealed too, and a base that fails the same way reads as broken."
+        },
+        {
+          "id": "v26-3812-13",
+          "text": "A record with no integration step runs the check whole, and neither carries nor reuses that pass over a base move outside the list."
+        },
+        {
+          "id": "v26-3812-14",
+          "text": "Each refusal in the plan's decisions 1 and 2 is covered, and every existing reuse and carry test passes unchanged."
+        }
+      ]
+    },
+    "V26-3610": {
+      "title": "Let a release rest on a full-suite pass at an identical tree",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3610-1",
+          "text": "A run covers a commit when its recorded tree is the commit's, its command was the full fullHealth, its system and Python major.minor match, and it passed or passed over budget. Each clause has a run that covers and one that doesn't, one of them read from a log a real lead-suite wrote."
+        },
+        {
+          "id": "v26-3610-2",
+          "text": "A run recorded without a tree covers nothing."
+        },
+        {
+          "id": "v26-3610-3",
+          "text": "The latest finished run at the tree decides. A pass and then a failure is refused, across two deliveries' logs, and a failure and then a pass covers and names the failure."
+        },
+        {
+          "id": "v26-3610-4",
+          "text": "A run logged by another delivery's checkout, and one kept only in an archive, are found, and the answer names the delivery."
+        },
+        {
+          "id": "v26-3610-5",
+          "text": "A corpus pin holds the release rule's sentence in AGENTS.md, whose wording the operator approved before the merge."
+        }
+      ]
+    },
+    "V26-4454": {
+      "title": "Ask for a whole run of each listed check before the default branch",
+      "lane": "lane-2",
+      "after": [
+        "V26-3610",
+        "V26-3812"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4454-1",
+          "text": "A lane's check runs a listed check on its listed files in a delivery with an integration step, and whole in one without."
+        },
+        {
+          "id": "v26-4454-2",
+          "text": "lead-integrate requested names each listed check still owed a whole run and is refused, then goes through after a check of them, or after a full suite at that tree that covers them."
+        },
+        {
+          "id": "v26-4454-3",
+          "text": "It stays refused after a narrowed suite that passed, a suite for a check not marked inFullHealth, and a suite whose excused flake is in the check."
+        },
+        {
+          "id": "v26-4454-4",
+          "text": "A suite that passed and then a whole check that failed at the same tree leaves it refused and names the failure. A failure and then a pass lets it through. A passing check --tests leaves it refused."
+        },
+        {
+          "id": "v26-4454-5",
+          "text": "It is refused when the only pass was reused from a lane's record, when it was carried, and when the check's list has since been removed."
+        },
+        {
+          "id": "v26-4454-6",
+          "text": "A planted check that polices a folder its list omits passes on its listed files, fails in the whole run at the integration head, and holds the change request."
+        },
+        {
+          "id": "v26-4454-7",
+          "text": "A head moved by one more commit asks again, and one with the same tree doesn't."
+        },
+        {
+          "id": "v26-4454-8",
+          "text": "A delivery whose binding lists nothing is asked for nothing new."
+        }
+      ]
+    },
+    "V26-4455": {
+      "title": "List the files of this repository's slowest check",
+      "lane": "lane-1",
+      "after": [
+        "V26-4454"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4455-1",
+          "text": "The module has its list, marked inFullHealth, and reports the same test ids and skips on its listed files as in a whole checkout at that commit."
+        },
+        {
+          "id": "v26-4455-2",
+          "text": "The paths that moved in V26-4287 and V26-4289 match nothing in the list, and those that moved in V26-4416 do."
+        },
+        {
+          "id": "v26-4455-3",
+          "text": "The plan-format test reads the one delivery file it needs, and asserts what it did before."
+        },
+        {
+          "id": "v26-4455-4",
+          "text": "docs/own-deliveries.md says how to extend a list, and what a failure for a missing file looks like."
+        },
+        {
+          "id": "v26-4455-5",
+          "text": "tests.test_own_deliveries prints a listed pattern that matches no tracked file and doesn't fail for it."
+        }
+      ]
+    },
+    "V26-4456": {
+      "title": "List the other slow checks, and name the hosted checks' missing readers",
+      "lane": "lane-1",
+      "after": [
+        "V26-4455"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4456-1",
+          "text": "Each check that usually takes over 100 seconds has a list, or a reason in docs/own-deliveries.md."
+        },
+        {
+          "id": "v26-4456-2",
+          "text": "Each listed check reports the same test ids and skips on its listed files as in a whole checkout."
+        },
+        {
+          "id": "v26-4456-3",
+          "text": "Each check marked inFullHealth, tests.test_run_delivery included, is shown to run in a full suite's log."
+        },
+        {
+          "id": "v26-4456-4",
+          "text": "A change to each file the hosted readers were missing proposes the checks that read it, and each of those checks passes with every other tracked file removed."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "In this repository's own delivery, a listed check's pass is carried over a base move that touched none of its files, and one whose files a move touched runs again. The journal shows both. The lead shows it once V26-4455 is on the base, with V26-4456 in the queue, and makes both moves on the integration base if none comes by itself.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "In this repository's own delivery",
+      "generatedLabel": "In this repository's own delivery"
+    },
+    {
+      "id": "finish-2",
+      "text": "A listed check that needs a file its list leaves out fails, whether the file is opened by the test, by a child process in any language, or asked of Git, and the failure says it ran with only its listed files.",
+      "covers": {
+        "criteria": [
+          "v26-3812-1",
+          "v26-3812-2",
+          "v26-3812-3"
+        ],
+        "proofs": []
+      },
+      "label": "A listed check that needs a file its list leaves out fails",
+      "generatedLabel": "A listed check that needs a file its list leaves out fails"
+    },
+    {
+      "id": "finish-3",
+      "text": "A planted check that polices a folder its list omits passes sealed, fails in the whole run at the integration head, and holds the change request into the default branch.",
+      "covers": {
+        "criteria": [
+          "v26-4454-6"
+        ],
+        "proofs": []
+      },
+      "label": "A planted check that polices a folder its list omits passes sealed",
+      "generatedLabel": "A planted check that polices a folder its list omits passes sealed"
+    },
+    {
+      "id": "finish-4",
+      "text": "Each listed check here reports the same tests and skips sealed as whole.",
+      "covers": {
+        "criteria": [
+          "v26-4455-1",
+          "v26-4456-2"
+        ],
+        "proofs": []
+      },
+      "label": "Each listed check here reports the same tests and skips sealed as whole",
+      "generatedLabel": "Each listed check here reports the same tests and skips sealed as whole"
+    },
+    {
+      "id": "finish-5",
+      "text": "On the lists as shipped, the paths that moved in V26-4287 and V26-4289 match nothing in `tests.test_run_delivery`'s list, and those that moved in V26-4416 do.",
+      "covers": {
+        "criteria": [
+          "v26-4455-2"
+        ],
+        "proofs": []
+      },
+      "label": "On the lists as shipped",
+      "generatedLabel": "On the lists as shipped"
+    },
+    {
+      "id": "finish-6",
+      "text": "A change to each file the hosted readers were missing proposes the checks that read it, and each of those checks passes with every other tracked file removed.",
+      "covers": {
+        "criteria": [
+          "v26-4456-4"
+        ],
+        "proofs": []
+      },
+      "label": "A change to each file the hosted readers were missing proposes the checks…",
+      "generatedLabel": "A change to each file the hosted readers were missing proposes the checks…"
+    },
+    {
+      "id": "finish-7",
+      "text": "`lead-suite --covers` names the run for a commit with the same tree, and refuses one with a differing byte, a run with no recorded tree, a narrowed run, one on another system or Python version, and a pass that a later failure at that tree followed.",
+      "covers": {
+        "criteria": [
+          "v26-3610-1",
+          "v26-3610-2",
+          "v26-3610-3"
+        ],
+        "proofs": []
+      },
+      "label": "`lead-suite --covers` names the run for a commit with the same tree",
+      "generatedLabel": "`lead-suite --covers` names the run for a commit with the same tree"
+    },
+    {
+      "id": "finish-8",
+      "text": "A binding that lists no files validates, digests, reuses, carries, proposes and journals exactly as at `56a37460`, and an older record reads as before.",
+      "covers": {
+        "criteria": [
+          "v26-3812-14",
+          "v26-4454-8"
+        ],
+        "proofs": []
+      },
+      "label": "A binding that lists no files validates",
+      "generatedLabel": "A binding that lists no files validates"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Kwamina",
+    "grantedOn": "2026-12-25"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/reuse-results, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "the lead, on the operator's word to make this program's judgement calls"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
