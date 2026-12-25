@@ -581,6 +581,36 @@ class MembershipTests(unittest.TestCase):
         # A member with no release from its ship pull requests: no release, whatever its state.
         self.assertIsNone(lines[3]["release"])
 
+    def test_a_keyed_member_on_the_default_branch_reads_so_beside_lines_with_no_key(self) -> None:
+        # The hub's round: the document it wrote, the forge snapshot taken from it, and the document built again. The
+        # program plan's own planning card is a member with no key, and ADMIN's row 4 a line with none.
+        from tests import test_delivery_views_snapshots as forge
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "journal.jsonl").write_text(json.dumps({"at": "2026-12-01T08:00:00Z", "id": 1}) + "\n")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "archive", "path": str(folder)}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
+        claims = [{"key": None, "plan": PLAN, "slug": "data-layer", "source": "card", "phase": "planning", "page": None,
+                   "path": "/hub/members/data-layer"}]
+        doc = repo.build(claims=claims)
+        self.assertEqual([(line["key"], line["member"], line["state"]) for line in doc["lines"]][-2:],
+                         [(None, False, "Proposed"), (None, True, "Planning")])
+        self.assertEqual(by_row(doc)[1]["state"], "Closed")
+        (folder / "program.json").write_text(json.dumps(doc))
+        transport = forge.Transport(
+            (forge.GH_REPO, 200, {"default_branch": "main"}),
+            (forge.GH_REPO + "/pulls?", 200, [forge.gh_pull(1, "ship/PH-1-main", "main",
+                                                            created="2026-12-02T09:00:00Z")]))
+        with unittest.mock.patch.dict("os.environ", {"AGENT_SKILLS_MACHINE_DIR": str(folder / "machine")}):
+            code, out, err = forge.snapshot.run(
+                ["--kind", "github", "--owner", "example-org", "--repo", "example-repo", "--program",
+                 str(folder / "program.json"), "--subject-pattern", "PH-[0-9]+", "--token-env", "GITHUB_TOKEN"],
+                environ={"GITHUB_TOKEN": forge.TOKEN}, transport=transport)
+        self.assertEqual((code, err, transport.mismatches), (0, "", []))
+        repo.releases = forge.snapshot.releases_of(json.loads(out), ["PH-1", "PH-2", "PH-3"])
+        line = by_row(repo.build(claims=claims))[1]
+        self.assertEqual((line["state"], line["release"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}))
+
     def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_asks_the_operator_to_merge(self):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
                           {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"}})
