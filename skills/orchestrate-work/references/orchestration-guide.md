@@ -2168,8 +2168,8 @@ or a selection that leaves it out.
   A mapping matches text, so a name in a matched file's prose or comments
   counts as a reference. A changed file is read by every entry whose `sources`
   match it, and then by no default rule; any other keeps the default. A
-  changed test brings its own check only through a `readers` entry, or when it
-  is a `tests/test_*.py` module.
+  mapping doesn't bring a changed test's own check: name one the proposing tool
+  doesn't find by itself in a `readers` entry.
 
   The proposal says what an entry left out: a change above the first
   definition, which belongs to none; a check the catalogue lacks; a name the
