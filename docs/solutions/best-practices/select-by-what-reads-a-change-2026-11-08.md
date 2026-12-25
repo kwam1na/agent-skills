@@ -111,6 +111,11 @@ memory.
   dropping a change's direct callers loses real readers, however many checks that would save. A replay speaks only for
   the changes it holds, though. A review found two more lost readers by editing parsers no replayed story touches: one test
   appends the tool's path to a list, the other runs the tool with `python -m`. So also plant edits the replay doesn't have.
+- Where the tool can't read the language, let the binding declare the mapping, and make every gap in it speak.
+  `selection.callers` gives patterns for a source's definitions and for a test's reference to it. Text patterns can miss
+  in ways parsed code can't: a change above the first definition, a check id the catalogue lacks, or a pattern that never
+  finishes. Each is reported in the proposal, because an empty proposal otherwise reads as "nothing reads this".
+  Python's `re` has no time limit, so a declared pattern runs in a process of its own that can be stopped.
 
 ## Examples
 

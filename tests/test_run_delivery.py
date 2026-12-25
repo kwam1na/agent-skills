@@ -23146,6 +23146,279 @@ class StoryProposalTests(unittest.TestCase):
                          "callers come after the changed modules and before the named checks; an id the catalogue "
                          "lacks is left out")
 
+    CART = ("import { rate } from './rates';\n\nexport function total(items) {\n  return items.length;\n}\n"
+            "// the last line of total\nexport function clear(items) {\n  return [];\n}\n")
+    MAPPING = {"sources": ["web/**/*.ts"], "tests": ["web/**/*.spec.ts"], "reference": r"from '[^']*/{stem}'",
+               "definition": r"function (\w+)", "check": "web.{testStem}"}
+    SPECS = {"total": "import { total } from './cart';\n\ntotal([]);\n",
+             "clear": "import { clear } from './cart';\n\nclear([]);\n",
+             "elsewhere": "import { total } from './orders';\n\ntotal([]);\n",
+             "prose": "import { clear } from './cart';\n\n// total is covered elsewhere\n"}
+
+    def mapped_base(self, *entries: dict, specs: dict[str, str] | None = None, files: dict[str, str] | None = None,
+                    checks: list[str] | None = None) -> None:
+        """A base whose sources are TypeScript, with `selection.callers` declaring how its tests read them."""
+        specs = self.SPECS if specs is None else specs
+        self.binding["selection"]["callers"] = list(entries or [self.MAPPING])
+        names = [f"web.{name}.spec" for name in specs] if checks is None else checks
+        self.binding["selection"]["catalogue"] += [self.entry(name) for name in names]
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        for path, text in {"web/cart.ts": self.CART, **{f"web/{name}.spec.ts": text for name, text in specs.items()},
+                           **(files or {})}.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        self.write_binding(self.binding)
+        commit(self.repo, "the cart and its specs")
+        self.c.binding = copy.deepcopy(self.binding)
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+
+    def cart_change(self, old: str, new: str, path: str = "web/cart.ts") -> str:
+        text = (self.repo / path).read_text()
+        self.assertEqual(text.count(old), 1, old)
+        return self.change(path, text.replace(old, new))
+
+    def mapped(self, head: str) -> tuple[dict[str, str], list[str]]:
+        """What the proposal says each check but the guard is there for, and its notes."""
+        proposal = self.proposal(head)
+        self.assertIsNone(proposal["problem"])
+        return {name: why for name, why in proposal["why"].items() if name != "tests.test_guard"}, proposal["notes"]
+
+    def test_a_declared_mapping_brings_the_tests_that_refer_to_the_source_and_name_the_change(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("items.length", "items.length + 1")
+        said = "names total, which the story changes in web/cart.ts (web/{}.spec.ts line {}, by selection.callers/0)"
+        # clear names an unchanged definition, elsewhere never refers to the cart, and prose counts as text does.
+        self.assertEqual(self.mapped(head), ({"web.total.spec": said.format("total", 1),
+                                              "web.prose.spec": said.format("prose", 3)}, []))
+        self.assertIn(f"  web.total.spec: {said.format('total', 1)}; not run at this tree", self.lines(head))
+
+    def test_a_binding_with_no_mapping_brings_nothing_for_a_source_that_is_not_python(self) -> None:
+        self.mapped_base()
+        del self.c.binding["selection"]["callers"]
+        head = self.cart_change("items.length", "items.length + 1")
+        with mock.patch.object(self.tool, "text_matches", side_effect=AssertionError("no pattern to match")):
+            self.assertEqual(self.mapped(head), ({}, []))
+        self.assertEqual(self.lines(head)[1:], ["  tests.test_guard: a guard; not run at this tree",
+                                                "run the rest: run_delivery.py check FX-2 tests.test_guard"])
+
+    def test_the_last_line_before_the_next_definition_is_the_earlier_one_s(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("// the last line of total", "// still total's")
+        self.assertEqual(set(self.mapped(head)[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_the_words_before_a_match_on_its_line_are_the_definition_s_own(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("export function clear", "export async function clear")
+        self.assertEqual(set(self.mapped(head)[0]), {"web.clear.spec", "web.prose.spec"})
+
+    def test_a_pattern_that_begins_with_blank_lines_takes_none_from_the_definition_above(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"^\s*(?:export )?function (\w+)"},
+                         files={"web/cart.ts": "function total() {}\n\n\nfunction clear() {}\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("\n\n\n", "\n\n"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_a_test_the_story_adds_reads_what_it_changes(self) -> None:
+        self.mapped_base(checks=["web.new.spec"])
+        self.change("web/new.spec.ts", self.SPECS["total"])
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.new.spec"})
+
+    def test_two_definitions_on_one_line_are_told_apart(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total() { return 1; } function clear() { return 2; }\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("return 1", "return 3"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_an_added_and_a_removed_definition_are_changed_and_a_moved_one_is_not(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total() {}\nfunction clear() {}\n"})
+        self.assertEqual(self.mapped(self.change("web/cart.ts", "function clear() {}\nfunction total() {}\n")), ({}, []))
+        removed = self.change("web/cart.ts", "function clear() {}\n")
+        self.assertEqual(set(self.mapped(removed)[0]), {"web.total.spec", "web.prose.spec"})
+        sh("git", "rm", "-q", "web/cart.ts", cwd=self.repo)
+        commit(self.repo, "FX-2: delete the cart")
+        deleted = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.mapped(deleted)[0]), {"web.total.spec", "web.clear.spec", "web.prose.spec"})
+
+    def test_a_change_above_the_first_definition_brings_nothing_and_the_proposal_says_so(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("'./rates'", "'./prices'")
+        note = ("web/cart.ts changes text outside every definition selection.callers/0 finds, which brings no test")
+        self.assertEqual(self.mapped(head), ({}, [note]))
+        self.assertIn(note, self.lines(head))
+        # With nothing at all proposed, the proposal still says it.
+        self.c.binding["selection"]["guards"] = []
+        self.assertEqual(self.lines(head), [f"proposed checks at {head[:10]}: none for this diff", note])
+
+    def test_a_check_the_catalogue_lacks_is_reported(self) -> None:
+        self.mapped_base(checks=["web.prose.spec"])
+        head = self.cart_change("items.length", "items.length + 1")
+        why, notes = self.mapped(head)
+        self.assertEqual(set(why), {"web.prose.spec"})
+        note = ("web/total.spec.ts names total, which changes in web/cart.ts, but its check web.total.spec isn't in the "
+                "catalogue (selection.callers/0)")
+        self.assertEqual(notes, [note])
+        self.assertIn(note, self.lines(head))
+        # The story's own catalogue entry counts, as it does for the default rule.
+        self.binding["selection"]["catalogue"].append(self.entry("web.total.spec"))
+        self.write_binding(self.binding)
+        head = self.change("web/readme.txt")
+        why, notes = self.mapped(head)
+        self.assertIn("names total", why["web.total.spec"])
+        self.assertEqual(notes, [])
+
+    def test_a_mapped_python_source_is_read_by_its_entry_alone_and_any_other_by_the_default(self) -> None:
+        mapping = {"sources": ["pkg/*.py"], "tests": ["checks/*.py"], "reference": r"\bimport {stem}\b",
+                   "definition": r"^def (\w+)", "check": "checks/{testPath}"}
+        readers = {"test_both": self.READERS["test_both"], "test_mapped": "from pkg import core\n\ncore.build()\n"}
+        self.callers_base(readers)
+        self.mapped_base(mapping, specs={}, checks=["checks/checks/core_reader.py"],
+                         files={"pkg/core.py": "def build():\n    return 1\n",
+                                "checks/core_reader.py": "import core\n\ncore.build()\n# " + "a" * 60 + "\n"})
+        self.app_change(*self.HANDLER)
+        head = self.change("pkg/core.py", "def build():\n    return 2\n")
+        why, notes = self.mapped(head)
+        self.assertEqual(why, {
+            "tests.test_both": "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)",
+            "checks/checks/core_reader.py": "names build, which the story changes in pkg/core.py (checks/core_reader.py "
+                                            "line 3, by selection.callers/0)"})
+        self.assertEqual(notes, [])
+        # An entry that finds no test still keeps the default from its source, and so does one that is stopped.
+        for changes, seconds in (({"reference": "never"}, 10), ({"reference": r"(?:[a-z ]+)+!"}, 1)):
+            with self.subTest(changes), mock.patch.object(self.tool, "CALLERS_SECONDS", seconds):
+                self.c.binding["selection"]["callers"] = [{**mapping, **changes}]
+                self.assertEqual(set(self.mapped(head)[0]), {"tests.test_both"})
+        # Without the mapping, the default reads both.
+        del self.c.binding["selection"]["callers"]
+        self.assertEqual(set(self.mapped(head)[0]), {"tests.test_both", "tests.test_mapped"})
+
+    def test_each_entry_a_source_matches_reads_it_and_a_test_is_no_source(self) -> None:
+        whole = {"sources": ["web/**"], "tests": ["web/**/*.spec.ts"], "reference": "{path}",
+                 "definition": r"^(?:export )?function (\w+)", "check": "web.all"}
+        self.mapped_base(self.MAPPING, whole, specs={"total": self.SPECS["total"],
+                                                     "path": "// web/cart.ts\nfunction total() {}\n",
+                                                     "other": "// web/path.spec.ts\ntotal\n"},
+                         checks=["web.total.spec", "web.all"])
+        head = self.cart_change("items.length", "items.length + 1")
+        self.assertEqual({name: why.rpartition("by ")[2] for name, why in self.mapped(head)[0].items()},
+                         {"web.total.spec": "selection.callers/0)", "web.all": "selection.callers/1)"})
+        sh("git", "checkout", "-q", "-B", "story", "main", cwd=self.repo)
+        head = self.cart_change("function total() {}", "function total() { return 1 }", "web/path.spec.ts")
+        self.assertEqual(self.mapped(head), ({}, []), "a file the entry's tests match is a test, not a source")
+
+    def test_a_changed_name_is_read_as_a_whole_word(self) -> None:
+        refers = "import cart from './cart';\n"
+        self.mapped_base(specs={"longer": refers + "totals\n", "within": refers + "subtotal\n", "whole": refers + "x.total()\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.whole.spec"})
+
+    def test_a_name_that_holds_a_pattern_s_character_is_read(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"function ([$\w]+)"},
+                         files={"web/cart.ts": "function $total() { return 1 }\n"},
+                         specs={"priced": "import { $total } from './cart';\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("return 1", "return 2"))[0]), {"web.priced.spec"})
+
+    def test_the_first_of_two_definitions_with_one_name_counts(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total(a) {}\nfunction clear() {}\nfunction total(b) {}\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("total(a)", "total(c)"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_a_match_with_no_name_belongs_to_no_definition(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"function (\w+)|^test block"},
+                         files={"web/cart.ts": "function total() {}\ntest block {\n  1\n}\n"})
+        self.assertEqual(self.mapped(self.cart_change("  1", "  2")), ({}, [
+            "web/cart.ts changes text outside every definition selection.callers/0 finds, which brings no test"]))
+
+    def test_an_entry_that_can_t_be_read_is_reported_and_the_next_is_read(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": "function"}, self.MAPPING)
+        head = self.cart_change("items.length", "1")
+        base = sh("git", "rev-parse", "main", cwd=self.repo).stdout.strip()
+        found, _, notes = self.tool.change_readers(self.c, base, head, self.repo)
+        self.assertEqual((set(found), notes), ({"web.total.spec", "web.prose.spec"}, [
+            "selection.callers/0 wasn't read: definition: needs exactly one group, for the definition's name, and has 0"]))
+        self.assertRegex(self.tool.text_matches([("(", "text", True)]), r"\Amatching its patterns failed \(.*error")
+
+    def test_a_source_s_name_is_matched_as_it_is_written(self) -> None:
+        dotted = {**self.MAPPING, "reference": "'./{stem}'"}
+        self.assertEqual(self.state.caller_pattern("x{stem}?", {"stem": "a.b"}), r"x(?:a\.b)?", "a repeat covers it whole")
+        self.mapped_base(dotted, files={"web/a.b.ts": self.CART},
+                         specs={"exact": "import { total } from './a.b';\n", "loose": "import { total } from './axb';\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1", "web/a.b.ts"))[0]), {"web.exact.spec"})
+
+    def test_a_name_over_the_limit_is_listed_and_one_check_for_them_all_is_still_proposed(self) -> None:
+        many = {f"many{n:02}": self.SPECS["total"] for n in range(self.tool.CALLERS_AT_MOST + 1)}
+        self.mapped_base(specs=many)
+        head = self.cart_change("items.length", "items.length + 1")
+        self.assertEqual(self.mapped(head), ({}, ["not proposed one by one: total in web/cart.ts, which 26 tests name "
+                                                  "(selection.callers/0)"]))
+        with mock.patch.object(self.tool, "CALLERS_AT_MOST", 26):
+            self.assertEqual(len(self.mapped(head)[0]), 26, "a name at the limit is within it")
+        self.c.binding["selection"]["callers"][0]["check"] = "web.many00.spec"
+        self.assertEqual(self.mapped(head)[1], [])
+        self.assertEqual(set(self.mapped(head)[0]), {"web.many00.spec"})
+
+    def test_a_pattern_that_never_finishes_is_stopped_and_its_entry_reported_unread(self) -> None:
+        slow = "(?:a+)+$"
+        aaa = "a" * 60 + "!\n"
+        for member, pattern in (("definition", f"function (\\w+)|{slow}"), ("reference", f"/{{stem}}'|{slow}")):
+            with self.subTest(member):
+                sh("git", "checkout", "-q", "-B", "story", "main", cwd=self.repo)
+                self.binding = {"selection": {"lead": True, "guards": [], "catalogue": []}}
+                self.mapped_base({**self.MAPPING, member: pattern}, {**self.MAPPING, "check": "web.whole"},
+                                 checks=["web.total.spec", "web.whole"],
+                                 specs={"total": aaa + self.SPECS["total"]}, files={"web/cart.ts": self.CART + aaa})
+                head = self.cart_change("items.length", "items.length + 1")
+                with mock.patch.object(self.tool, "CALLERS_SECONDS", 1):
+                    began = time.monotonic()
+                    why, notes = self.mapped(head)
+                self.assertLess(time.monotonic() - began, 60)
+                self.assertEqual(set(why), {"web.whole"}, "the entry after it is still read")
+                self.assertEqual(notes, ["selection.callers/0 wasn't read for web/cart.ts: its patterns didn't finish in "
+                                         "1 s, so it brings no test"])
+                both = self.cart_change("'./rates'", "'./prices'")
+                with mock.patch.object(self.tool, "CALLERS_SECONDS", 1):
+                    outside = [note for note in self.mapped(both)[1] if "outside every definition" in note]
+                self.assertEqual([note.split()[6] for note in outside], ["selection.callers/0"] * (member == "reference")
+                                 + ["selection.callers/1"], outside)
+
+    def test_an_integration_side_reads_a_mapping_and_says_what_it_leaves_out(self) -> None:
+        self.mapped_base(checks=["web.total.spec"])
+        head = self.cart_change("items.length", "items.length + 1")
+        base = sh("git", "rev-parse", "main", cwd=self.repo).stdout.strip()
+        touched, over, notes = self.tool.integration_side(self.c, base, head, self.repo, head)
+        self.assertEqual(touched, {"web.total.spec": "changes total in web/cart.ts, which web/total.spec.ts names "
+                                                     "(web/total.spec.ts line 1, by selection.callers/0)"})
+        self.assertEqual((over, len(notes)), ([], 1))
+        self.assertIn("web.prose.spec isn't in the catalogue", notes[0])
+
+    def test_acceptance_with_no_checks_chosen_proposes_what_a_mapping_finds_and_says_what_it_leaves_out(self) -> None:
+        from tests.test_run_delivery_supervisor import hand_off, stop_supervisors, supervised
+
+        release = installed_release()
+        fx = Fixture(release.generation, release.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        delivery = supervised(fx)
+        held = json.loads(delivery.read_text())
+        held["lanes"]["lane-1"]["owns"] += [".agents/orchestration.json", "specs/new.txt"]
+        delivery.write_text(json.dumps(held, indent=2))
+        path = fx.main / ".agents/orchestration.json"
+        binding = json.loads(path.read_text())
+        binding["selection"] = {"lead": True, "catalogue": [self.entry("specs.kept")], "callers": [{
+            "sources": ["src/*.txt"], "tests": ["specs/*.txt"], "reference": "{path}", "definition": "^(one)$",
+            "check": "specs.{testStem}"}]}
+        path.write_text(json.dumps(binding, indent=2) + "\n")
+        (fx.main / "specs").mkdir()
+        for name in ("kept", "gone"):
+            (fx.main / f"specs/{name}.txt").write_text("src/one.txt holds one\n")
+        commit(fx.main, "FX-1: a declared mapping")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        binding["selection"]["catalogue"].append(self.entry("specs.new"))
+        hand_off(fx, "FX-2", "lane-1", files={".agents/orchestration.json": json.dumps(binding, indent=2) + "\n",
+                                              "specs/new.txt": "src/one.txt holds one\n"})
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"proposed: lead-accept FX-2 --checks specs\.kept,specs\.new --reason")
+        self.assertNotIn("its check specs.new", out)
+        self.assertIn("    specs/gone.txt names one, which changes in src/one.txt, but its check specs.gone isn't in the "
+                      "catalogue (selection.callers/0)", out)
+
 
 class FactReaderTests(unittest.TestCase):
     """Each reader of a journal entry reads its facts, the same whatever its prose says; an entry with only a
@@ -24875,17 +25148,21 @@ class IntegrationStepTests(unittest.TestCase):
         self.move_target(fx, "tests/test_theirs.py", "# the target's own\n")
         return self.merge_target(fx)
 
-    def caller_sides(self, fx: Fixture, callee_ours: bool) -> str:
+    def caller_sides(self, fx: Fixture, callee_ours: bool, mapped: bool = False) -> str:
         """A catalogue with a guard, on a target holding tools/app.py and tests/test_own.py; then a merge of the target,
         where one side changes app's run_setup and the other adds tests/test_caller.py, naming app and run_setup, and
         changes tests/test_own.py, which names neither. The integration is the callee's side when `callee_ours`.
-        Returns the merge."""
+        With `mapped`, the source is web/app.ts, which the binding maps to the test modules, and the caller's side adds
+        a second reader, tests/test_lost.py, that the catalogue lacks. Returns the merge."""
         m = fx.main
         entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}
         bound = m / ".agents/orchestration.json"
         binding = json.loads(bound.read_text())
         binding["selection"] = {"lead": True, "guards": ["tests.test_guard"],
                                 "catalogue": [entry(f"tests.test_{name}") for name in ("caller", "own", "guard")]}
+        if mapped:
+            binding["selection"]["callers"] = [{"sources": ["web/*.ts"], "tests": ["tests/test_*.py"], "reference": "{path}",
+                                                "definition": r"function (\w+)", "check": "tests.{testStem}"}]
         bound.write_text(json.dumps(binding, indent=2))
         commit(m, "FX-1: a catalogue with a guard")
         self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n\n\ndef other():\n    pass\n")
@@ -24894,6 +25171,11 @@ class IntegrationStepTests(unittest.TestCase):
         callee = lambda: ("tools/app.py", "def run_setup():\n    return 1\n\n\ndef other():\n    pass\n")
         caller = lambda: [("tests/test_caller.py", "from tools import app\n\napp.run_setup()\n"),
                           ("tests/test_own.py", "# changed, naming nothing of tools\n")]
+        if mapped:
+            self.move_target(fx, "web/app.ts", "function run_setup() {}\n")
+            self.merge_target(fx)
+            callee = lambda: ("web/app.ts", "function run_setup() { return 1 }\n")
+            caller = lambda: [(f"tests/test_{name}.py", "# web/app.ts\nrun_setup\n") for name in ("caller", "lost")]
         ours, theirs = ([callee()], caller()) if callee_ours else (caller(), [callee()])
         for name, text in ours:
             (m / name).parent.mkdir(parents=True, exist_ok=True)
@@ -24920,6 +25202,28 @@ class IntegrationStepTests(unittest.TestCase):
                                  [f"  tests.test_caller: {why}; not run at this tree"])
                 self.assertTrue(any(line.startswith("run the rest: ") and line.endswith(" check FX-1 tests.test_caller")
                                     for line in out.splitlines()), out)
+
+    def test_an_integration_merge_reads_a_declared_mapping_at_the_merged_head_and_prints_each_side_s_notes(self):
+        for callee_ours in (True, False):
+            with self.subTest(callee="feature/FX-1" if callee_ours else "main"):
+                fx = self.fixture()
+                self.landed(fx)
+                merge = self.caller_sides(fx, callee_ours, mapped=True)
+                code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.assertIn("changes run_setup in web/app.ts, which tests/test_caller.py names (tests/test_caller.py "
+                              "line 2, by selection.callers/0)", out)
+                self.assertIn("\ntests/test_lost.py names run_setup, which changes in web/app.ts, but its check "
+                              "tests.test_lost isn't in the catalogue (selection.callers/0)\n", out)
+
+    def test_an_integration_proposal_with_no_check_lists_its_names_over_the_limit_beside_its_notes(self):
+        tool = fresh_tool("run_delivery_for_integration_notes")
+        proposal = {"problem": None, "catalogue": True, "checks": [], "head": "a" * 40, "base": "b" * 40,
+                    "overMatched": [("total", 26)], "notes": ["a note"]}
+        with mock.patch.object(tool, "integration_proposal", return_value=proposal):
+            self.assertEqual(tool.integration_proposal_lines(None), [
+                f"proposed checks at {'a' * 10}: none for this diff", "a note",
+                "not proposed module by module: total, which 26 test modules name"])
 
     def test_the_modules_both_sides_of_an_integration_merge_touch_are_named_and_run_under_the_delivery_s_key(self):
         fx = self.fixture()
