@@ -1395,7 +1395,8 @@ each test module whose code reads what the change touches in a Python file outsi
   each sub-command whose parser or handler changed.
 - **What reads it** is code that names the changed file, itself or through a test helper it imports at any depth, and
   that imports a changed definition, refers to it by name, patches it, passes a changed command to the tool's entry
-  point, or holds a Python program that does. A docstring, a comment or an unrelated string is no reference.
+  point, holds a Python program that does, or reads the file's text beside a string that names the change. A docstring, a
+  comment or an unrelated string is no reference.
 - **The module's own text** must also hold the file's name. A module that reaches the file only through a helper and
   never names it isn't proposed.
 
@@ -1407,8 +1408,8 @@ tests.test_two: runs the "open-pr" command, which the story changes in tools/app
 ```
 
 A name that more than 25 test modules hold is listed with its count and proposes none of them. A test module that
-doesn't parse is read by its text alone, and its reason says so. A module that reads a file's text instead of running it
-isn't found this way: give it a `selection.readers` entry.
+doesn't parse is read by its text alone, and its reason says so. A module that polices a file without naming what changed
+in it, such as one that scans every call, isn't found this way: give it a `selection.readers` entry.
 
 ## Integration-base updates
 

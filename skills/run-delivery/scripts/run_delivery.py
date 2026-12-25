@@ -7696,7 +7696,8 @@ class Caller(typing.NamedTuple):
 
 
 # How a test module refers to what a story changes, as the proposal says it.
-READS_BY = {"import": "imports", "name": "names", "patch": "patches", "command": "runs", "program": "names in a program it runs"}
+READS_BY = {"import": "imports", "name": "names", "patch": "patches", "command": "runs", "program": "names in a program it runs",
+            "source": "reads the source for"}
 
 
 def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None, *, off: frozenset = frozenset(),
@@ -7985,6 +7986,7 @@ class TestCode:
         self.facts: dict[str, dict[str, set]] = {}
         self.settled: set[str] = set()
         self.seen_by: dict[str, list[str]] = {}  # a test file: the files that import it, to any depth, and itself
+        self.read_in: dict[str, list] = {}  # a test file: each source whose text it reads, with the function it does in
         self.passed_on: dict[str, set[str]] = {}  # a source: every name it imports from another
 
     # -- files ------------------------------------------------------------------------------------------
@@ -8348,6 +8350,8 @@ class TestCode:
         found = self.commands(module, stem, name, off) if command else self.definitions(module, stem, name)
         if "program" not in off:
             found += self.in_programs(module, stem, name, command, off)
+        if "source" not in off:
+            found += self.in_source(module, stem, name, command)
         return min(((kind, line) for kind, line in found if kind not in off), key=lambda at: at[1], default=None)
 
     def definitions(self, path: str, stem: str, name: str) -> list[tuple[str, int]]:
@@ -8413,6 +8417,20 @@ class TestCode:
             if self.commands(at, stem, name, off) if command else self.definitions(at, stem, name):
                 found.append(("program", line))
         return found
+
+    def in_source(self, path: str, stem: str, name: str, command: bool) -> list[tuple[str, int]]:
+        """Where a test that reads the source's own text names what it looks for: the strings holding the name, beside
+        the read in one function or at module level."""
+        file = self.files[path]
+        if path not in self.read_in:
+            self.read_in[path] = [(held, file.within[call][:1]) for last in ("read_text", "read_bytes", "open")
+                                  for call in file.calls.get(last, ())
+                                  for how, held in self.origin(path, call.func.value if isinstance(call.func, ast.Attribute)
+                                                               else call.args[0] if call.args else None) if how == "path"]
+        scopes = {within[0] if within else None for held, within in self.read_in[path] if held == stem}
+        word = re.compile(rf"^{re.escape(name)}$|[\"']{re.escape(name)}[\"']" if command else rf"\b{re.escape(name)}\b")
+        return [("source", node.lineno) for value, nodes in file.strings.items() if scopes and word.search(value)
+                for node in nodes if file.scope[node] in scopes | {None}]
 
     def elsewhere(self, path: str, node, stem: str, name: str) -> bool:
         """Whether the object `name` is read from is known not to be the source's."""

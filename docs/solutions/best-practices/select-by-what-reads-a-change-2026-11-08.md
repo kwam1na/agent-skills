@@ -139,8 +139,9 @@ every check.
 - A proposal that infers readers has to read code, not words. A lane's proposal used to take any test module that held the
   changed file's name and a changed name, so docstrings, fixture dictionaries and `git add` brought modules that read
   nothing. It now follows the module's own code and its helpers to an import, a reference, a patch or a command that
-  reaches the tool. Inference still misses a module that reads the file as text, so that one needs a `readers` entry.
+  reaches the tool. Inference still misses a module that polices a file without naming what changed, so that one needs a `readers` entry.
 - Prove a narrower rule by replaying it before adopting it. `docs/plans/delivery-cost/replay/` runs merged stories
   through the old rule and each step of the new one, against failures the record holds and faults planted in the changed
-  code. It showed a reader the first draft lost: a test that runs a Python program held in a string. It also showed that
+  code. It showed readers the first draft lost: a test that runs a Python program held in a string, and one
+  that parses the source and looks a function up by name. It also showed that
   dropping a change's direct callers loses real readers, however many checks that would save.

@@ -9,7 +9,7 @@ an adopted step (`ADOPTED`) loses a reader.
 
 The steps, each over the one before: "a" counts a name or a command only in code; "b" counts a command only where it
 reaches the tool's entry point; "c" no longer counts a direct caller. "a strict" and "b strict" leave out programs held
-in strings, which decision 1 doesn't list: they show what that correction keeps.
+in strings and tests that read the source's text, which decision 1 doesn't list: they show what the corrections keep.
 """
 
 from __future__ import annotations
@@ -33,9 +33,10 @@ sys.path.insert(0, str(HERE))
 import today  # noqa: E402
 
 ROOT = today.ROOT
-STEPS = {"a strict": {"reach", "program"}, "a": {"reach"}, "b strict": {"program"}, "b": set(), "c": {"callers"}}
+STEPS = {"a strict": {"reach", "program", "source"}, "a": {"reach"}, "b strict": {"program", "source"}, "b": set(),
+         "c": {"callers"}}
 ADOPTED = "b"
-KINDS = ("import", "name", "patch", "command", "program")
+KINDS = ("import", "name", "patch", "command", "program", "source")
 
 
 def load(name: str):
@@ -102,7 +103,7 @@ def form_of(node, name: str, parent: dict, docs: set) -> str | None:
         own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
         return "its own attribute" if own else "attribute of another object"
     return {ast.Name: "local variable", ast.arg: "argument or keyword", ast.keyword: "argument or keyword",
-            ast.ImportFrom: "import from another module"}.get(type(node), "its own definition")
+            ast.ImportFrom: "import from another module", ast.alias: "import from another module"}.get(type(node), "its own definition")
 
 
 def dropped_forms(story: Story, module: str) -> dict[str, str]:
@@ -176,8 +177,8 @@ def document(answer: dict, faults: dict, results: dict) -> str:
              "unrelated string.",
              "- **Step (b)** also counts a command only where it reaches the tool's entry point.",
              "- **Step (c)** also stops counting the direct callers of what changed. It is measured here and not adopted.",
-             "- **Strict** leaves out programs held in strings, which decision 1 doesn't list. The strict columns show "
-             "what that correction keeps.", "",
+             "- **Strict** leaves out programs held in strings and tests that read the source's own text, which decision 1 "
+             "doesn't list. The strict columns show what those corrections keep.", "",
              "## Proposals", "",
              "Checks proposed for each story over the binding its base held, with every prerequisite and guard. Caller "
              "matches are in brackets.", ""]
@@ -204,12 +205,28 @@ def document(answer: dict, faults: dict, results: dict) -> str:
     lines += ["## Planted faults", "",
               "Each was planted in a story's changed function. *Proves* names a kind only when a red module is proposed "
               "through that kind alone: with the kind switched off, the replay finds the module gone.", ""]
-    lines += table(["Fault", "Story", "Planted in", "Fault", "Ran", "Red", "Proves"],
+    lines += table(["Fault", "Story", "Planted in", "What it does", "Ran", "Red", "Proves"],
                    [[key, held["story"], f"`{faults[key]['function']}`", faults[key]["plants"], held["ran"],
                      ", ".join(f"{short(m)} {n}" for m, n in held["red"].items()) or "none",
                      "; ".join(f"{kind}: {', '.join(map(short, modules))}" for kind, modules in held["proves"].items())
                      or "-"] for key, held in answer["faults"].items()])
     counts = collections.Counter(kind for held in answer["faults"].values() for kind in held["proves"])
+    lines += [f"- `{key}` proved no kind, so `{fault['replacedBy']}` stands in for it." for key, fault in faults.items()
+              if fault.get("replacedBy")]
+    lines += ["", "The first twenty faults were written before any proposal of the new rule was read. The `form` ones, "
+              "`name-4` and `import-3` came after, to cover the forms step (b) drops and to replace a fault that proved "
+              "nothing. A story's three slowest modules, `test_run_delivery`, `test_run_delivery_supervisor` and "
+              "`test_merge_queue`, mostly ran only where step (b) drops them, so step (c) may lose more than is shown.", "",
+              "## What the replay corrected", "",
+              "The readers a draft of steps (a) and (b) lost, each kept now and held by a test:", "",
+              "- a program held in a string that imports the source (`program-1`, V26-3821 `test_planning_record`);",
+              "- a test that reads the source's own text and looks a changed name up in it (`source-text-1` and `source-text-2`, "
+              "V26-4190 `test_run_delivery_peers`);",
+              "- a program that loads the file an argument names (V26-4169 `test_run_delivery`);",
+              "- a module another source's function gives back, such as `tool._collab()` (V26-4345 `test_collab_join`, "
+              "`test_planning_record`);",
+              "- a command run through a path a test function builds (V26-4345 `test_delivery_views_adopter`).", "",
+              "The last three were found by reading every dropped mention, not by a fault.", ""]
     lines += ["Faults that prove each kind: " + ", ".join(f"{kind} {counts[kind]}" for kind in (*KINDS, "direct caller"))
               + ".", ""]
     failures = load("failures.json")

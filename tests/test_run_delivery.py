@@ -22903,6 +22903,17 @@ class StoryProposalTests(unittest.TestCase):
         self.assertIn("(tests/test_loader.py line 3)", found["test_loader"] or "", "it loads the file its argument names")
         self.assertIsNone(found["test_prose"], "a sentence is no program")
 
+    def test_a_test_that_reads_the_source_s_text_reads_what_its_strings_name(self) -> None:
+        reads = "from pathlib import Path\n\n\ndef test_shape():\n    text = Path('tools/app.py').read_text()\n    assert {} in text\n"
+        found = self.read_as({
+            "test_definition": reads.format("'def lead_assign('"), "test_quoted": reads.format("'lead-assign'"),
+            "test_other_name": reads.format("'def main('") + "\n\ndef test_apart():\n    assert 'lead_assign'\n",
+            "test_unread": "TOOL = 'tools/app.py'\nNAMED = 'def lead_assign('\n"}, *self.HANDLER)
+        said = "reads the source for {}, which the story changes in tools/app.py (tests/{}.py line 6)"
+        self.assertEqual(found, {"test_definition": said.format("lead_assign", "test_definition"),
+                                 "test_quoted": said.format('the "lead-assign" command', "test_quoted"),
+                                 "test_other_name": None, "test_unread": None})
+
     def test_the_file_is_named_through_a_helper_and_a_helper_s_helper(self) -> None:
         self.helper_file("loading", self.LOADED)
         self.helper_file("further", "from tests.loading import tool\n")

@@ -34,7 +34,8 @@
         "old": "MAX_TOTAL_BYTES = 16 * 1024 * 1024",
         "new": "MAX_TOTAL_BYTES = 1 << 60"
       }
-    ]
+    ],
+    "replacedBy": "import-3"
   },
   {
     "id": "name-1",
@@ -52,7 +53,8 @@
         "old": "    return program_model(c).member_slug(plan, review)",
         "new": "    return program_model(c).member_slug(plan, None)"
       }
-    ]
+    ],
+    "replacedBy": "name-3"
   },
   {
     "id": "name-2",
@@ -70,7 +72,8 @@
         "old": "whom[item.get(\"who\") or \"lead\"] = whom.get(item.get(\"who\") or \"lead\", 0) + 1",
         "new": "whom[item.get(\"who\") or \"operator\"] = whom.get(item.get(\"who\") or \"operator\", 0) + 1"
       }
-    ]
+    ],
+    "replacedBy": "name-4"
   },
   {
     "id": "name-3",

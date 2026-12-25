@@ -64,6 +64,104 @@
           "tests.test_merge_queue.MachineClaimQueueTests.test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn"
         ]
       }
+    },
+    "V26-4164": {
+      "modules": [
+        "tests.test_delivery_key_collision",
+        "tests.test_lead_add_lane",
+        "tests.test_lead_plan_changes",
+        "tests.test_merge_check",
+        "tests.test_planning_record",
+        "tests.test_program_state",
+        "tests.test_region_claims",
+        "tests.test_run_delivery_gaps",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_run_delivery_plan_review",
+        "tests.test_run_delivery_pr_review",
+        "tests.test_run_delivery_questions",
+        "tests.test_run_delivery_review_wait",
+        "tests.test_run_delivery_tracker",
+        "tests.test_waits_review"
+      ],
+      "seconds": 515,
+      "failing": {}
+    },
+    "V26-4189": {
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_hosted_projection",
+        "tests.test_lane_changes",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_peers",
+        "tests.test_waits"
+      ],
+      "seconds": 87,
+      "failing": {}
+    },
+    "V26-4231": {
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_peers"
+      ],
+      "seconds": 89,
+      "failing": {}
+    },
+    "V26-4165": {
+      "modules": [
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 76,
+      "failing": {}
+    },
+    "V26-4169": {
+      "modules": [
+        "tests.test_collab_colead",
+        "tests.test_lane_changes",
+        "tests.test_region_claims",
+        "tests.test_region_grants",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_waits"
+      ],
+      "seconds": 131,
+      "failing": {}
+    },
+    "V26-4179": {
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_planning_record"
+      ],
+      "seconds": 58,
+      "failing": {}
+    },
+    "V26-4096": {
+      "modules": [
+        "tests.test_delivery_views_adopter",
+        "tests.test_delivery_views_render",
+        "tests.test_orchestration_render",
+        "tests.test_run_delivery"
+      ],
+      "seconds": 629,
+      "failing": {
+        "tests.test_run_delivery": [
+          "tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_deletes_a_local_base_branch_merged_into_the_target_and_says_so",
+          "tests.test_run_delivery.RunDeliveryLeadWorktreeTests.test_the_close_keeps_a_local_base_branch_not_yet_merged_into_the_target_and_says_so",
+          "tests.test_run_delivery.RunDeliveryPlanFormatTests.test_a_delivery_joins_another_deliverys_integration_base_by_command_with_no_checkout_of_it"
+        ]
+      }
+    },
+    "V26-4190": {
+      "modules": [
+        "tests.test_run_delivery_peers"
+      ],
+      "seconds": 70,
+      "failing": {}
     }
   },
   "faults": {
@@ -366,6 +464,510 @@
       "red": {
         "tests.test_run_delivery_supervisor": [
           "tests.test_run_delivery_supervisor.NeedsSummaryHolderTests.test_an_item_with_no_holder_is_the_leads"
+        ]
+      }
+    },
+    "name-3": {
+      "story": "V26-4008",
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_render",
+        "tests.test_orchestration_render"
+      ],
+      "seconds": 71,
+      "red": {
+        "tests.test_delivery_views_render": [
+          "tests.test_delivery_views_render.StoryFixtureTests.test_each_story_the_page_draws_is_the_narrators_for_its_journal"
+        ]
+      }
+    },
+    "name-4": {
+      "story": "V26-4008",
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_render",
+        "tests.test_orchestration_render"
+      ],
+      "seconds": 65,
+      "red": {
+        "tests.test_collab_join": [
+          "tests.test_collab_join.FeedbackTests.test_feedback_wakes_the_peer_holds_approval_and_only_the_anchor_s_holder_settles_it",
+          "tests.test_collab_join.JoinTests.test_a_fresh_clone_joins_with_the_full_catch_up_then_only_what_is_new",
+          "tests.test_collab_join.NarratorAttributionTests.test_a_short_label_inside_a_word_is_still_attributed",
+          "tests.test_collab_join.NarratorAttributionTests.test_an_unshared_record_s_story_has_no_attribution",
+          "tests.test_collab_join.NarratorAttributionTests.test_entries_name_their_seat_s_label_and_the_seats_they_name",
+          "tests.test_collab_join.WatchTests.test_one_flushed_line_per_peer_entry_and_its_three_exits"
+        ],
+        "tests.test_delivery_views_render": [
+          "tests.test_delivery_views_render.LinkTests.test_a_native_review_and_an_entrys_facts_name_commits_and_the_story_is_told_unless_left_out",
+          "tests.test_delivery_views_render.StoryFixtureTests.test_each_story_the_page_draws_is_the_narrators_for_its_journal"
+        ],
+        "tests.test_orchestration_render": [
+          "tests.test_orchestration_render.LiveTests.test_a_journal_write_reaches_an_open_page_within_three_seconds",
+          "tests.test_orchestration_render.LiveTests.test_live_renders_views_but_runs_no_publisher",
+          "tests.test_orchestration_render.MarkdownRendererTests.test_it_shows_the_delivery",
+          "tests.test_orchestration_render.MarkdownRendererTests.test_the_record_numbers_survive_markdown_list_semantics",
+          "tests.test_orchestration_render.PinnedViewTests.test_the_built_in_views_of_a_fixed_state_are_byte_for_byte_unchanged",
+          "tests.test_orchestration_render.PinnedViewTests.test_the_built_in_views_of_an_empty_delivery_are_byte_for_byte_unchanged",
+          "tests.test_orchestration_render.StoryViewTests.test_a_changed_head_in_the_registry_changes_the_words_both_views_show",
+          "tests.test_orchestration_render.StoryViewTests.test_the_markdown_view_and_the_page_show_the_storys_beats",
+          "tests.test_orchestration_render.StoryViewTests.test_the_markdown_view_shows_a_setback_with_its_cost_and_tells_one_that_still_stands_once",
+          "tests.test_orchestration_render.StoryViewTests.test_the_wrapper_tells_the_story_with_the_plan_beside_the_record",
+          "tests.test_orchestration_render.WrapperTests.test_an_adopter_renderer_receives_exactly_the_validated_state"
+        ]
+      }
+    },
+    "patch-1": {
+      "story": "V26-4164",
+      "modules": [
+        "tests.test_delivery_key_collision",
+        "tests.test_lead_add_lane",
+        "tests.test_lead_plan_changes",
+        "tests.test_merge_check",
+        "tests.test_planning_record",
+        "tests.test_program_state",
+        "tests.test_region_claims",
+        "tests.test_run_delivery_gaps",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_run_delivery_plan_review",
+        "tests.test_run_delivery_pr_review",
+        "tests.test_run_delivery_questions",
+        "tests.test_run_delivery_review_wait",
+        "tests.test_run_delivery_tracker",
+        "tests.test_waits_review"
+      ],
+      "seconds": 491,
+      "red": {
+        "tests.test_program_state": [
+          "tests.test_program_state.WaitsTests.test_a_hold_journalled_by_lead_hold_on_finance_is_a_wait_on_finance"
+        ]
+      }
+    },
+    "patch-2": {
+      "story": "V26-4164",
+      "modules": [
+        "tests.test_delivery_key_collision",
+        "tests.test_lead_add_lane",
+        "tests.test_lead_plan_changes",
+        "tests.test_merge_check",
+        "tests.test_planning_record",
+        "tests.test_program_state",
+        "tests.test_region_claims",
+        "tests.test_run_delivery_gaps",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_run_delivery_plan_review",
+        "tests.test_run_delivery_pr_review",
+        "tests.test_run_delivery_questions",
+        "tests.test_run_delivery_review_wait",
+        "tests.test_run_delivery_tracker",
+        "tests.test_waits_review"
+      ],
+      "seconds": 482,
+      "red": {
+        "tests.test_program_state": [
+          "tests.test_program_state.WaitsTests.test_a_hold_journalled_by_lead_hold_on_finance_is_a_wait_on_finance"
+        ]
+      }
+    },
+    "command-2": {
+      "story": "V26-4164",
+      "modules": [
+        "tests.test_delivery_key_collision",
+        "tests.test_lead_add_lane",
+        "tests.test_lead_plan_changes",
+        "tests.test_merge_check",
+        "tests.test_planning_record",
+        "tests.test_program_state",
+        "tests.test_region_claims",
+        "tests.test_run_delivery_gaps",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_run_delivery_plan_review",
+        "tests.test_run_delivery_pr_review",
+        "tests.test_run_delivery_questions",
+        "tests.test_run_delivery_review_wait",
+        "tests.test_run_delivery_tracker",
+        "tests.test_waits_review"
+      ],
+      "seconds": 215,
+      "red": {
+        "tests.test_delivery_key_collision": [
+          "tests.test_delivery_key_collision.CollidingDeliveryTests.test_a_colliding_key_given_a_state_directory_gets_no_warning",
+          "tests.test_delivery_key_collision.CollidingDeliveryTests.test_after_the_colliding_story_is_removed_the_record_apart_is_still_found",
+          "tests.test_delivery_key_collision.CollidingDeliveryTests.test_the_delivery_inits_and_its_storys_lane_starts_with_the_record_apart"
+        ],
+        "tests.test_lead_add_lane": [
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_a_grant_that_overlaps_a_claim_a_shared_output_or_a_region_is_refused_and_nothing_is_written",
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_a_lane_the_delivery_holds_or_one_not_named_lane_n_is_refused_and_nothing_is_written",
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_a_plan_with_no_units_table_is_refused_and_nothing_is_written",
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_a_story_added_on_the_new_lane_is_taken_and_before_it_the_refusal_names_lead_add_lane",
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_in_a_plan_with_two_tiers_the_row_goes_at_tier_two",
+          "tests.test_lead_add_lane.LeadAddLaneTests.test_the_lane_lands_in_the_delivery_file_the_plan_and_the_record_in_one_commit_and_one_patch"
+        ],
+        "tests.test_lead_plan_changes": [
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_a_flag_the_kind_does_not_use_is_refused_by_name_and_nothing_is_written",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_a_refused_amendment_writes_no_late_snapshot",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_an_amendment_rides_a_change_in_one_commit_marked_with_its_id",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_an_amendment_without_its_pair_or_its_decision_is_refused_by_name_and_nothing_is_written",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_changed_with_after_alone_moves_a_running_story_s_dependencies_and_records_before_and_after",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_removed_with_a_criterion_drops_only_that_criterion_and_records_it_with_its_reason",
+          "tests.test_lead_plan_changes.LeadPlanChangeTests.test_rewording_updates_a_generated_name_and_keeps_an_authored_one_and_the_approved_snapshot"
+        ],
+        "tests.test_merge_check": [
+          "tests.test_merge_check.MergeCheckCommandTests.test_base_merge_finish_commits_only_a_resolution_that_keeps_both_sides",
+          "tests.test_merge_check.MergeCheckCommandTests.test_lead_integrate_merged_checks_each_conflict_and_records_a_named_hunk_for_the_review"
+        ],
+        "tests.test_planning_record": [
+          "tests.test_planning_record.AdoptionTests.test_lead_setup_and_lead_init_adopt_the_planning_record_keeping_its_journal_partitions_and_hosted_identity",
+          "tests.test_planning_record.TwoSeatTests.test_sections_rekeying_and_joint_approval_across_two_seats"
+        ],
+        "tests.test_region_claims": [
+          "tests.test_region_claims.ClaimsCheckTests",
+          "tests.test_region_claims.GrantCarveTests",
+          "tests.test_region_claims.LandingTests"
+        ],
+        "tests.test_run_delivery_gaps": [
+          "tests.test_run_delivery_gaps.CloseOutGapTests",
+          "tests.test_run_delivery_gaps.NoteGapTests"
+        ],
+        "tests.test_run_delivery_hooks": [
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_a_cwd_reached_through_a_symlink_is_its_target",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_a_lanes_next_command_follows_its_story_through_the_record",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_a_lead_and_a_lane_are_told_their_fields_on_every_source",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_any_other_session_and_mode_off_get_allow_with_no_context",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_hostile_text_in_the_lanes_story_never_reaches_the_lead_or_the_lane",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_the_context_is_cut_at_4000_characters",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_the_lead_is_told_the_live_view_to_open_only_while_a_supervisor_serves_one",
+          "tests.test_run_delivery_hooks.DeliveryOrientTests.test_the_lead_is_told_the_needs_you_count_never_its_text_and_a_live_listener_instead_of_a_command",
+          "tests.test_run_delivery_hooks.HookDoctorTests.test_a_python3_on_path_below_3_11_is_reported_not_refused",
+          "tests.test_run_delivery_hooks.HookDoctorTests.test_a_settings_file_lacking_the_receipts_entries_is_reported_not_refused",
+          "tests.test_run_delivery_hooks.HookDoctorTests.test_an_unknown_hook_id_or_mode_is_refused_naming_the_fix",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_a_dead_pids_lease_and_one_180_seconds_old_are_absent_and_one_179_seconds_old_is_live",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_a_hold_journals_one_hook_held_and_the_stop_after_it_none",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_another_worktree_of_the_repository_neither_lead_nor_lane_is_allowed_and_told_nothing",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_a_closed_delivery",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_a_folder_with_no_delivery",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_a_lane_whose_checkout_is_a_sibling_folder",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_a_lane_whose_checkout_is_under_the_lead_checkouts_worktrees_folder",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_when_nothing_waits_on_the_lead",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_allows_while_a_live_lease_listens",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_blocks_a_lead_with_a_candidate_queued",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_blocks_a_lead_with_a_lane_working_naming_the_delivery_and_its_exact_lead_wait",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_it_blocks_from_a_subfolder_of_the_lead_checkout",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_two_open_deliveries_in_one_checkout_warn_naming_each_without_a_listener_even_under_enforce",
+          "tests.test_run_delivery_hooks.LeadMayStopTests.test_warn_mode_and_a_missing_key_warn_with_the_same_reason_and_off_allows_and_journals_nothing",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_a_lane_session_whose_last_command_ran_in_the_lead_checkout_is_allowed_and_told_nothing",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_a_lane_start_that_fails_at_prepare_still_seats_its_session_as_the_storys_lane",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_a_payload_with_an_unknown_or_no_session_id_is_seated_by_cwd",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_a_recorded_lane_on_a_story_the_delivery_doesnt_hold_is_seated_by_cwd",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_a_session_the_record_doesnt_name_in_the_lead_checkout_is_warned_naming_both_roles_until_it_waits",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_delivery_orient_orients_a_recorded_lane_session_as_its_lane_whatever_its_cwd",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_lane_start_run_again_records_a_session_taking_the_story_over_and_leaves_a_known_one_untouched",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_lane_start_under_the_leads_session_id_keeps_it_the_lead",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_lead_init_lead_run_resume_and_lead_wait_each_record_the_leads_session",
+          "tests.test_run_delivery_hooks.SessionSeatTests.test_the_leads_recorded_session_in_a_lane_checkout_is_still_held_while_a_lane_works",
+          "tests.test_run_delivery_hooks.ThroughTheDispatcherTests.test_a_block_reaches_the_host_and_the_second_stop_is_a_warn_and_no_bytecode_is_left"
+        ],
+        "tests.test_run_delivery_hosted": [
+          "tests.test_run_delivery_hosted.InstalledLifecycleTests.test_real_automatic_close_freezes_finished_record_and_pending_normal_resume",
+          "tests.test_run_delivery_hosted.InstalledLifecycleTests.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands",
+          "tests.test_run_delivery_hosted.InstalledLifecycleTests.test_real_init_resume_supervisor_stop_and_manual_close",
+          "tests.test_run_delivery_hosted.InstalledLifecycleTests.test_real_init_says_which_configured_secret_to_fix_and_publishes_nothing"
+        ],
+        "tests.test_run_delivery_peers": [
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_a_claim_is_a_wait_in_the_delivery_that_needs_the_file_and_a_line_in_the_one_that_claims_it",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_a_claim_warns_a_peers_assign_and_accept_of_a_claimed_file_and_refuses_nothing",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_a_lead_command_waiting_on_a_peers_hold_says_which_delivery_what_it_does_and_since_when",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_a_peers_merge_of_an_open_storys_file_is_journalled_once_and_no_other_merge_is",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_a_peers_supervisor_is_listed_live_then_stale_then_live_again_and_close_removes_its_entry",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle",
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_deliveries_on_one_base_list_each_other_and_one_alone_lists_none"
+        ],
+        "tests.test_run_delivery_plan_review": [
+          "tests.test_run_delivery_plan_review.PlanReviewCommandTests.test_plan_lenses_are_taken_and_a_story_only_lens_is_refused_naming_the_plan_lenses",
+          "tests.test_run_delivery_plan_review.PlanReviewWithoutDeliveryTests.test_a_later_lead_setup_adopts_the_store_and_the_plan_chapter_shows_its_rounds",
+          "tests.test_run_delivery_plan_review.PlanReviewWithoutDeliveryTests.test_lead_init_adopts_a_review_run_after_lead_setup",
+          "tests.test_run_delivery_plan_review.PlanWriteTests.test_a_delivery_without_a_review_freezes_as_before",
+          "tests.test_run_delivery_plan_review.PlanWriteTests.test_a_frozen_plan_carries_the_review_and_every_rebuild_keeps_it",
+          "tests.test_run_delivery_plan_review.PlanWriteTests.test_a_review_past_every_cap_still_writes_a_valid_plan_on_every_path",
+          "tests.test_run_delivery_plan_review.PlanWriteTests.test_freezing_refuses_an_open_review_and_an_ended_one_freezes",
+          "tests.test_run_delivery_plan_review.PlanWriteTests.test_the_finish_line_lead_setup_a_three_round_review_and_lead_init_give_the_page_its_review_and_flag"
+        ],
+        "tests.test_run_delivery_pr_review": [
+          "tests.test_run_delivery_pr_review.AcceptanceTests.test_a_review_no_longer_current_or_never_triaged_is_refused",
+          "tests.test_run_delivery_pr_review.AcceptanceTests.test_a_review_under_a_second_listed_account_hands_off_is_accepted_and_passes_the_queue_s_gate",
+          "tests.test_run_delivery_pr_review.AcceptanceTests.test_an_old_shape_record_is_reviewer_review",
+          "tests.test_run_delivery_pr_review.AcceptanceTests.test_an_optional_reviewer_recorded_absent_that_is_now_current_sends_the_lane_back",
+          "tests.test_run_delivery_pr_review.AcceptanceTests.test_current_triaged_and_unchanged_is_accepted_and_a_changed_optional_review_is_sent_back",
+          "tests.test_run_delivery_pr_review.ConfigurationTests.test_a_valid_two_reviewer_list_passes_every_reader",
+          "tests.test_run_delivery_pr_review.ConfigurationTests.test_an_identity_list_takes_only_distinct_non_empty_strings",
+          "tests.test_run_delivery_pr_review.ConfigurationTests.test_each_malformed_list_is_refused_by_every_reader_naming_the_reviewer_and_the_member",
+          "tests.test_run_delivery_pr_review.ConfigurationTests.test_the_doctor_warns_of_a_reviewer_matched_by_name_alone_and_of_a_shared_name",
+          "tests.test_run_delivery_pr_review.ConfigurationTests.test_the_worked_review_gate_outlasts_the_wait_by_two_minutes",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_a_legacy_configuration_with_an_adapter_that_returns_no_new_member_is_unchanged",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_a_missing_author_is_refused_by_name",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_an_empty_bodied_review_still_counts_and_extra_members_and_a_string_wait_are_read_as_before",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_handoff_needs_the_review_at_the_head_and_its_triage",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_lead_accept_rechecks_the_review_at_the_head",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_pr_review_current_passes_only_a_current_review_with_one_line_refusals",
+          "tests.test_run_delivery_pr_review.LegacyCharacterizationTests.test_pr_review_prints_saves_and_refuses_as_before",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_a_reviewer_listing_several_identities_matches_any_one_and_is_silent_under_none",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_a_signature_is_plain_text_not_a_pattern",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_an_account_matches_whatever_the_display_name",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_an_empty_body_never_matches_in_the_list",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_another_account_under_the_same_name_doesnt_match",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_members_the_adapter_doesnt_return",
+          "tests.test_run_delivery_pr_review.MatchingTests.test_the_latest_matching_comment_is_the_review_whatever_the_order",
+          "tests.test_run_delivery_pr_review.RetryTests.test_a_wait_succeeds_after_two_transient_failures",
+          "tests.test_run_delivery_pr_review.RetryTests.test_the_backoff_starts_at_5_doubles_to_60_and_never_passes_the_deadline",
+          "tests.test_run_delivery_pr_review.RetryTests.test_the_legacy_wait_retries_too",
+          "tests.test_run_delivery_pr_review.RetryTests.test_the_review_gate_retries_find_get_and_reviews_within_its_wait",
+          "tests.test_run_delivery_pr_review.RetryTests.test_transient_until_the_deadline_refuses_with_the_last_message",
+          "tests.test_run_delivery_pr_review.RetryTests.test_without_a_wait_and_at_hand_off_a_transient_failure_refuses_at_once",
+          "tests.test_run_delivery_pr_review.ReviewGateTests.test_required_reviewers_decide_the_gate",
+          "tests.test_run_delivery_pr_review.SilentAndGateTests.test_a_block_on_the_silent_reviewer_still_refuses_the_unmet_gate",
+          "tests.test_run_delivery_pr_review.SilentAndGateTests.test_pr_review_and_the_gate_name_both",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_a_blocked_hand_off_triages_every_current_review",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_a_recorded_silent_reviewer_needs_the_block",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_lead_accept_rechecks_the_triaged_review_on_a_blocked_hand_off",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_lead_accept_refuses_a_silent_record_without_the_block",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_the_legacy_shape_writes_no_record_on_its_refusal_and_takes_no_block",
+          "tests.test_run_delivery_pr_review.SilentRecordTests.test_the_record_holds_the_silent_reviewer_beside_the_current_one",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_a_block_on_another_label_still_needs_the_pr_review",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_a_block_on_the_pr_review_needs_a_silent_reviewer",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_a_pending_check_keeps_every_reviewer_pending_past_the_settle",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_a_silent_reviewer_that_posts_before_acceptance_sends_the_lane_back",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_a_wait_stops_when_the_settle_passes",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_an_optional_reviewer_is_not_absent_as_soon_as_the_pipeline_goes_green",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_several_silent_reviewers_are_each_named",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_boundary_belongs_to_the_settle",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_brief_tells_the_lane_to_escalate_and_not_wait_again",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_lane_hands_off_blocked_on_it_and_the_lead_decides",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_legacy_shape_never_stops_this_way",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_review_gate_exits_3_on_a_silent_required_reviewer",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_the_settle_starts_when_the_checks_finished_and_falls_back_to_their_creation",
+          "tests.test_run_delivery_pr_review.SilentReviewerTests.test_with_several_checks_the_latest_done_starts_the_settle",
+          "tests.test_run_delivery_pr_review.TriageTests.test_every_current_review_without_a_triage_is_named",
+          "tests.test_run_delivery_pr_review.TriageTests.test_two_current_reviews_each_need_their_own_triage",
+          "tests.test_run_delivery_pr_review.TriageTests.test_with_one_current_review_a_bare_text_is_its_and_an_absent_reviewer_takes_none",
+          "tests.test_run_delivery_pr_review.WaitTests.test_a_failed_check_refuses_at_once",
+          "tests.test_run_delivery_pr_review.WaitTests.test_a_pending_check_keeps_the_wait_going_though_every_reviewer_is_current",
+          "tests.test_run_delivery_pr_review.WaitTests.test_a_pending_check_with_no_time_yet_keeps_the_wait_going",
+          "tests.test_run_delivery_pr_review.WaitTests.test_an_optional_reviewer_with_nothing_after_the_settle_is_absent",
+          "tests.test_run_delivery_pr_review.WaitTests.test_both_current_ends_the_wait_at_once",
+          "tests.test_run_delivery_pr_review.WaitTests.test_one_current_and_one_pending_before_the_settle_keeps_waiting_until_both_are_current",
+          "tests.test_run_delivery_pr_review.WaitTests.test_the_record_holds_each_reviewer_and_the_move_waits_for_every_required_one",
+          "tests.test_run_delivery_pr_review.WaitTests.test_the_settle_starts_at_the_latest_done_check_and_currency_at_the_latest_created"
+        ],
+        "tests.test_run_delivery_questions": [
+          "tests.test_run_delivery_questions.RegisteredQuestions.test_installed_writer_and_receiver_use_the_registered_lead_and_the_same_private_receipt"
+        ],
+        "tests.test_run_delivery_review_wait": [
+          "tests.test_run_delivery_review_wait.ReviewWaitTests"
+        ],
+        "tests.test_run_delivery_tracker": [
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_failed_prepare_runs_again_on_the_next_lane_start",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_hand_off_with_lead_moves_is_left_to_the_publisher_which_moves_and_posts_once",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_handoff_that_finds_its_post_already_on_the_ticket_posts_nothing_again",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_handoff_whose_post_is_refused_still_hands_off_and_the_publisher_posts_it_once",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_an_earlier_record_made_is_made_again_under_this_one",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_before_the_start_is_posted_waits_for_it",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_made_or_not_offered_before_the_start_holds_the_start_back",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_made_under_an_earlier_record_isnt_made_again",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_not_offered_is_handled_once",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_owed_at_handoff_before_the_start_still_lets_the_start_be_made",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_refused_at_handoff_is_left_for_the_lead",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_review_move_stopped_partway_is_resumed_by_the_next_run",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_a_story_lead_init_seeds_is_refined_then_started_once_its_lane_starts",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_an_adapter_that_prints_no_json_never_fails_open_pr_or_handoff",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_by_hand_open_pr_and_handoff_print_the_review_move_and_nothing_moves",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_each_storys_review_move_is_its_own",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_handoff_makes_a_review_move_open_pr_left_owed",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_handoff_posts_its_own_update_once_under_its_journal_entry",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_handoff_waits_for_the_ledger_lock_before_its_journal_write",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_in_manual_mode_handoff_posts_nothing_itself",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_lane_start_makes_the_checkout_and_records_the_start_the_publisher_moves_once",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_lane_start_refuses_a_base_the_binding_doesnt_serve",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_lane_start_refuses_a_checkout_or_branch_it_didnt_make_for_the_story",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_lane_start_refuses_a_checkout_started_on_another_base",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_lane_start_starts_again_after_a_reassignment",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_running_lane_start_again_leaves_the_lanes_focus_alone",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_the_brief_names_the_lane_commands_and_the_turn_rule",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_this_records_own_review_marker_is_a_move_found_not_one_from_an_earlier_record",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_with_gates_passed_open_pr_makes_the_move_once_the_gates_pass",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_with_no_review_when_open_pr_prints_the_move_and_nothing_moves",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_with_pipeline_green_only_pr_review_makes_the_move",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_with_pr_open_open_pr_makes_the_review_move_once",
+          "tests.test_run_delivery_tracker.LaneCommandTests.test_with_the_publisher_lane_start_open_pr_and_handoff_print_no_move_for_anyone_to_make",
+          "tests.test_run_delivery_tracker.PlanApprovalJournalTests.test_each_story_is_approved_at_init_in_plan_order_and_each_added_story_after_its_addition",
+          "tests.test_run_delivery_tracker.PlanApprovalJournalTests.test_lead_init_and_doctor_before_it_say_what_the_approval_will_do_to_each_story",
+          "tests.test_run_delivery_tracker.PlanApprovalJournalTests.test_without_refine_nothing_journals_a_plan_approval",
+          "tests.test_run_delivery_tracker.RunDeliveryTrackerCommandTests.test_lead_assign_journals_each_story_and_lead_plan_change_journals_the_plan_update"
+        ],
+        "tests.test_waits_review": [
+          "tests.test_waits_review.RoundInFlightTests.test_a_refused_start_or_return_stops_its_step_and_journals_nothing",
+          "tests.test_waits_review.RoundInFlightTests.test_a_return_another_reader_journaled_first_is_refused_and_read_as_journaled",
+          "tests.test_waits_review.RoundInFlightTests.test_each_lens_result_is_journaled_once_whichever_sees_it_first_and_a_mismatched_one_never",
+          "tests.test_waits_review.RoundInFlightTests.test_prepare_journals_each_start_and_the_reduced_round_answers_the_latest"
+        ]
+      }
+    },
+    "command-1": {
+      "story": "V26-4189",
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_hosted_projection",
+        "tests.test_lane_changes",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_peers",
+        "tests.test_waits"
+      ],
+      "seconds": 85,
+      "red": {
+        "tests.test_run_delivery_peers": [
+          "tests.test_run_delivery_peers.PeerDeliveryTests.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+        ]
+      }
+    },
+    "command-3": {
+      "story": "V26-4189",
+      "modules": [
+        "tests.test_collab_join",
+        "tests.test_delivery_views_hosted_projection",
+        "tests.test_lane_changes",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_peers",
+        "tests.test_waits"
+      ],
+      "seconds": 86,
+      "red": {}
+    },
+    "command-4": {
+      "story": "V26-4231",
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_peers"
+      ],
+      "seconds": 89,
+      "red": {}
+    },
+    "direct-1": {
+      "story": "V26-4165",
+      "modules": [
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 65,
+      "red": {
+        "tests.test_run_delivery_plan_preview": [
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_a_missing_default_or_unrequested_charter_blocks_setup_but_preserves_active_work",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_a_strategy_subject_cannot_supply_the_missing_identity_of_a_private_preview",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_a_table_only_lane_does_not_qualify_an_assignment_and_no_installation_is_distinct",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_an_explicit_raise_keeps_its_reason_separate_from_the_financial_floor",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_bad_observation_or_changed_scope_never_relaxes_a_minimum",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_capability_denials_and_missing_evidence_remain_distinct",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_chat_names_each_changed_check_and_missing_authority_without_repeating_the_rules",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_conflicting_in_app_lease_blocks_the_repository_only_when_the_binding_names_leases",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_declared_review_and_in_app_proofs_are_fixed_separately_from_strategy",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_duplicate_story_definitions_hold_only_the_ambiguous_assignment_in_both_orders",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_every_edit_is_pure_and_holds_the_same_scope",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_finish_names_come_from_the_preview_not_the_text_only_state_seed",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_legacy_assignment_rows_and_stopped_reassignments_follow_the_lead",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_live_approval_and_finish_fallbacks_respect_setup_scope_and_keep_all_plan_items",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_live_checks_observe_disabled_and_unavailable_runners_and_keep_variants_private",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_live_setup_and_active_work_survive_an_edit_and_discard",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_missing_title_and_omitted_rows_hold_the_whole_preview",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_one_plan_reports_real_work_and_unknown_authority_without_private_files",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_only_a_committed_regular_charter_can_confirm_a_selected_review",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_only_fresh_independent_evidence_for_the_actual_route_and_operator_counts",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_only_the_exact_story_heading_in_stories_can_supply_the_lane_and_review",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_program_project_and_named_preset_on_the_installed_command",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_registration_is_independent_of_candidate_files_and_drafts_disappear",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_required_video_and_loaded_checks_hold_only_the_story_missing_adapter_inputs",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_satisfied_approvals_and_a_renewed_request_follow_the_resolver",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_the_installed_setup_finds_its_record_and_refuses_ambiguity_and_redirects",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_verified_host_access_and_owner_only_files_are_required_for_readiness",
+          "tests.test_run_delivery_plan_preview.DeliveryRehearsalTests.test_zero_measurement_is_distinct_from_unavailable_and_an_incomplete_estimate",
+          "tests.test_run_delivery_plan_preview.PairedPresentationTests.test_an_extra_review_and_its_own_class_are_visible_even_with_the_same_executor",
+          "tests.test_run_delivery_plan_preview.PairedPresentationTests.test_dashboard_requires_the_trusted_installation_and_direct_session",
+          "tests.test_run_delivery_plan_preview.PairedPresentationTests.test_only_the_configured_lead_can_use_a_separate_install_of_the_same_generation",
+          "tests.test_run_delivery_plan_preview.PairedPresentationTests.test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent"
+        ]
+      }
+    },
+    "direct-2": {
+      "story": "V26-4169",
+      "modules": [
+        "tests.test_collab_colead",
+        "tests.test_lane_changes",
+        "tests.test_region_claims",
+        "tests.test_region_grants",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_waits"
+      ],
+      "seconds": 131,
+      "red": {
+        "tests.test_run_delivery_hosted": [
+          "tests.test_run_delivery_hosted.LifecycleTests.test_invalid_optional_config_preserves_core_copy_and_valid_hosted_identity"
+        ]
+      }
+    },
+    "direct-3": {
+      "story": "V26-4179",
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_planning_record"
+      ],
+      "seconds": 60,
+      "red": {}
+    },
+    "program-2": {
+      "story": "V26-4096",
+      "modules": [
+        "tests.test_delivery_views_adopter",
+        "tests.test_delivery_views_render",
+        "tests.test_orchestration_render",
+        "tests.test_run_delivery"
+      ],
+      "seconds": 662,
+      "red": {
+        "tests.test_delivery_views_adopter": [
+          "tests.test_delivery_views_adopter.OutsideAdopterTests.test_two_installed_adopters_publish_isolated_cuts_and_archive_status_without_credentials"
+        ]
+      }
+    },
+    "source-text-1": {
+      "story": "V26-4190",
+      "modules": [
+        "tests.test_run_delivery_peers"
+      ],
+      "seconds": 69,
+      "red": {
+        "tests.test_run_delivery_peers": [
+          "tests.test_run_delivery_peers.PeerWaitsTests.test_every_caller_of_the_merge_slot_says_what_it_holds_it_for"
+        ]
+      }
+    },
+    "source-text-2": {
+      "story": "V26-4190",
+      "modules": [
+        "tests.test_run_delivery_peers"
+      ],
+      "seconds": 70,
+      "red": {
+        "tests.test_run_delivery_peers": [
+          "tests.test_run_delivery_peers.PeerWaitsTests.test_every_caller_of_the_merge_slot_says_what_it_holds_it_for"
         ]
       }
     }
