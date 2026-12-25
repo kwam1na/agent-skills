@@ -1087,11 +1087,11 @@ class PassBoundTests(unittest.TestCase):
 
     def push(self, folder: Path, *held: dict) -> None:
         """A push of `folder`'s partition landing, as the shim logs it, holding the entries `held`: back once read."""
+        count = len(self.case.boundaries.pushes)  # before the write, which the reader may take at once
         with open(self.case.boundaries.log, "a") as out:
             out.write(json.dumps({"dir": os.path.realpath(folder), "at": time.time(), "push": "refs/agent-skills/FX-1/s",
                                   "origins": [[entry["origin"]["seat"], entry["origin"]["seq"]] for entry in held]})
                       + "\n")
-        count = len(self.case.boundaries.pushes)
         deadline = time.monotonic() + 10
         while len(self.case.boundaries.pushes) == count:
             self.assertLess(time.monotonic(), deadline, "the row never read the push")
