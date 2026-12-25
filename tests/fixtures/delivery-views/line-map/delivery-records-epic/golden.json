@@ -3578,6 +3578,24 @@
             "word": "Other update"
           }
         ]
+      },
+      "laneLines": {
+        "lane-skills": {
+          "story": "V26-2825",
+          "entry": 56
+        },
+        "lane-recorder": {
+          "story": "V26-2827",
+          "entry": 70
+        },
+        "lane-runs": {
+          "story": "V26-2832",
+          "entry": 63
+        },
+        "lane-history": {
+          "story": "V26-2826",
+          "entry": 42
+        }
       }
     },
     "delivery-runs": {

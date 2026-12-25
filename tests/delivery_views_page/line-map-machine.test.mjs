@@ -135,6 +135,8 @@ test("what frees the room is named with when, or that nobody knows when", async 
   };
   expect(await room((block) => { four(block); block.waiting[0].slots = 12; }))
     .toBe("Checks for APP-21 can start once four runs free their slots, expected in about 20m.");
+  expect(await room((block) => { four(block); block.running.forEach((claim) => { claim.expectedEnd = ago(1); }); block.waiting[0].slots = 12; }))
+    .toBe("Checks for APP-21 can start once four runs free their slots. Some of them have run past their usual time, so when that happens is unknown.");
   // Beside another with no end, the run that has the machine to itself is the one in the way.
   expect(await room((block) => { block.running[1].expectedEnd = null; block.running[1].exclusive = true; }))
     .toBe("Checks for APP-21 can't start until Merge APP-25 frees its three slots. It gave no expected end, so when that happens is unknown.");

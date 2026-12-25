@@ -1264,6 +1264,18 @@ class AcrossViewTests(unittest.TestCase):
             # So does the live server, whose read is the same record.
             self.assertEqual(render_state.LiveView(directory, None).read()["across"], shown["across"])
 
+    def test_the_live_server_s_read_carries_each_lane_s_line_and_the_built_in_views_document_none(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "state"
+            directory.mkdir()
+            (directory / "state.json").write_text(json.dumps(FIXED_STATE, indent=2) + "\n", encoding="utf-8")
+            entry = lambda number, kind, data, lane="lane-7": {"id": number, "at": f"2026-10-30T11:0{number}:00Z", "kind": kind, "lane": lane, "subject": "APP-1", "data": data}
+            entries = [entry(1, "lane.assigned", {"title": "One"}), entry(2, "lane.run.started", {"run": "r1", "kind": "check", "head": "a" * 40, "total": 2}),
+                       entry(3, "followup.filed", {"finding": "f1", "followup": "APP-9", "title": "Later"})]
+            (directory / "journal.jsonl").write_text("".join(json.dumps(each) + "\n" for each in entries), encoding="utf-8")
+            self.assertEqual(render_state.LiveView(directory, None).read()["laneLines"], {"lane-7": {"story": "APP-1", "entry": 2}})
+            self.assertNotIn("laneLines", render_state.with_story(render_state.show(directory), directory))
+
     def test_a_record_with_no_siblings_renders_as_before(self) -> None:
         document = {"state": FIXED_STATE, "journal": FIXED_JOURNAL}
         self.assertIsNone(render_state.across(document))
@@ -4128,6 +4140,31 @@ class LedgerWatchTests(unittest.TestCase):
                 pass_time(10)
                 self.assertEqual(len(drawn) - before, draws)
 
+    def test_a_run_s_file_alone_redraws_and_tells_the_page_within_ten_seconds_and_at_most_once_every_five(self) -> None:
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        folder, wrote = self.state_dir / render_state.LANE_RUNS_FOLDER, []
+        folder.mkdir()
+
+        def write(name: str = "APP-1.json") -> None:
+            wrote.append(name)
+            render_state._write_atomically(folder / name, json.dumps({"done": len(wrote)}).encode())
+        for name, move, draws in (("starts", write, 1), ("moves", write, 1), ("its lock", lambda: write("APP-1.lock"), 0),
+                                  ("goes", (folder / "APP-1.json").unlink, 1)):
+            with self.subTest(name):
+                before, told, began = len(drawn), view.runs_generation, view.clock()
+                move()
+                pass_time(10)
+                self.assertEqual((len(drawn) - before, view.runs_generation - told), (draws, draws))
+                if draws:
+                    self.assertLessEqual(drawn[-1] - began, render_state.LEDGER_PACE_SECONDS + render_state.LIVE_POLL_SECONDS)
+        # No entry was journaled and no claim made, and a file written at every look is drawn no oftener.
+        self.assertEqual(view.generation, 1)
+        before = len(drawn)
+        pass_time(30, write)
+        gaps = [later - earlier for earlier, later in zip(drawn[before:], drawn[before + 1:])]
+        self.assertTrue(len(gaps) >= 4 and all(5.0 <= gap <= 5.5 for gap in gaps), gaps)
+
     def test_a_look_for_another_reason_keeps_the_ledger_s_pace(self) -> None:
         view, drawn, pass_time = self.paced()
         pass_time(1)
@@ -4159,6 +4196,9 @@ class LedgerWatchTests(unittest.TestCase):
         self.assertFalse(view.drew_a_busy_ledger())
         with self.ledger.locked():
             render_state.LiveView(self.state_dir, None).look(None)
+        self.assertTrue(view.drew_a_busy_ledger())
+        # The markdown view says so alone, as for a delivery that has no other.
+        (self.state_dir / "delivery.html").unlink()
         self.assertTrue(view.drew_a_busy_ledger())
 
     def test_a_burst_of_claims_redraws_at_most_once_every_five_seconds_and_a_record_s_change_at_once(self) -> None:

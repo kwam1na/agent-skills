@@ -754,6 +754,36 @@ def with_waits(document: dict) -> dict:
         return document
 
 
+# What puts a lane on a story: its assignment, or a run of the story's gate or checks, as after a stop sent it back.
+LANE_STORY_KINDS = ("lane.assigned", "lane.run.started")
+
+
+def with_lane_lines(document: dict) -> dict:
+    """The record with ``laneLines``: per lane, its current story and the id of the latest entry about that story, by
+    the journal's order and never its clock, whose kind says something about the story's progress; the registry flags
+    the kinds that don't (``laneLine: false``). A view says that entry in the story's own words for it. A lane whose
+    story another lane has taken, or that was never put on one, has no line, and with none at all the record is left as
+    it is."""
+    if isinstance(document.get("laneLines"), dict):
+        return document
+    try:
+        kinds = narrator.journal_words.load_registry()["kinds"]
+        story_of, lane_of, latest = {}, {}, {}
+        for entry in document["journal"]:
+            kind, lane, subject = entry.get("kind"), entry.get("lane"), entry.get("subject")
+            if not isinstance(subject, str) or not subject:
+                continue
+            if kind in LANE_STORY_KINDS and isinstance(lane, str):
+                story_of[lane], lane_of[subject] = subject, lane
+            if kind in kinds and kinds[kind].get("laneLine") is not False:
+                latest[subject] = entry["id"]
+        lines = {lane: {"story": story, "entry": latest[story]} for lane, story in story_of.items()
+                 if lane_of[story] == lane and story in latest}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return document
+    return {**document, "laneLines": lines} if lines else document
+
+
 def _waits_by(document: dict, name: str) -> dict[str, list[str]]:
     """The sentences of a document's ``waits`` or ``waitedOn``, by the subject they are said under."""
     said: dict[str, list[str]] = {}
@@ -2073,6 +2103,8 @@ def _let_handlers_run() -> None:
 PLAN_FILE = "plan.json"  # The line map's plan chapter reads it; the record never names it.
 # A running lead-suite's progress, which its fullHealth replaces as each unit finishes: a change redraws the line map.
 SUITE_PROGRESS_FILE = "suite-progress.json"
+# The folder beside the record holding each story's run as it goes, `<KEY>.json`: run-delivery's `gate` and `check` write it.
+LANE_RUNS_FOLDER = "lane-runs"
 LIVE_POLL_SECONDS = 0.25
 # How often, at most, what moves without the record, the machine's claims, redraws the views.
 LEDGER_PACE_SECONDS = 5.0
@@ -2523,11 +2555,21 @@ class LiveView:
                 keys.append((path.name, stat.st_size, stat.st_mtime_ns))
         return tuple(keys)
 
+    def lane_runs_key(self) -> tuple:
+        """The files that say where each lane's run is, as names, sizes and times: what moves when a run starts, gets
+        further or ends. Never opened here; the lock beside each says nothing."""
+        keys = []
+        for path in sorted((self.directory / LANE_RUNS_FOLDER).glob("*.json")):
+            with contextlib.suppress(OSError):
+                stat = path.stat()
+                keys.append((path.name, stat.st_size, stat.st_mtime_ns))
+        return tuple(keys)
+
     def paced_key(self) -> tuple:
         """Everything that moves without the record and redraws the views at most once every `LEDGER_PACE_SECONDS`: the
-        ledger's claims, and the limits a live wait reports, for one core as only their moving matters. A further such
-        source joins this tuple, and nothing else."""
-        return self.ledger_key(), wait_limits(self.directory, 1)
+        ledger's claims, the limits a live wait reports, for one core as only their moving matters, and the lanes' runs.
+        A further such source joins this tuple, and nothing else."""
+        return self.ledger_key(), wait_limits(self.directory, 1), self.lane_runs_key()
 
     def paced_due(self) -> bool:
         return self.clock() - self.paced_at >= LEDGER_PACE_SECONDS and self.paced_key() != self.paced_seen
@@ -2553,7 +2595,9 @@ class LiveView:
     def read(self) -> dict | None:
         """The record, or None while it cannot be read: half-written, unreadable, or not yet there."""
         try:
-            return with_story(show(self.directory), self.directory)
+            # An open page takes each lane's line from here. A drawn line map works out its own, and the built-in views
+            # say none, so the document they are given has no `laneLines`.
+            return with_lane_lines(with_story(show(self.directory), self.directory))
         except (StateError, OSError, ValueError):
             return None
 

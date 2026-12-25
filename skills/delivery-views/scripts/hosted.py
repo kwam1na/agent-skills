@@ -846,9 +846,12 @@ def collect(inputs,arguments=None):
                     if summary is None:raise PublishError('source_invalid',transient=True)
                     runs[run_id]=summary
         # The same cut the local live view renders: its files view, read here as there.
+        # The lanes' runs are read here once, each file whole by its rename, and aren't in the inventory: one that moves
+        # while the cut is made never makes the cut start again.
         value=public.project(doc,runs,config,source_fingerprint='0'*64,program=program_link(directory,config['hosted']) if config['hosted'] else None,
               plan=render.read_plan_block(directory,doc),needs=render.read_needs_block(directory),
-              files=render.read_lane_changes_block(directory),repository=root)
+              files=render.read_lane_changes_block(directory),repository=root,
+              lane_runs=render.read_lane_runs_block(directory,doc))
         # Close the complete collection interval, including optional inputs and
         # payload construction, rather than verifying APIs before those reads.
         before=copy.deepcopy(trace)
@@ -868,7 +871,9 @@ def collect(inputs,arguments=None):
         return names
     value=public.capture(capture_root,inventory,cut)
     value['sourceFingerprint']=hashlib.sha256(public.encode([value['sourceFingerprint'],
-        [[list(args),answer] for args,answer in trace.items()]])).hexdigest()
+        [[list(args),answer] for args,answer in trace.items()],
+        # A cut with a run going is another cut each time the run gets further; one with none keeps its fingerprint.
+        *([value['laneRuns']] if 'laneRuns' in value else [])])).hexdigest()
     return value
 
 
@@ -1451,6 +1456,9 @@ def watch(arguments,inputs):
                                 terminal_done=True;break
                             continue
                     inventory=program_members(directory) if program else [directory/name for name in selected_files(directory)]
+                    # A lane's run moves without the record. It isn't in this signature: the cut each confirmation makes,
+                    # CONFIRM_SECONDS after the last, reads the run's file, so a change in it alone publishes then, and
+                    # never sooner.
                     signature=[(str(path),path.stat().st_mtime_ns,path.stat().st_size)
                                if path.exists() else (str(path),None) for path in inventory]
                     if signature!=previous:schedule.changed(now);previous=signature

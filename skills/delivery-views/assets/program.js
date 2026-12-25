@@ -766,6 +766,22 @@
     if (CLOSED_STATES.indexOf(line.state) < 0 || line.state === "On main" || !whom.length) { return null; }
     return { words: line.state + " · waiting on " + (whom.length > 1 ? whom.length + " people" : whom[0]), tone: "wait" };
   }
+  /**
+   * The lanes' runs going on a line, a phrase each: "APP-12 checking before hand-off · 31 of 52 · 1 failed · on
+   * tests.test_pay". A run on another machine has no count. On a stopped page each was running when last updated.
+   */
+  function runsOf(line) {
+    if (!running(line)) { return []; }
+    return list(drawnOf(line).runs).filter(function (run) { return isObject(run) && typeof run.story === "string"; }).map(function (run) {
+      var parts = [run.story + (run.kind === "gate" ? " running the gates" : " checking before hand-off")];
+      if (typeof run.done === "number" && typeof run.total === "number") { parts.push(run.done + " of " + run.total); }
+      if (run.failed > 0) { parts.push(run.failed + " failed"); }
+      if (typeof run.waiting === "string") { parts.push("waiting for room on the machine for " + run.waiting); }
+      else if (typeof run.check === "string") { parts.push("on " + run.check); }
+      if (clockStopped) { parts.push("running when last updated"); }
+      return { words: parts.join(" · "), failing: run.failed > 0 };
+    });
+  }
   /** A closed line's follow-up in words, "follow-up PH-9: 1 of 2 merged", ", stopped" when one stopped; else null. */
   function followUpOf(line) {
     var follow = line.followUp;
@@ -928,6 +944,7 @@
     var follow = followUpOf(line);
     if (follow) { who.appendChild(el("span", "mark-follow-up", follow)); }
     var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "  ", title), who);
+    runsOf(line).forEach(function (run) { name.appendChild(el("span", "line-run" + (run.failing ? " failing" : ""), run.words)); });
     var phrase = releaseWaitOf(line) || phraseOf(line);
     add(row, pick, name, storiesOf(line), add(el("div", "line-facts " + phrase.tone), el("span", "line-state", phrase.words)));
     return row;

@@ -774,6 +774,7 @@ function seedDOM(window: JSDOM["window"], body: PublicProjection) {
     plan: body.plan,
     needs: body.needs,
     files: body.files,
+    "lane-runs": (body as unknown as Record<string, unknown>).laneRuns,
     "left-open": body.leftOpen,
     integration: body.integration,
   })) {
@@ -984,6 +985,72 @@ describe("the hosted page draws what the local page draws", () => {
       await store.poll();
       await vi.waitFor(() => expect(words()).toContain("Work A was left stopped"));
       expect(dom.window.document.querySelector(".left-open .ah")!.textContent).toBe("What it left open");
+    } finally {
+      dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+      dom.window.close();
+    }
+  });
+  it("draws a lane's run from the viewer's seed and its store's pushes, as the local page does: its count, check in hand and failing tests", async () => {
+    const assets = JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as
+      { renderer: string; viewer: string };
+    const run = "4f1d0c6a7b2e4b7c9a3d5e6f70819203";
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+    /** One story in lane 1's hands with its run going, `done` checks in, one of them failed. */
+    const going = (done: number, ended = false) => {
+      const body = fullRecord() as PublicProjection & Record<string, any>;
+      const state = body.document.state as Record<string, any>;
+      const journal = body.document.journal as Record<string, any>[];
+      state.queue = [];
+      state.planned = [{ subject: "A", title: "Work A", lane: "lane-1", stage: "building" }];
+      state.lanes = [{ id: "lane-1", title: "Lane one", focus: "", state: "working", waitingOn: null, since: null }];
+      state.meta.updatedAt = ago(1);
+      const entry = journal.length + 500;
+      journal.push({ id: entry, at: ago(20), kind: "lane.run.started", lane: "lane-1", subject: "A",
+        data: { run, kind: "check", head: "a".repeat(40), total: 5 } });
+      if (ended) journal.push({ id: entry + 1, at: ago(1), kind: "lane.run.finished", lane: "lane-1", subject: "A", answers: [entry],
+        data: { run, kind: "check", head: "a".repeat(40), result: "passed", results: [{ check: "lint", result: "passed", seconds: 2 }] } });
+      const story = (body.document as Record<string, any>).story;
+      for (const [id, head] of [[entry, "The lane's checks began on A"], ...(ended ? [[entry + 1, "The lane's checks passed on A"]] : [])]) {
+        story.beats.push({ ...story.beats.find((beat: any) => beat.form === "entry"), id: `run-${id}`, entry: id, entries: [id], words: { head, line: "" } });
+      }
+      (body.document as Record<string, any>).laneLines = { "lane-1": { story: "A", entry: ended ? entry + 1 : entry } };
+      if (!ended) body.laneRuns = { A: { run, total: 5, done, preparing: false, startedAt: ago(20), advancedAt: ago(1),
+        results: [{ check: "tests.test_pay", result: "failed", seconds: 61.5, failing: ["tests.test_pay.CardTests.test_declined"], more: 2 }],
+        check: { id: "tests.test_cart", startedAt: ago(1), usualSeconds: 300 } } };
+      projection(body);
+      return body;
+    };
+    let served = await revision(1, going(3));
+    const dom = testDOM();
+    Object.assign(dom.window, {
+      fetch: async (url: string) => url.endsWith("/current") ? Response.json(served.meta)
+        : new Response(served.bytes, { headers: { "Content-Type": "application/json" } }),
+    });
+    const line = () => dom.window.document.querySelector(".person .doing")?.textContent ?? "";
+    try {
+      dom.window.eval(assets.viewer);
+      await vi.waitFor(() => expect(Reflect.get(dom.window, "deliveryStateStore")).toBeDefined());
+      const store = Reflect.get(dom.window, "deliveryStateStore") as ReturnType<typeof createViewStore>;
+      dom.window.eval(assets.renderer);
+      await vi.waitFor(() => expect(line()).toBe("Checking before hand-off · 3 of 5 · 1 failed · on tests.test_cart"));
+      const local = drawn(served.body, false);
+      try {
+        expect(line()).toBe(local.window.document.querySelector(".person .doing")!.textContent);
+      } finally {
+        local.window.close();
+      }
+      dom.window.document.querySelector<HTMLElement>('[data-subject="A"]')!.click();
+      const section = () => dom.window.document.querySelector("#detail .d-lane-run");
+      expect(section()!.querySelector(".now-failure-id")!.textContent).toBe("tests.test_pay.CardTests.test_declined");
+      expect(section()!.querySelector(".now-failures-more")!.textContent).toBe("and 2 more");
+      // Its count moves with a push that changes nothing else, and goes with the run.
+      served = await revision(2, going(4));
+      await store.poll();
+      await vi.waitFor(() => expect(line()).toContain("4 of 5"));
+      served = await revision(3, going(4, true));
+      await store.poll();
+      await vi.waitFor(() => expect(line()).toContain("checks passed"));
+      expect(line()).not.toContain("of 5");
     } finally {
       dom.window.dispatchEvent(new dom.window.Event("pagehide"));
       dom.window.close();
