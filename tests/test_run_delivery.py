@@ -15621,7 +15621,10 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
                 time.sleep(0.01)
             since = datetime.datetime.strptime(json.loads(waiter.read_text())["since"], "%Y-%m-%dT%H:%M:%S.%fZ")
             while waiter.exists():
-                self.assertLess(time.monotonic(), deadline, "the writer never gave up its wait for the slot")
+                if time.monotonic() > deadline:
+                    # Stopped here: leaving the block would wait on a writer that waits for the slot forever.
+                    upgrading.kill()
+                    self.fail("the writer never gave up its wait for the slot")
                 time.sleep(0.02)
             gave_up = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
             out, _ = upgrading.communicate(timeout=60)
