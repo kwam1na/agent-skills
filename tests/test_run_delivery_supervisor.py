@@ -495,8 +495,10 @@ class SupervisorLogWithTests(unittest.TestCase):
                 log.unlink(missing_ok=True)
                 if text is not None:
                     log.write_text(text)
+                started = time.monotonic()
                 with self.assertRaises(AssertionError) as caught:
                     supervisor_log_with(fx, wanted, 0.1)
+                self.assertLess(time.monotonic() - started, 5, "it didn't keep to its bound")
                 self.assertEqual(str(caught.exception),
                                  f"{log} didn't say {wanted!r} within 0.1s; it held:\n{text or ''}")
         log.write_text("http://127.0.0.1:2/\n")
