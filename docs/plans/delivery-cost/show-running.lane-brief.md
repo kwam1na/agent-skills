@@ -56,7 +56,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 | Lane | Stories | Owns |
 | --- | --- | --- |
 | lane-1 | V26-4300, V26-4415, V26-4446, V26-4457 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_run_delivery_hooks.py`, `catalog.json`, `skills/orchestrate-work/references/schemas.json` |
-| lane-2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459 | `skills/delivery-views/*`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/*`, `tests/delivery_views_page/*`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `provenance.lock.json`, `tests/test_delivery_views_snapshots.py` |
+| lane-2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459, V26-4447 | `skills/delivery-views/*`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/*`, `tests/delivery_views_page/*`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `provenance.lock.json`, `tests/test_delivery_views_snapshots.py` |
 
 | Story | Label | Pinned request patterns | In-app checks its hand-off needs |
 | --- | --- | --- | --- |
@@ -70,6 +70,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 | V26-4457 | V26-4457 | - | none |
 | V26-4458 | V26-4458 | - | none |
 | V26-4459 | V26-4459 | - | none |
+| V26-4447 | V26-4447 | - | none |
 
 ## The focused lane profile
 

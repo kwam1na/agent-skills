@@ -125,6 +125,15 @@ Read from main at `fafc5cf7`.
    and a current list never goes stale under a long run. Every running time on
     the line map and the hub reads it. A run then says "running when last updated", its mark is still, and the sentence
     under Now agrees. The page's own age keeps the reader's clock, and the clocks resume when an update arrives.
+13. **A call names the plan decision it acts on.** Added on 2026-12-25 with V26-4447, whose canvas left the record open.
+    - `decision.recorded` gains three optional facts: `decides`, the plan decisions' numbers; `outcome`, one of `settled`,
+      `changed`, `not-met` and `widened`; and `by`, `lead` or `operator`. `lead-decide` takes them as `--decides N`,
+      `--outcome` and `--by`, and refuses a number the plan doesn't have. An entry with no `by` names no decider.
+    - A decision was kept for the operator when an item under the plan's `## Approval handoffs` names it as "decision N".
+      The plan's data says so, and no view parses the prose.
+    - The view attaches a call only through `decides`, never by reading its text. A record from before these facts shows
+      its decisions with no tags, and its superseded headings with what, why and when.
+    - "Changed since you approved it" has a row for each superseded heading and each plan decision with a `changed` call.
 
 ## Out of scope
 
@@ -166,7 +175,7 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
 | 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
-| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
+| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459, V26-4447 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
 
@@ -386,7 +395,38 @@ Done when:
 
 ### V26-4447. Show the plan's decisions, and every change and call made on them, on the plan chapter
 
-Lane 2, tier 1, after V26-4270 and V26-4457. Added mid-delivery: The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.
+Lane 2, tier 1, after V26-4270 and V26-4457. Test-first. Files: `skills/delivery-views/`,
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`,
+`skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`,
+`tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`,
+`tests/test_orchestration_render.py`, `tests/test_run_delivery.py`, `tests/test_journal_kinds.py` and
+`tests/fixtures/journal-kinds/vectors.json`.
+
+Added on 2026-12-25 by the operator. A changed part of the plan reads "Superseded by decision 7", a journal number, and
+the plan's own decisions stop showing once it is approved. It comes after lane 1's last story, whose files it edits.
+Decision 13 settles the record. The ticket's canvas settles the page, in the Line Map's own tokens:
+
+- **On landing:** under the title, one line names a call kept for the operator that the lead made, with "Review it".
+  "Changed since you approved it" follows: a row for each part, with its name, what is true now, why beneath it, and the
+  date. A row that moved an operator's call to the lead carries a 7px dot in the wait colour.
+- **A row, opened:** "Plan said", "Why" and "Then", the later calls that act on it, and last who, when and "in the story".
+- **The Decisions fold:** a count, how many have calls since approval, and "Open all" or "Close all". A closed decision
+  shows its number, title and tag, such as "Settled · Dec 25". An open one shows its rule, then each call on a 2px ink
+  rule at its left.
+- **A call kept for the operator and made by the lead** starts open, in a panel with a wait-colour rule and wash, headed
+  "Kept for you in the plan · made by the lead".
+- **Type:** the title in the display serif, all else in the sans face. Names and calls are 15px and 14px, rules and
+  reasons the quieter ink at 14px, and tags, dates and bylines the muted ink at 12px or 13px.
+
+Done when:
+
+- a superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number;
+- every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced;
+- a call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story;
+- a call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title;
+- routine tool-recorded decisions do not appear on the plan chapter;
+- every case is pinned in the delivery views' page tests, with the Line Map tokens.
 
 ## Shared resources
 
@@ -416,6 +456,8 @@ older service refuses them. The release notes give adopters with their own hoste
 - V26-4457: `tests.test_program_view`, `tests.test_program_state` and `tests.test_delivery_views_page`.
 - V26-4458: `tests.test_delivery_views_snapshots` and `tests.test_program_view`.
 - V26-4459: `tests.test_program_view` and `tests.test_program_state`.
+- V26-4447: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`, `tests.test_orchestration_render`,
+  `tests.test_delivery_views_hosted_projection`, `tests.test_run_delivery` and `tests.test_journal_kinds`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 
