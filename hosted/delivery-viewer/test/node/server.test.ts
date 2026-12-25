@@ -16,7 +16,8 @@ import { RENDERER, digest } from '../../src/protocol';
 import { FileBlobs, realFiles, type BlobFiles } from '../../src/node/file-blobs';
 import { createNodeServer, type Limits } from '../../src/node/http';
 import { cases } from '../fixtures.generated';
-import { builtNode, credentials, startNode } from '../launcher.mjs';
+import { builtNode, credentials, publishers, startNode } from '../launcher.mjs';
+import { main } from '../../src/node/main';
 import { withStores } from './stores';
 
 const REPO = 'repo-node';
@@ -237,25 +238,44 @@ describe.runIf(existsSync(builtNode))('the built portable server', () => {
     nodeArgs: ['--import', new URL('./signal-self.mjs', import.meta.url).href],
     env: { SIGNAL_SELF: signal, SIGNAL_AT: at },
   });
-  const outcome = (started: Promise<{ exited: Promise<unknown> }>) =>
-    started.then(running => running.exited, (error: { code: number | null; signal: string | null }) => ({ code: error.code, signal: error.signal }));
 
   it('exits 0 on a SIGTERM or SIGINT sent the moment it announces it is listening', async () => {
     for (const signal of ['SIGTERM', 'SIGINT']) {
-      expect([signal, await outcome(startNode(signalSelf(signal, 'announce')))]).toEqual([signal, { code: 0, signal: null }]);
+      const running = await startNode(signalSelf(signal, 'announce'));
+      expect([signal, await running.exited]).toEqual([signal, { code: 0, signal: null }]);
     }
   });
 
-  // Guards against a signal during start-up taking the default action, or leaving the data directory held: the
-  // handlers are in before the data directory opens, so start-up finishes and the server then closes it.
+  // Guards against a signal during start-up taking the default action, or ending the process without closing what
+  // start-up opened: the handlers are in before the data directory opens, so start-up finishes, announces, and the
+  // server then closes its database before it exits. The OS would drop the lock of a process that only exited, so the
+  // second server alone can't show the close; the preload's line does.
   it('exits 0 on a signal during start-up, closing the data directory so a second server opens it at once', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'hosted-node-'));
     try {
-      expect(await outcome(startNode({ dataDir, ...signalSelf('SIGTERM', 'listen') }))).toEqual({ code: 0, signal: null });
+      const early = await startNode({ dataDir, ...signalSelf('SIGTERM', 'listen') });
+      expect(await early.exited).toEqual({ code: 0, signal: null });
+      expect(early.stderr()).toContain('signal-self: database closed');
       const next = await startNode({ dataDir });
       try { expect((await fetch(`${next.origin}/`)).status).toBe(404); }
       finally { expect(await next.stop('SIGTERM')).toEqual({ code: 0, signal: null }); }
     } finally { rmSync(dataDir, { recursive: true, force: true }); }
+  });
+
+  // Guards against a failed start-up leaving its stop handlers behind, which an in-process caller of `main` would then
+  // carry into its next start.
+  it('removes its signal handlers when start-up fails', async () => {
+    const held = await startNode();
+    try {
+      const before = [process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')];
+      const quiet = process.stderr.write;
+      process.stderr.write = (() => true) as typeof process.stderr.write;
+      let code: number;
+      try { code = await main([], { DATA_DIR: held.dataDir, PORT: '0', PUBLISHERS: publishers() }); }
+      finally { process.stderr.write = quiet; }
+      expect(code).toBe(1);
+      expect([process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')]).toEqual(before);
+    } finally { await held.dispose(); }
   });
 
   it('restarts after a kill with its second commit as the view', async () => {
