@@ -9896,6 +9896,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         branch's bytes of it with the join."""
         fx = self.fixture()
         m = fx.main
+        # Before git 2.48 a fetch leaves origin/HEAD unset, and the origin was empty when this clone was made.
+        sh("git", "remote", "set-head", "origin", "main", cwd=m)
         binding = doctor_binding()
         binding["bases"] = ["integrate/*"]
         del binding["state"]["trackerSnapshot"]
@@ -15313,6 +15315,8 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         checkout's tracking ref lags until the close fetches it. What lead-close said."""
         fx, _, _ = self.fixture()
         m = fx.main
+        # Before git 2.48 a fetch leaves origin/HEAD unset, and the origin was empty when this clone was made.
+        sh("git", "remote", "set-head", "origin", "main", cwd=m)
         sh("git", "checkout", "-q", "main", cwd=m)
         lead = m / "lanes/FX-1"
         sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=m)

@@ -61,5 +61,12 @@
         ".agents/orchestration.json"
       ]
     }
-  ]
+  ],
+  "baseMove": {
+    "provenanceWriter": [
+      "python3",
+      "-B",
+      "scripts/update-provenance.py"
+    ]
+  }
 }
