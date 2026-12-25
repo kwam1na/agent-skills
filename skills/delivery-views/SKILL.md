@@ -667,7 +667,8 @@ the attention list:
 - **unlisted:** a line no Epics row names, drawn after the table's lines from a
   delivery that claims the program (`listed: false`), with `why`, worded "Not
   in the Epics table: KEY's record claims … but no Epics row names KEY". It
-  sits beside the line's other marks, whatever its state.
+  sits beside the line's other marks, whatever its state. The program plan's
+  own planning card, from previewing that plan, is no member and draws no line.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting

@@ -2228,6 +2228,19 @@ ADL_TEXT = """# Admin data layer
 | 3 | [SHFT-7750](7750.md): Three | c | 2 | integration-SHFT-7691 |
 | 4 | Later | d | 3 | |
 """
+# The delivery-cost program's shape: four keyed lines, two title-only rows, and a line after the table's for another
+# plan's planning card, which is a member with no key.
+KEYLESS_ROWS = ADL_TEXT + "| 5 | [SHFT-7760](7760.md): Five | e | 3 | |\n| 6 | Last | f | 5 | |\n"
+KEYLESS_CLAIM = {"key": None, "plan": "docs/plans/adl/later.md", "slug": "later", "source": "card", "phase": "planning",
+                 "page": None, "path": "/hub/members/later"}
+UNKEYED = """# Admin data layer
+
+## Epics
+
+| # | Epic | Scope | Depends on |
+| --- | --- | --- | --- |
+| 1 | Later | a | none |
+"""
 
 
 class ProgramSnapshotCase(SnapshotCase):
@@ -2254,10 +2267,10 @@ class ProgramSnapshotCase(SnapshotCase):
                       "SHFT-7691": {"source": "record", "path": str(self.live)}}
         self.write_program()
 
-    def write_program(self) -> None:
-        files = {f"docs/plans/adl/{number}.md": "# plan\n" for number in ("7683", "7691", "7750")}
+    def write_program(self, text: str = ADL_TEXT, claims: tuple = ()) -> dict:
+        files = {f"docs/plans/adl/{number}.md": "# plan\n" for number in ("7683", "7691", "7750", "7760")}
         document = snapshot.program_model.build(
-            ADL_PLAN, ADL_TEXT, others={}, updated="2026-10-22T11:00:00Z",
+            ADL_PLAN, text, others={}, updated="2026-10-22T11:00:00Z", claims=claims,
             find=lambda key, plan: self.found.get(key, {"source": "plan" if plan else "none"}),
             # Each member's facts as its folder holds them: an unreadable record would be drawn plan-side, with no
             # start for the since time.
@@ -2268,6 +2281,19 @@ class ProgramSnapshotCase(SnapshotCase):
         folder = self.root / ".orchestration/program/adl"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "program.json").write_text(json.dumps(document), encoding="utf-8")
+        return document
+
+    def reads_nothing_without_a_keyed_member(self) -> None:
+        """A program whose lines all lack a key prints a valid snapshot with no ships, and asks its forge nothing, with
+        a since time given or not."""
+        document = self.write_program(UNKEYED, (KEYLESS_CLAIM,))
+        self.assertEqual([(line["key"], line["member"]) for line in document["lines"]], [(None, False), (None, True)])
+        for since in ((), ("--since", "2026-10-21T00:00:00Z")):
+            with self.subTest(since=since):
+                transport = Transport()
+                code, out, err = self.run_kind(self.args(*since), transport, self.environ, cwd=self.root)
+                self.assertEqual((code, transport.requests), (0, []), err)
+                self.assertEqual(self.checked(out), {"takenAt": NOW, "source": "forge", "items": [], "ships": []})
 
     def checked(self, out: str, parent: str | None = None) -> dict:
         document = super().checked(out, parent)
@@ -2324,6 +2350,21 @@ class GithubShipTests(ProgramSnapshotCase):
             "SHFT-7683": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
             "SHFT-7691": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
             "SHFT-7750": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}})
+
+    def test_a_keyless_member_leaves_the_keyed_ones_their_ships(self) -> None:
+        document = self.write_program(KEYLESS_ROWS, (KEYLESS_CLAIM,))
+        self.assertEqual([(line["key"], line["member"]) for line in document["lines"]],
+                         [("SHFT-7683", True), ("SHFT-7691", True), ("SHFT-7750", True), (None, False),
+                          ("SHFT-7760", True), (None, False), (None, True)])
+        pulls = [gh_pull(10, "ship/SHFT-7760", "main"), gh_pull(11, "ship/None", "main"), *self.pulls()]
+        code, out, err = self.run_kind(self.args(), self.transport(pulls), self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([ship["sourceBranch"] for ship in self.checked(out)["ships"]],
+                         ["ship/SHFT-7683", "ship/SHFT-7683-old", "ship/SHFT-7691-main", "ship/SHFT-7750",
+                          "ship/SHFT-7750-main", "ship/SHFT-7760"])
+
+    def test_a_program_with_no_keyed_member_reads_nothing(self) -> None:
+        self.reads_nothing_without_a_keyed_member()
 
     def test_an_archived_members_start_feeds_the_since_time_as_a_live_ones_does(self) -> None:
         # The archive's first entry is the earliest: the listing stops only before it.
@@ -2481,6 +2522,9 @@ class BitbucketShipTests(ProgramSnapshotCase):
         code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual([ship["key"] for ship in json.loads(out)["ships"]], ["SHFT-7683"])
+
+    def test_a_program_with_no_keyed_member_reads_nothing(self) -> None:
+        self.reads_nothing_without_a_keyed_member()
 
     def test_a_main_branch_the_repository_does_not_name_is_refused(self) -> None:
         transport = Transport((BB_REPO, 200, {"mainbranch": None}))

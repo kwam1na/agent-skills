@@ -358,6 +358,39 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(len(doc["lines"]), 2)
         self.assertEqual(self.counts(doc), {"complete": True, "listed": 2, "unlisted": 0, "unfound": 0, "stale": 0})
 
+    def test_the_program_plan_s_own_planning_card_is_no_member_and_another_plan_s_still_is(self) -> None:
+        # The delivery-cost program's shape: six rows, two with no key, and the card its own plan's preview published.
+        text = table(*(f"| {n} | [PH-{n}](PH-{n}.md): Epic {n} | s | none |" if n not in (2, 6) else
+                       f"| {n} | Epic {n} | s | none |" for n in range(1, 7)))
+        keys = ("PH-1", "PH-3", "PH-4", "PH-5")
+        repo = Repository({PLAN: text, **{f"{FOLDER}/{key}.md": "# Epic\n" for key in keys}},
+                          {key: {"source": "record", "path": f"/r/{key}/state"} for key in keys})
+        own = {"key": None, "plan": PLAN, "slug": "data-layer", "source": "card", "phase": "planning", "page": HOSTED,
+               "path": "/hub/members/data-layer"}
+        other = {**own, "plan": f"{FOLDER}/later.md", "slug": "later", "path": "/hub/members/later"}
+        plain = repo.build(text)
+        self.assertEqual(self.counts(plain), {"complete": True, "listed": 4, "unlisted": 0, "unfound": 0, "stale": 0})
+        # With its own card the program reads as it does without: its lines, its counts, its warnings, its membership.
+        self.assertEqual(repo.build(text, claims=[own]), plain)
+        # A plan or a delivery no row names is drawn and marked, its number unmoved by the program's own card.
+        keyed = {"key": "PH-8", "plan": PLAN, "slug": "data-layer", "source": "record", "path": "/r/PH-8/state"}
+        for claim, title, named in (
+                (other, "later.md", f"the card of {FOLDER}/later.md claims {PLAN} but no Epics row names or links "
+                                    f"{FOLDER}/later.md"),
+                (keyed, "PH-8", f"PH-8's record claims {PLAN} but no Epics row names PH-8"),
+                # Neither its card nor its file name is what leaves the program's own out: no key and its whole path are.
+                ({**own, "key": "PH-8"}, "PH-8", f"PH-8's card claims {PLAN} but no Epics row names PH-8"),
+                ({**own, "plan": f"{FOLDER}/part/plan.md"}, "plan.md",
+                 f"the card of {FOLDER}/part/plan.md claims {PLAN} but no Epics row names or links "
+                 f"{FOLDER}/part/plan.md")):
+            with self.subTest(why=named):
+                doc = repo.build(text, claims=[own, claim])
+                self.assertEqual([(line["row"], line["title"], line["member"], line["marks"])
+                                  for line in doc["lines"][6:]],
+                                 [(7, title, True, [{"kind": "unlisted", "why": named}])])
+                self.assertEqual(self.counts(doc),
+                                 {"complete": False, "listed": 4, "unlisted": 1, "unfound": 0, "stale": 0})
+
     def test_a_claim_for_another_program_leaves_its_row_as_it_reads_and_is_a_problem_naming_both(self) -> None:
         doc, plain = membership("foreign"), membership("linked")
         program.validate(copy.deepcopy(doc))
@@ -580,6 +613,36 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]), ("Releasing", "2 lines closed; 1 in QA."))
         # A member with no release from its ship pull requests: no release, whatever its state.
         self.assertIsNone(lines[3]["release"])
+
+    def test_a_keyed_member_on_the_default_branch_reads_so_beside_lines_with_no_key(self) -> None:
+        # The hub's round: the document it wrote, the forge snapshot taken from it, and the document built again. A
+        # planning card whose plan no row links is a member with no key, and ADMIN's row 4 a line with none.
+        from tests import test_delivery_views_snapshots as forge
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "journal.jsonl").write_text(json.dumps({"at": "2026-12-01T08:00:00Z", "id": 1}) + "\n")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "archive", "path": str(folder)}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
+        claims = [{"key": None, "plan": f"{FOLDER}/PH-9-later.md", "slug": "later", "source": "card",
+                   "phase": "planning", "page": None, "path": "/hub/members/later"}]
+        doc = repo.build(claims=claims)
+        self.assertEqual([(line["key"], line["member"], line["state"]) for line in doc["lines"]][-2:],
+                         [(None, False, "Proposed"), (None, True, "Planning")])
+        self.assertEqual(by_row(doc)[1]["state"], "Closed")
+        (folder / "program.json").write_text(json.dumps(doc))
+        transport = forge.Transport(
+            (forge.GH_REPO, 200, {"default_branch": "main"}),
+            (forge.GH_REPO + "/pulls?", 200, [forge.gh_pull(1, "ship/PH-1-main", "main",
+                                                            created="2026-12-02T09:00:00Z")]))
+        with unittest.mock.patch.dict("os.environ", {"AGENT_SKILLS_MACHINE_DIR": str(folder / "machine")}):
+            code, out, err = forge.snapshot.run(
+                ["--kind", "github", "--owner", "example-org", "--repo", "example-repo", "--program",
+                 str(folder / "program.json"), "--subject-pattern", "PH-[0-9]+", "--token-env", "GITHUB_TOKEN"],
+                environ={"GITHUB_TOKEN": forge.TOKEN}, transport=transport)
+        self.assertEqual((code, err, transport.mismatches), (0, "", []))
+        repo.releases = forge.snapshot.releases_of(json.loads(out), ["PH-1", "PH-2", "PH-3"])
+        line = by_row(repo.build(claims=claims))[1]
+        self.assertEqual((line["state"], line["release"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}))
 
     def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_asks_the_operator_to_merge(self):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},

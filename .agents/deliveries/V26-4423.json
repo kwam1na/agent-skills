@@ -320,6 +320,138 @@
       "after": [
         "V26-4415"
       ]
+    },
+    "V26-4457": {
+      "title": "Read a member's hosted page under a client name of its own, and say on its row when the read is refused",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4457-1",
+          "text": "A member's page is read from a server that refuses Python's default client name, and its row shows the page's own count and state."
+        },
+        {
+          "id": "v26-4457-2",
+          "text": "The client name is the same on every machine and holds no user, host or repository name."
+        },
+        {
+          "id": "v26-4457-3",
+          "text": "A read refused with a status names that status in `program-view`'s warning."
+        },
+        {
+          "id": "v26-4457-4",
+          "text": "A row standing on its member's card, or on an earlier copy, because the page couldn't be read says so on the hub, with the reason and the time its facts are from."
+        }
+      ],
+      "after": [
+        "V26-4446"
+      ]
+    },
+    "V26-4458": {
+      "title": "Take a program's forge snapshot while some of its rows have no key",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4458-1",
+          "text": "A program with keyed and keyless member lines gets a forge snapshot that covers each keyed one."
+        },
+        {
+          "id": "v26-4458-2",
+          "text": "A program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them."
+        },
+        {
+          "id": "v26-4458-3",
+          "text": "A keyed member that has reached the default branch reads so on the hub while other lines have no key."
+        }
+      ]
+    },
+    "V26-4459": {
+      "title": "Don't list a program plan as one of its own epics",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.",
+      "criteria": [
+        {
+          "id": "v26-4459-1",
+          "text": "A program whose own planning card claims it draws only its table's rows and its real members, and counts only those."
+        },
+        {
+          "id": "v26-4459-2",
+          "text": "With nothing else unplaced, that program's membership reads complete."
+        },
+        {
+          "id": "v26-4459-3",
+          "text": "A member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table."
+        }
+      ],
+      "after": [
+        "V26-4458"
+      ]
+    },
+    "V26-4447": {
+      "title": "Show the plan's decisions, and every change and call made on them, on the plan chapter",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.",
+      "criteria": [
+        {
+          "id": "v26-4447-1",
+          "text": "A superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number."
+        },
+        {
+          "id": "v26-4447-2",
+          "text": "Every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced."
+        },
+        {
+          "id": "v26-4447-3",
+          "text": "A call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story."
+        },
+        {
+          "id": "v26-4447-4",
+          "text": "A call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title."
+        },
+        {
+          "id": "v26-4447-5",
+          "text": "Routine tool-recorded decisions do not appear on the plan chapter."
+        },
+        {
+          "id": "v26-4447-6",
+          "text": "Every case is pinned in the delivery views' page tests, with the Line Map tokens."
+        }
+      ],
+      "after": [
+        "V26-4270",
+        "V26-4460"
+      ]
+    },
+    "V26-4460": {
+      "title": "Show a delivery on main from its own record, whatever its last branch was called",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.",
+      "criteria": [
+        {
+          "id": "v26-4460-1",
+          "text": "A closed member whose record says it landed on the repository's default branch reads On main, whatever its branch was called and with no ship pull request."
+        },
+        {
+          "id": "v26-4460-2",
+          "text": "A landing on any other target doesn't read On main."
+        },
+        {
+          "id": "v26-4460-3",
+          "text": "A landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date."
+        },
+        {
+          "id": "v26-4460-4",
+          "text": "A member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this change reads right."
+        },
+        {
+          "id": "v26-4460-5",
+          "text": "A member with ship pull requests reads as it does today, In QA and waiting ones included."
+        }
+      ],
+      "after": [
+        "V26-4457"
+      ]
     }
   },
   "finish": [
@@ -446,6 +578,50 @@
         "proofs": []
       },
       "at": "2026-12-25T10:03:02.018480Z"
+    },
+    {
+      "id": "finish-10",
+      "text": "A member running on another machine shows its own page's count on the program page, or says why it can't, and a program with rows that have no key still learns which members have reached the default branch.",
+      "label": "The program page is true to each member",
+      "covers": {
+        "criteria": [
+          "v26-4457-1",
+          "v26-4457-4",
+          "v26-4458-1",
+          "v26-4458-3"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T15:48:16.683474Z"
+    },
+    {
+      "id": "finish-11",
+      "text": "After approval the plan chapter shows every plan decision with each call made on it, and names any call kept for the operator that the lead made.",
+      "label": "The plan chapter keeps its decisions",
+      "covers": {
+        "criteria": [
+          "v26-4447-1",
+          "v26-4447-2",
+          "v26-4447-3",
+          "v26-4447-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T16:16:18.044235Z"
+    },
+    {
+      "id": "finish-12",
+      "text": "A delivery that landed on the default branch reads On main on the program page, whatever its last branch was called.",
+      "label": "A landed delivery reads On main",
+      "covers": {
+        "criteria": [
+          "v26-4460-1",
+          "v26-4460-3",
+          "v26-4460-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T17:23:28.347699Z"
     }
   ],
   "authority": {
