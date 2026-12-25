@@ -1004,11 +1004,22 @@ class ReachBoundTests(unittest.TestCase):
         self.assertIn("the late merge reaches b: no candidate.merged reached", self.case.misses[0])
         with self.assertRaisesRegex(AssertionError, "the late merge reaches b: no candidate.merged reached .* within 0.5s"):
             self.case.judged()
-        # One that never comes fails at the backstop, by name.
+        # One that never comes fails at the backstop, by name: in a thread of its own, so a wait with no backstop fails
+        # this row rather than holding it.
         self.write(self.case.b, [])
-        with self.assertRaisesRegex(AssertionError, "the lost merge reaches b: no candidate.merged reached .* within the "
-                                                    "2s backstop"):
-            self.case.reaches(self.case.b, "candidate.merged", "the lost merge reaches b")
+        raised = []
+
+        def lost() -> None:
+            try:
+                self.case.reaches(self.case.b, "candidate.merged", "the lost merge reaches b")
+            except AssertionError as error:
+                raised.append(str(error))
+        waiting = threading.Thread(target=lost, daemon=True)
+        waiting.start()
+        waiting.join(10)
+        self.assertFalse(waiting.is_alive(), "the reach that never came was still waiting 10s on, past its 2s backstop")
+        self.assertEqual(len(raised), 1)
+        self.assertRegex(raised[0], "the lost merge reaches b: no candidate.merged reached .* within the 2s backstop")
 
     def test_the_shim_marks_a_sync_loop_s_start_and_each_of_its_poll_passes(self) -> None:
         tmp = self.case.passes_log.parent
