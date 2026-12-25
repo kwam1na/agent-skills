@@ -491,6 +491,21 @@
         "proofs": []
       },
       "at": "2026-12-25T10:03:02.018480Z"
+    },
+    {
+      "id": "finish-10",
+      "text": "A member running on another machine shows its own page's count on the program page, or says why it can't, and a program with rows that have no key still learns which members have reached the default branch.",
+      "label": "The program page is true to each member",
+      "covers": {
+        "criteria": [
+          "v26-4457-1",
+          "v26-4457-4",
+          "v26-4458-1",
+          "v26-4458-3"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T15:48:16.683474Z"
     }
   ],
   "authority": {
