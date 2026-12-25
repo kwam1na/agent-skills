@@ -479,11 +479,21 @@ class LostUnitTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         (self.root / "suite").mkdir()
         (self.root / "suite/__init__.py").write_text("", encoding="utf-8")
-        # Units start in discovery order with one worker, so test_quiet's folder is units/0 and test_writer's units/1.
+        # Units start in discovery order with one worker, so test_quiet's folder is units/0, test_remover's units/1 and
+        # test_writer's units/2.
         (self.root / "suite/test_quiet.py").write_text(textwrap.dedent("""
             import unittest
             class Quiet(unittest.TestCase):
                 def test_writes_nothing(self): pass
+        """), encoding="utf-8")
+        # A unit that removes its own temp folder leaves no folder for its end canary, which then isn't required.
+        # It waits first, so the stand-in stream, which polls, sees its start canary as the real stream would.
+        (self.root / "suite/test_remover.py").write_text(textwrap.dedent("""
+            import shutil, tempfile, time, unittest
+            class Remover(unittest.TestCase):
+                def test_removes_its_folder(self):
+                    time.sleep(0.3)
+                    shutil.rmtree(tempfile.gettempdir())
         """), encoding="utf-8")
         (self.root / "suite/test_writer.py").write_text(textwrap.dedent("""
             import os, tempfile, unittest
@@ -494,10 +504,9 @@ class LostUnitTests(unittest.TestCase):
                             out.write("x")
         """), encoding="utf-8")
 
-    def losing(self, lost: str | None, *, keep_start: bool = False):
+    def losing(self, lost: str | None, *, keep: str | None = None):
         """A stand-in for the stream that reports each file and folder under its root once, by its canonical path,
-        as FSEvents does, and nothing under the unit folder ``units/<lost>``: with ``keep_start``, nothing there but
-        the start canary, as when the system loses a unit's events after it began."""
+        as FSEvents does, and nothing under the unit folder ``units/<lost>`` but the file ``keep``, when given."""
 
         class Watch:
             def __init__(self, root: Path, add) -> None:
@@ -513,7 +522,7 @@ class LostUnitTests(unittest.TestCase):
                         for name, kind in [*((name, measure.ITEM_IS_DIR) for name in names),
                                            *((name, measure.ITEM_IS_FILE) for name in files)]:
                             path = os.path.realpath(os.path.join(folder, name))
-                            kept = keep_start and name == measure.CANARIES[0]
+                            kept = name == keep
                             if path in reported or dropped is not None and path.startswith(dropped) and not kept:
                                 continue
                             reported.add(path)
@@ -525,14 +534,15 @@ class LostUnitTests(unittest.TestCase):
 
         return mock.patch.object(measure, "Watch", Watch)
 
-    def run_measure(self, lost: str | None, *, keep_start: bool = False) -> dict:
+    def run_measure(self, lost: str | None, *, keep: str | None = None) -> dict:
+        """The run's counts, with what it printed as ``printed``."""
         output = self.root / "counts.json"
-        with self.losing(lost, keep_start=keep_start), mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
-                mock.patch.object(tempfile, "tempdir", tempfile.tempdir), mock.patch("sys.stdout", io.StringIO()):
+        with self.losing(lost, keep=keep), mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
+                mock.patch.object(tempfile, "tempdir", tempfile.tempdir), mock.patch("sys.stdout", io.StringIO()) as out:
             code = measure.main(["-s", str(self.root / "suite"), "-t", str(self.root), "--workers", "1",
                                  "--output", str(output)])
-        self.assertEqual(code, 0)
-        return json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(code, 0, out.getvalue())
+        return {**json.loads(output.read_text(encoding="utf-8")), "printed": out.getvalue()}
 
     def test_a_unit_whose_events_were_lost_is_named_and_one_that_wrote_nothing_is_not(self) -> None:
         # Guards against reading a partly lost run as whole: units/0's events never arrive, the others' do.
@@ -542,12 +552,17 @@ class LostUnitTests(unittest.TestCase):
                          ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
         self.assertEqual(not_whole(subprocess.CompletedProcess([], 0, "", ""), lost),
                          ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
-        # Lost after the unit began: its start canary arrived and its end canary didn't.
-        late = self.run_measure("0", keep_start=True)
-        self.assertEqual(late["lostUnits"], ["suite.test_quiet.Quiet"])
+        self.assertIn("the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low\n",
+                      lost["printed"])
+        # Lost after the unit began, only its start canary arriving; or lost before, only its end canary arriving.
+        for kept in measure.CANARIES:
+            with self.subTest(kept=kept):
+                self.assertEqual(self.run_measure("0", keep=kept)["lostUnits"], ["suite.test_quiet.Quiet"])
         # A unit that writes nothing, but whose canaries arrived, is whole; the canaries are not the unit's writes.
+        # The remover's end canary had no folder to go in, so its start canary alone was required.
         whole = self.run_measure(None)
         self.assertEqual((whole["lostUnits"], measure.caveats(whole)), ([], []))
+        self.assertNotIn("didn't arrive", whole["printed"])
         self.assertEqual(whole["modules"]["suite.test_quiet"]["events"], 0)
         self.assertEqual(whole["modules"]["suite.test_writer"]["filesWritten"], 5)
         self.assertEqual(whole["total"]["left"], 5)
