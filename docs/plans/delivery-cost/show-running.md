@@ -311,6 +311,10 @@ Done when:
 - a machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window
   publishes at once.
 
+### V26-4446. Don't count a lead as listening when its wakes reach nobody
+
+Lane 1, tier 1, after V26-4415. Added mid-delivery: The operator added it on 2026-12-25: in V26-4422 a ready story stood unstarted for two hours because the lead's follow listener logged wakes nobody heard, while every check said the lead was listening.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says

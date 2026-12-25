@@ -266,7 +266,7 @@
       "criteria": [
         {
           "id": "v26-4270-1",
-          "text": "A waiting story shows \"Waiting for the machine · 2nd in line\", and one in another's batch names it."
+          "text": "A waiting story shows \"Waiting for the machine \u00b7 2nd in line\", and one in another's batch names it."
         },
         {
           "id": "v26-4270-2",
@@ -288,6 +288,20 @@
           "id": "v26-4270-6",
           "text": "A machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window publishes at once."
         }
+      ]
+    },
+    "V26-4446": {
+      "title": "Don't count a lead as listening when its wakes reach nobody",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: in V26-4422 a ready story stood unstarted for two hours because the lead's follow listener logged wakes nobody heard, while every check said the lead was listening.",
+      "criteria": [
+        {
+          "id": "v26-4446-1",
+          "text": "On a host known to report only a command's end, `lead-wait --follow` refuses or falls back to the one-shot form, and says why and what to run."
+        }
+      ],
+      "after": [
+        "V26-4415"
       ]
     }
   },
