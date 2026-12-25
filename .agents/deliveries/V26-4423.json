@@ -310,6 +310,10 @@
         {
           "id": "v26-4446-4",
           "text": "On a host that passes a running command's lines on, `--follow` behaves as it does today."
+        },
+        {
+          "id": "v26-4446-5",
+          "text": "The guide and the skill say which form Claude Code uses, and the printed commands match."
         }
       ],
       "after": [
