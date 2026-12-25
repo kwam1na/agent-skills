@@ -563,6 +563,21 @@
         "proofs": []
       },
       "at": "2026-12-25T15:48:16.683474Z"
+    },
+    {
+      "id": "finish-11",
+      "text": "After approval the plan chapter shows every plan decision with each call made on it, and names any call kept for the operator that the lead made.",
+      "label": "The plan chapter keeps its decisions",
+      "covers": {
+        "criteria": [
+          "v26-4447-1",
+          "v26-4447-2",
+          "v26-4447-3",
+          "v26-4447-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T16:16:18.044235Z"
     }
   ],
   "authority": {
