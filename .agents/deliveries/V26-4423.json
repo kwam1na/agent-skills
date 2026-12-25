@@ -302,6 +302,10 @@
         {
           "id": "v26-4446-2",
           "text": "On such a host, a live follow lease doesn't count as a listener for the status line, \"Needs you\", the live view or `lead.may-stop`."
+        },
+        {
+          "id": "v26-4446-3",
+          "text": "A wake unread past a configured limit is an item in \"Needs you\" and is marked overdue at the operator's level, even while a listener's lease is live, and `lead-wake` clears it."
         }
       ],
       "after": [
