@@ -255,6 +255,12 @@ refuses a cut that carries them, with `invalid_projection`, so its page stops
 following the delivery: redeploy it from that release before a publisher whose
 forge names a `fileUrl` sends files.
 
+While a lane's gate or checks run, the cut carries that run: its counts, the check
+in hand, its results and its failing tests. A service deployed before the release
+that carries a lane's run refuses a cut that has one, with `invalid_projection`, so
+its page stops following the delivery: redeploy it from that release before a
+publisher sends such a cut.
+
 A plan's preview, published while the plan is still under agent review, is a cut
 like any other, published under its own key, `plan-<reviewSlug>`. Its plan
 chapter says the review is agent-only and never reads as approved, but only on

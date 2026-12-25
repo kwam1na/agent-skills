@@ -1796,9 +1796,12 @@ def read_suite_block(state_directory: Path, document: object) -> dict | None:
 def read_lane_runs_block(state_directory: Path, document: object) -> dict | None:
     """Where each lane's `gate` or `check` still going on this machine is, by story, from the files beside the record
     (`program_state.lane_runs`): its counts, results, check in hand and last advance, never its process or a path of
-    the machine's. None when no run goes here."""
+    the machine's. None when no run goes here, or once the delivery closed."""
     journal = document.get("journal") if _is_object(document) else None
-    return program_state.lane_runs(state_directory, journal if isinstance(journal, list) else []) or None
+    journal = journal if isinstance(journal, list) else []
+    if any(_is_object(entry) and entry.get("kind") == "delivery.closed" for entry in journal):
+        return None
+    return program_state.lane_runs(state_directory, journal) or None
 
 
 # The machine: its ledger of claims, for the local page alone, since claims name other repositories' and deliveries' work.

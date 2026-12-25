@@ -161,6 +161,30 @@ test("a record with no run draws as before: no block, no run in its section, and
   expect(shot.app.querySelector(".d-lane-run")).toBeNull();
 });
 
+test("an open record that never had a run still takes its lane's line from the journal, and draws no run", async () => {
+  const html = drawn([TOOK, [310, "review.started", "E1", { lane: "lane-3", data: { round: 1, head: HEAD, lenses: ["lens.outcome-correctness"], restart: false } }]],
+    null, { updatedAt: minute(320), focus: "Writing the tests", focusAt: minute(300) });
+  expect(html).not.toContain('id="delivery-lane-runs"');
+  const [, shot] = await openPage(html, { now: minute(320), steps: [pick] });
+  expect([row(shot)[0].includes("Review round 1"), row(shot).length, row(shot)[1]]).toEqual([true, 2, "Updated 10m ago"]);
+  expect(shot.app.querySelector(".d-lane-run")).toBeNull();
+});
+
+test("a closed delivery draws as before: its lanes' rows and its stories' sections say nothing of a run, whatever file it left", async () => {
+  const closed = [330, "delivery.closed", null, { lane: null, data: {} }], more = { updatedAt: minute(330), focus: "All landed", focusAt: minute(100) };
+  const shown = async (entries, laneRuns) => {
+    const html = drawn([...entries, closed], laneRuns, more);
+    expect(html).not.toContain('id="delivery-lane-runs"');
+    const [, shot] = await openPage(html, { now: minute(340), steps: [pick] });
+    expect(shot.app.querySelector(".d-lane-run, .doing.run")).toBeNull();
+    return [row(shot), one(shot, "#detail")];
+  };
+  const without = await shown([TOOK], null);
+  expect(without[1]).toContain("Work E1");
+  expect(await shown(GOING, { E1: runFile() })).toEqual(without);
+  expect(await shown([...GOING, ends(320, "E1", 2, { result: "failed", results: runFile().results })], null)).toEqual(without);
+});
+
 test("a page told that something moved reads the run's count again, and the run's end takes its count away", async () => {
   const html = page(GOING, { updatedAt: minute(300) });
   const held = (over) => { const { run, total, done, results, preparing, check, advancedAt } = runFile(over); return { E1: { run, total, done, results, preparing, check, advancedAt } }; };
