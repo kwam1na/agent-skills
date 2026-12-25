@@ -468,13 +468,14 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def converged(self, what: str, since: float) -> None:
         """Both records come to hold the same origins, causally ordered, and the same shared state, with every entry
-        either held when this was called: first seen at a pass boundary read after `since`, the moment the step's last
-        command ended, within the backstop of it. The step may take two passes of each loop after its last entry, the
-        newest that read holds; more is a miss, which fails the row at its end."""
+        either held when this was called: first seen at a pass boundary read, within the backstop of `since`, the moment
+        the step's last command ended. That read may come before the command ended: a command writes its entries while
+        it runs, and a pass begun once the records had converged is never counted. The step may take two passes of each
+        loop after its last entry, the newest that read holds; more is a miss, which fails the row at its end."""
         required = set(origins(self.a)) | set(origins(self.b))
         begun = self.wall(since)
         look = self.boundaries.first(
-            lambda look: look["start"] > begun and look["converged"] and required <= look["a"], since + BACKSTOP_SECONDS,
+            lambda look: look["converged"] and required <= look["a"], since + BACKSTOP_SECONDS,
             lambda last: f"{what}: the two records didn't converge within the {BACKSTOP_SECONDS}s backstop: "
                          + (f"a {sorted(last['a'] ^ last['b'])} differ, states equal: {last['converged']}" if last
                             else "no pass boundary was read"))
@@ -1006,6 +1007,8 @@ class PassBoundTests(unittest.TestCase):
         case.tool_seat = {case.a: self.SEAT_A, case.b: self.SEAT_B}.get
         (tmp / "gate").mkdir()
         case.boundaries = Boundaries(tmp / "passes.jsonl", tmp / "gate", case.look)
+        # Every read a row expects is at a boundary it releases; only the idle read's own row reads between them.
+        case.boundaries.IDLE = 3600
         case.boundaries.start()
         self.addCleanup(case.boundaries.stop)
         self.keys = 0
@@ -1077,19 +1080,24 @@ class PassBoundTests(unittest.TestCase):
         self.assertEqual([item["kind"] for item in row["written"]], ["cleanup.done"])
         self.assertEqual(row["answers"], [])
 
-    def test_a_step_never_takes_a_read_from_before_its_command_ended(self) -> None:
+    def test_a_step_that_converges_while_its_command_runs_counts_no_pass_begun_after(self) -> None:
         a, b = self.case.a, self.case.b
+        # The command writes its last entry, the records converge, and both loops pass on while it is still running.
         grant = self.entry(1, kind="scope.transferred")
         self.write(a, [grant])
+        self.boundary(a)
         self.write(b, [grant])
-        self.boundary(a)  # a read that already holds every origin, before the command ended
+        self.boundary(b)  # the first read that sees the step hold
+        for _ in range(3):
+            self.boundary(a)
+            self.boundary(b)
         since = time.monotonic()
-        time.sleep(0.02)
-        self.boundary(b)
+        self.boundary(a)
         self.case.converged("after the grant", since)
         row = self.case.measured[-1]
-        self.assertGreaterEqual(row["seconds"], 0)
         self.assertEqual(row["passes"], {"a": 1, "b": 0})
+        self.assertLess(row["seconds"], 0)
+        self.assertEqual(self.case.misses, [])
 
     def test_an_entry_b_writes_counts_from_b_s_record_and_reaches_a_in_passes(self) -> None:
         a, b = self.case.a, self.case.b
@@ -1127,6 +1135,27 @@ class PassBoundTests(unittest.TestCase):
         row = self.case.measured[-1]
         self.assertEqual((row["step"], row["passes"]), ("FX-2's merge reaches a", {"a": 1, "b": 1}))
         self.assertEqual(self.case.misses, [])
+
+    def test_an_entry_written_while_a_boundary_s_states_are_read_counts_the_pass_released_after(self) -> None:
+        a, b = self.case.a, self.case.b
+        since = time.monotonic()
+        time.sleep(0.02)
+        merge = self.entry(1)
+        real, calls = shared_state, []
+
+        def writing(folder):
+            if not calls:
+                self.write(a, [merge])
+            calls.append(folder)
+            return real(folder)
+
+        with mock.patch(f"{__name__}.shared_state", side_effect=writing):
+            self.boundary(a)
+        self.boundary(b)
+        self.write(b, [merge])
+        self.boundary(b)
+        self.case.converged("after a's queue merged b's candidate", since)
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 1, "b": 1})
 
     def test_a_third_pass_of_a_loop_is_a_miss_the_row_names_at_its_end(self) -> None:
         a, b = self.case.a, self.case.b
@@ -1198,6 +1227,7 @@ class PassBoundTests(unittest.TestCase):
         self.boundary(a)
         self.boundary(b)
         # The close reaches b in b's last pass, and then neither loop reaches another boundary.
+        self.case.boundaries.IDLE = Boundaries.IDLE
         close = self.entry(1, kind="delivery.closed")
         self.write(a, [close])
         self.write(b, [close])
