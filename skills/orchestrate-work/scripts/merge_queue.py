@@ -30,6 +30,7 @@ import json
 import math
 import os
 import platform
+import posixpath
 import re
 import select
 import selectors
@@ -44,7 +45,7 @@ import unicodedata
 import uuid
 import weakref
 from dataclasses import dataclass, field
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Callable, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -192,6 +193,34 @@ def suite_checkout_words(path: Path, work: Path) -> str:
     commit = path.parent.name.split("-", 1)[0]
     return (f"; it is a lead-suite checkout of {commit} that its run didn't remove. The supervisor removes it once no "
             f"run uses it; otherwise, once no run uses it, remove it: git worktree remove --force {path}")
+
+
+# A sealed run's folder in the system's temporary folder: its repository, beside a file naming its owner as a lead-suite
+# run's does.
+SEALED_PREFIX = "merge-queue-sealed-"
+
+
+def sealed_folder_left(folder: Path) -> bool:
+    """Whether the run that made a sealed folder is gone: the process its owner file names has ended, or another took
+    its pid since. A folder whose owner can't be read is not known to be left."""
+    try:
+        owner = json.loads((folder / SUITE_OWNER).read_text(encoding="utf-8"))
+        pid, started = owner["pid"], owner["pidStarted"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    if type(pid) is not int or pid <= 1:
+        return False
+    if not delivery_state.pid_alive(pid):
+        return True
+    # A start neither side could read says nothing against the owner.
+    at = process_started(pid)
+    return bool(started) and at is not None and at != started
+
+
+def checkout_above(folder: Path) -> Path | None:
+    """The nearest folder, ``folder`` itself included, that is a checkout: a tool searching its parent folders finds
+    that checkout's files."""
+    return next((path for path in (folder, *folder.parents) if os.path.lexists(path / ".git")), None)
 
 
 def folded(path: Path) -> PurePath:
@@ -669,6 +698,9 @@ def binding_errors(binding: object) -> list[str]:
     if catalogue and not problems:
         errors.extend(f"/selection/catalogue: {problem}" for problem in selection_errors(catalogue, binding, check_cwd=None))
     for name in ("alwaysRun", "fallback"):
+        errors.extend(f"/{name}: {check['id']}: {member} belongs to a catalogue check; fix: move the check to "
+                      "selection.catalogue, or remove it" for check in binding[name]
+                      for member in ("files", "inFullHealth") if member in check)
         problems = selection_errors(binding[name], binding, check_cwd=None)
         errors.extend(f"/{name}: {problem}" for problem in problems)
         for check in binding[name]:
@@ -885,6 +917,43 @@ def path_reasons(check: dict, paths: list[str], binding: dict, own: set[str] | N
     return [f"the tree is not the one the lane's run checked, and its read set is unknown: {shown} differ"]
 
 
+def listed_reasons(files: list[str], paths: list[str]) -> list[str]:
+    """Why the paths that differ since a sealed run keep its pass from standing: the check lists one of them. The list
+    is everything the run held, so nothing else is asked: no unread pattern, readers entry or grant."""
+    read = [path for path in paths if matches_any(path, files)]
+    more = f" and {len(read) - STOP_FAILURES} more" if len(read) > STOP_FAILURES else ""
+    return [f"it lists {', '.join(read[:STOP_FAILURES])}{more}, which changed since the lane's run"] if read else []
+
+
+def sealed_fields(run: dict) -> dict:
+    """What a row keeps of the sealed run it stands on, or nothing for a run in a whole checkout."""
+    return {"sealed": True, "definition": run["definition"]} if run.get("sealed") else {}
+
+
+# What separates the paths in a command's output from the words around them.
+OUTPUT_WORD = re.compile(r"""[^\s'"`()\[\]{}<>,;:=|*]+""")
+
+
+def named_paths(output: str, held: set[str], cwd: str, root: Path) -> list[str]:
+    """The paths of ``held`` that ``output`` names, a folder of theirs with a final slash: as they are, from the check's
+    ``cwd``, or in full under ``root``. A bare word is a folder only under ``root``, since many words are folders'."""
+    for prefix in (str(root), str(root).removeprefix("/private")):
+        output = output.replace(prefix + "/", "\0")
+    folders = {parent.as_posix() for path in held for parent in PurePosixPath(path).parents} - {"."}
+    found: set[str] = set()
+    for word in set(OUTPUT_WORD.findall(output)):
+        _, inside_root, path = word.rpartition("\0")
+        path = posixpath.normpath(path.rstrip("."))
+        for name in {path} if inside_root else {path, posixpath.normpath(posixpath.join(cwd, path))}:
+            if name in held:
+                found.add(name)
+            elif name in folders and (inside_root or "/" in path):
+                found.add(name + "/")
+    # A path the split above would cut is looked for whole.
+    found.update(path for path in held if OUTPUT_WORD.fullmatch(path) is None and path in output)
+    return sorted(found)
+
+
 def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) -> list[str]:
     """Problems with a list of checks: the provider contract's semantic rules."""
     problems = []
@@ -918,6 +987,7 @@ def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) 
                 problems.append(f"{check['id']}: timeoutPerPath applies only to a diff-scoped check, whose scope it "
                                 "counts; fix: set scope to diff, or remove it")
     problems += check_failures.declaration_errors(checks)
+    problems += delivery_state.listed_check_problems(checks, binding)
     if not problems and order_checks(checks) is None:
         problems.append("prerequisites form a cycle")
     return problems
@@ -1476,6 +1546,16 @@ class Runner:
         self._machine: machine.Ledger | None = None
         self._machine_repository: str | None = None
         self._tool_digests: dict[tuple[str, int, int], str] = {}
+        # Whether a check that lists its files runs with only those: a delivery with an integration step, or
+        # run-checks --sealed. Then the commit each checkout holds, the listed files read so far, by commit and check,
+        # and what a failed sealed run said of its list, by checkout and check.
+        self.sealing = False
+        self.commits: dict[Path, str] = {}
+        self._listed: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+        self._held: dict[str, list[tuple[str, str, str]]] = {}
+        self.sealed_said: dict[tuple[Path, str], str] = {}
+        # run-checks' base for what the candidate changes; the queue's is its context's.
+        self.sealed_since: str | None = None
 
     # -- git ---------------------------------------------------------------
 
@@ -1750,6 +1830,7 @@ class Runner:
         path = self.work_root / "checkouts" / f"{self._counter:02d}-{label}"
         self.git("worktree", "add", "--detach", "--quiet", str(path), commit)
         self.checkouts.append(path)
+        self.commits[path] = commit
         private = Path(self.git("rev-parse", "--absolute-git-dir", cwd=path).stdout.strip())
         (private / CHECKOUT_MARKER).write_bytes(b"")
         if prepare:
@@ -1960,7 +2041,8 @@ class Runner:
         check that is running and never disagree. Every member of a batch shows
         the batch's checks. A step carries its times and its expected duration;
         a queue row's check carries its failing tests, what its report found,
-        its log, the environment and host facts of its run, the limit it runs
+        its log, the environment and host facts of its run, whether it was sealed
+        and under which definition, the limit it runs
         under and, near it, its slowest passed run. A reused check carries the head
         of the lane's run it was reused from, and an excused one the repair of the known failure it matched, or the
         references of the known flakes it failed only on.
@@ -1980,7 +2062,7 @@ class Runner:
              **({"known": record["known"]} if "known" in record else {}),
              **({"flake": record["flake"]} if "flake" in record else {}),
              **{key: record[key] for key in ("node", "nodeBelowMinimum", "environment", "host", "limitSeconds",
-                                             "slowestSeconds") if key in record}}
+                                             "slowestSeconds", "sealed", "definition") if key in record}}
             for record in states
         ]
 
@@ -2499,6 +2581,8 @@ class Runner:
             problems = selection_errors(ordered, binding, check_cwd=checkout) + self.profile_errors(ordered)
             if problems:
                 raise Stop("selection_invalid", "; ".join(problems)[:800])
+            self.commits[checkout], self.sealed_since = commit, fork or None
+            self.ready_sealed(ordered, checkout)
             for argv in binding["prepare"]:
                 completed = self.run_declared(argv, checkout, context, binding["checkTimeoutSeconds"])
                 if completed.returncode != 0:
@@ -2543,7 +2627,11 @@ class Runner:
                 record.update(result=outcomes[check["id"]], seconds=round(completed.seconds, 3), at=now(),
                               environment=self.check_environment(self.profile_environment(check), context)[1],
                               host=self.host_facts(check, checkout, context))
+                if self.seals(check):
+                    record["sealed"] = True
                 if not passed:
+                    if (checkout, check["id"]) in self.sealed_said:
+                        print(self.sealed_said[checkout, check["id"]], file=sys.stderr, flush=True)
                     if completed.timed_out:
                         # Still a failed run, so the evidence reads as before; it says it was the limit that ended it.
                         record.update(timedOut=True, limitSeconds=limit)
@@ -2591,7 +2679,8 @@ class Runner:
                         reasons = self.applies(entry, check, tree, self.binding, facts, own=own)
                     if not reasons:
                         found[check["id"]] = {"subject": subject, "head": entry["head"], "tree": entry["tree"],
-                                              "facts": {key: entry[key] for key in ("environment", "host")},
+                                              "facts": {**{key: entry[key] for key in ("environment", "host")},
+                                                        **sealed_fields(entry)},
                                               **({"decision": grant["decision"]} if granted else {})}
                         break
                     why.append(f"{subject} at {entry['head']}{' (granted)' if granted else ''}: {'; '.join(reasons)}")
@@ -2636,12 +2725,20 @@ class Runner:
         read. A check whose definition the tree does not determine, or that the binding excludes, never stands.
         ``facts`` None leaves the facts to the caller; ``changed`` gives the differing paths instead of ``tree``;
         ``own`` is a grant's: a differing path outside it, other than the binding file, counts as unread.
+
+        A sealed run stands only for a sealed one, and a whole run for a whole one. A sealed pass has a known read set,
+        its list, which its definition holds: ``listed_reasons`` judges its paths, the binding file among them, and
+        ``own`` excuses none.
         """
         reasons = []
         if record.get("result") != "passed":
             reasons.append(f"the lane's run {record.get('result')}")
         if record.get("where") == "checkout":
             reasons.append("it ran in the lane's own checkout, not the way the queue runs it")
+        if bool(record.get("sealed")) != self.seals(check):
+            reasons.append("it ran with only the files it lists, and this run holds the whole checkout"
+                           if record.get("sealed") else
+                           "it ran in a whole checkout, and this run holds only the files it lists")
         excluded = next((entry for entry in binding.get("reuse", {}).get("exclude", [])
                          if entry["check"] == check["id"]), None)
         if excluded is not None:
@@ -2663,7 +2760,8 @@ class Runner:
             paths = changed if changed is not None else sorted(
                 path for path in self.git("diff", "--name-only", "--no-renames", "-z", record["tree"], tree)
                 .stdout.split("\0") if path)
-            reasons.extend(path_reasons(check, paths, binding, own))
+            reasons.extend(listed_reasons(check.get("files") or [], paths) if record.get("sealed")
+                           else path_reasons(check, paths, binding, own))
         return reasons
 
     def tree_of(self, head: str) -> str | None:
@@ -2684,6 +2782,9 @@ class Runner:
         base_head = self.fetch(self.base, "base")
         binding = self.read_binding(base_head)
         self.binding = binding
+        # Only a delivery with an integration step runs every listed check whole before the default branch.
+        self.sealing = (any("files" in check for check in self.catalogue().values())
+                        and bool(self.state()["meta"].get("integration")))
         root = Path(binding["workRoot"])
         self.work_root = (root if root.is_absolute() else self.repository / root).resolve()
         self.guard_work_root()
@@ -3467,7 +3568,13 @@ class Runner:
             record = {"check": check["id"], "definition": check_definition(check, self.binding), "head": carried["from"],
                       "tree": carried["fromTree"], "result": "passed", "where": "runner",
                       "environment": row.get("environment", facts["environment"]), "host": row.get("host", facts["host"])}
-            reasons = self.applies(record, check, None, self.binding, facts, changed=carried["paths"])
+            sealed = bool(row.get("sealed"))
+            if sealed:
+                # Judged by the definition it ran under, never the current one, and over all that differs between the
+                # two synced trees: what a re-sync regenerated is in no base commit.
+                record.update(sealed=True, definition=row.get("definition"))
+            reasons = self.applies(record, check, context.values["treeSha"] if sealed else None, self.binding, facts,
+                                   changed=None if sealed else carried["paths"])
             if reasons:
                 note = f"{check['id']} was run again, not carried: {'; '.join(reasons)}"
                 if note not in self.notes:
@@ -3487,7 +3594,9 @@ class Runner:
             again = [check["id"] for check in checks if check["id"] not in carry]
             words = (f"Carried {', '.join(carry)} to {self.base} at {carried['to']}: {len(commits)} base "
                      f"commit{'' if len(commits) == 1 else 's'} ({', '.join(commits)}) changed nothing "
-                     f"{'it reads' if len(carry) == 1 else 'they read'} or {subject} changes; "
+                     f"{'it reads' if len(carry) == 1 else 'they read'}"
+                     # A sealed pass carries though they changed a file the candidate changes too.
+                     + ("; " if any(row.get("sealed") for row in carry.values()) else f" or {subject} changes; ")
                      + (f"ran again: {', '.join(again)}" if again else "nothing ran again"))
             self.journal("check.carried", subject, data={
                 "checks": list(carry), "ranAgain": again, "base": {"ref": self.base, "head": carried["to"]},
@@ -3530,14 +3639,16 @@ class Runner:
                 else:
                     entry = {"check": check["id"], "definition": row["definition"], "head": row["head"],
                              "tree": record["tree"], "result": "passed", "where": "runner",
-                             "environment": row["environment"], "host": row["host"]}
+                             "environment": row["environment"], "host": row["host"],
+                             **({"sealed": True} if row.get("sealed") else {})}
                     reasons = [reason.replace("the lane's run", "the stopped run") for reason in
                                self.applies(entry, check, tree, self.binding, self.run_facts(check, checkout, context))]
                 if reasons:
                     self.notes.append(f"{check['id']} was run, not reused from {whose}: {'; '.join(reasons)}")
                     continue
                 found[check["id"]] = {"subject": subject, "head": row["head"], "tree": record["tree"],
-                                      "facts": {key: row[key] for key in ("environment", "host")},
+                                      "facts": {**{key: row[key] for key in ("environment", "host")},
+                                                **sealed_fields(row)},
                                       "stopped": row["started"], "row": row}
         return found
 
@@ -3558,7 +3669,8 @@ class Runner:
             elif outcomes.get(check["id"]) == "passed" and check["id"] not in carry and check["id"] in ran:
                 rows.append({"id": check["id"], "head": synced, "started": self.started[subject],
                              "definition": check_definition(check, self.binding),
-                             "environment": ran[check["id"]]["environment"], "host": ran[check["id"]]["host"]})
+                             "environment": ran[check["id"]]["environment"], "host": ran[check["id"]]["host"],
+                             **({"sealed": True} if ran[check["id"]].get("sealed") else {})})
         return {"head": item["head"], "syncedHead": synced, "tree": tree, "baseHead": base_head,
                 "started": self.started[subject], "checks": rows}
 
@@ -3578,12 +3690,14 @@ class Runner:
         """The passed checks a base move carries to the new base with no run again, or None when it carries none.
 
         The move is the base's commits since the base the synced head was checked on, its files listed without rename
-        detection, so a rename is a path removed and a path added. Nothing carries when one of them is in the
-        candidate's own diff. Otherwise every passed check carries when every file matches ``selection.unread``;
+        detection, so a rename is a path removed and a path added. No whole pass carries when one of them is in the
+        candidate's own diff. Otherwise each carries when every file matches ``selection.unread``;
         failing that, a check carries when its read set is known, every readers entry naming it being complete, and no
         file is in it, as ``path_reasons`` judges for ``applies``. The binding file is read by every check and matches
-        no unread pattern. An alwaysRun check carries only on a move wholly unread. The plan names the paths and the
-        head the rows were checked at, so the check step can judge the rest of ``applies``.
+        no unread pattern. An alwaysRun check carries only on a move wholly unread. A sealed row carries when its
+        definition is still the check's and no file matches the list in it (see ``sealed_stands``), whatever the
+        candidate changed: the check step compares the two synced trees whole by the list. The plan names the
+        paths and the head the rows were checked at, so the check step can judge the rest of ``applies``.
         """
         unread = (self.binding.get("selection") or {}).get("unread") or []
         item = self.item(subject)
@@ -3598,14 +3712,21 @@ class Runner:
                        .stdout.split("\0") if path})
         own = {path for change in self.changes(checked_on, synced) for path in (change["path"], change.get("oldPath"))
                if path}
-        if not moved or own.intersection(moved):
+        if not moved:
             return None
+        overlap = bool(own.intersection(moved))
         unread_only = all(path != BINDING_PATH and matches_any(path, unread) for path in moved)
         # Readers name catalogue ids only, so an alwaysRun check's read set is never known; the rule says so anyway.
         always = {check["id"] for check in self.binding["alwaysRun"]}
         carried = {}
         for row in item["checks"]:
             if row["state"] not in ("passed", "reused"):
+                continue
+            if row.get("sealed"):
+                if self.sealed_stands(row, moved):
+                    carried[row["id"]] = row
+                continue
+            if overlap:
                 continue
             # The moved paths are judged here as applies judges them; the check step judges the rest (see carry).
             if row["id"] in always and not unread_only:
@@ -3708,7 +3829,8 @@ class Runner:
                 self.note(f"the provider selects the batch's checks: {', '.join(missing)} has no lead selection "
                           "for its reviewed head")
             return None
-        return [{"subject": item["subject"], **copy.deepcopy(item["leadSelection"])} for item in current]
+        return [{"subject": item["subject"], **copy.deepcopy(item["leadSelection"]),
+                 "checks": self.listed_now(item["leadSelection"]["checks"])} for item in current]
 
     def lead_checks(self, members: list[dict], checkout: Path) -> list[dict]:
         """The union of the members' selections, in member order, refused when two run a check differently.
@@ -3893,7 +4015,13 @@ class Runner:
 
     def run_one(self, check: dict, checkout: Path, context: Context, ids: list[str] | None = None) -> Completed | None:
         """Run a check whole, or with ``ids`` only those tests, through its namedTests template, in the same
-        environment and with the same limit, check_limit's."""
+        environment and with the same limit, check_limit's. A check that runs sealed runs in a repository of its own
+        instead of ``checkout``, where its report still ends up."""
+        if self.seals(check):
+            return self.run_sealed(check, checkout, context, ids)
+        return self.run_in(check, checkout, context, ids)
+
+    def run_in(self, check: dict, checkout: Path, context: Context, ids: list[str] | None) -> Completed | None:
         cwd = inside(checkout, check["cwd"])
         if cwd is None:
             return None
@@ -3991,6 +4119,7 @@ class Runner:
         """
         reused = reused or {}
         carried = carried or {}
+        self.ready_sealed(checks, checkout)
         # Under the slot, the turn's claim takes the slots these checks need, growing at once or shrinking.
         self.resize_turn(checks)
         outcomes: dict[str, str] = {}
@@ -4057,6 +4186,9 @@ class Runner:
             record.update(node, **facts)
             entry = {"id": check["id"], "state": state, "exitCode": completed.returncode,
                      "seconds": round(completed.seconds, 3), **node, **facts}
+            if self.seals(check):
+                record.update(sealed=True, definition=check_definition(check, self.binding))
+                entry["sealed"] = True
             for key in ("failures", "found", "log"):
                 record.pop(key, None)
             if state == "passed":
@@ -4116,7 +4248,8 @@ class Runner:
                         # The row keeps the facts of the run it stands on, so a later carry compares them.
                         records[check["id"]].update(state="reused", reusedFrom=source["head"], **source["facts"])
                         result.checks.append({"id": check["id"], "state": "reused", "exitCode": None, "seconds": 0,
-                                              "reusedFrom": {key: source[key] for key in ("subject", "head", "tree")}})
+                                              "reusedFrom": {key: source[key] for key in ("subject", "head", "tree")},
+                                              **({"sealed": True} if source["facts"].get("sealed") else {})})
                         for subject in subjects:
                             # A reuse the lead's grant allowed names the grant's decision as its cause.
                             self.journal("check.reused",
@@ -4276,8 +4409,8 @@ class Runner:
                                results=pending["results"])
                 self.stopping.pop(subject, None)
                 return
-        raise Stop("check_failed", "failing checks: " + "; ".join(self.failure_text(check["id"], result, found.get(check["id"]))
-                                                                  for check in failed))
+        raise Stop("check_failed", "failing checks: " + "; ".join(
+            self.failing_words(check["id"], result, checkout, found.get(check["id"])) for check in failed))
 
     def not_on_base(self, result: Result) -> set[str]:
         """The ids of the lead's checks the base's binding has no check of, which a base re-run doesn't run.
@@ -4452,7 +4585,9 @@ class Runner:
                     named = failure_words(check["id"], [failure["id"] for failure in failures], log)
                     broken = Stop("base_broken", f"{named} also fails on {self.base} at {base_head}; it could also be "
                                                  "cross-talk with another run on the same machine (a shared port, "
-                                                 "file or service), so confirm on a quiet machine")
+                                                 "file or service), so confirm on a quiet machine"
+                                  + (f"; {self.sealed_said[base_checkout, check['id']]}"
+                                     if (base_checkout, check["id"]) in self.sealed_said else ""))
                     break
         except KeyboardInterrupt:
             # The runner itself was stopped mid-re-run, which says nothing of the base either: the candidate's row is
@@ -4634,7 +4769,13 @@ class Runner:
         return failure_words(check_id, [failure["id"] for failure in entry.get("failures") or []], entry.get("log"))
 
     def base_prerequisites_pass(self, check: dict, by_id: dict[str, dict], checkout: Path, context: Context) -> bool:
-        """Run a check's prerequisites, in order, on the base re-run checkout."""
+        """Run a check's prerequisites, in order, on the base re-run checkout. A sealed check whose list can't run at the
+        base has nothing to be judged by there."""
+        if self.seals(check):
+            try:
+                self.listed(check, self.commits[checkout])
+            except Stop:
+                return False
         needed: list[str] = []
 
         def collect(name: str) -> None:
@@ -4649,6 +4790,210 @@ class Runner:
             if completed is None or completed.timed_out or completed.returncode != 0:
                 return False
         return True
+
+    # -- sealed runs -------------------------------------------------------
+
+    def catalogue(self) -> dict[str, dict]:
+        return {check["id"]: check for check in (self.binding.get("selection") or {}).get("catalogue") or []}
+
+    def listed_now(self, checks: list[dict]) -> list[dict]:
+        """A recorded selection's checks with each one that lists its files, there or in the catalogue, as the
+        catalogue has it now: the base's binding gives the list, so extending it there reaches a candidate already
+        selected, and a change to such a check is a change of its definition. One the catalogue no longer has keeps no
+        list, and runs whole."""
+        catalogue = self.catalogue()
+        now_listed = []
+        for check in checks:
+            current = catalogue.get(check["id"])
+            if "files" in check or "files" in (current or {}):
+                check = current or {key: value for key, value in check.items() if key != "files"}
+            now_listed.append(copy.deepcopy(check))
+        return now_listed
+
+    def seals(self, check: dict) -> bool:
+        """Whether this runner runs ``check`` sealed: with only the files it lists."""
+        return self.sealing and "files" in check
+
+    def sealed_stands(self, row: dict, moved: list[str]) -> bool:
+        """Whether a sealed row's pass may stand over a base move: its definition, so its list, is still the check's,
+        and no moved path matches the list. A row that names no definition never stands."""
+        check = self.catalogue().get(row["id"])
+        return (check is not None and self.seals(check) and row.get("definition") == check_definition(check, self.binding)
+                and not listed_reasons(check["files"], moved))
+
+    def held(self, commit: str) -> list[tuple[str, str, str]]:
+        """Everything ``commit`` holds: each file's mode, object and path."""
+        if commit not in self._held:
+            entries = []
+            for line in self.git("ls-tree", "-r", "-z", "--full-tree", commit).stdout.split("\0"):
+                facts, _, path = line.partition("\t")
+                if path:
+                    mode, _, name = facts.split(" ")
+                    entries.append((mode, name, path))
+            self._held[commit] = entries
+        return self._held[commit]
+
+    def listed(self, check: dict, commit: str) -> list[tuple[str, str, str]]:
+        """What ``commit`` holds of the files ``check`` lists. Refused when that is nothing, or holds a submodule."""
+        key = (commit, check["id"])
+        if key not in self._listed:
+            patterns = [pattern_regex(pattern) for pattern in check["files"]]
+            found = [entry for entry in self.held(commit) if any(pattern.match(entry[2]) for pattern in patterns)]
+            if not found:
+                raise Stop("selection_invalid", f"{check['id']} lists its files, and {commit} holds none of them: "
+                                                f"{', '.join(check['files'])}")
+            submodules = [path for mode, _, path in found if mode == "160000"]
+            if submodules:
+                raise Stop("selection_invalid", f"{check['id']} lists {', '.join(submodules)}, a submodule, whose files "
+                                                "the repository doesn't hold; fix: narrow the pattern", submodules)
+            self._listed[key] = found
+        return self._listed[key]
+
+    def ready_sealed(self, checks: list[dict], checkout: Path) -> None:
+        """Before a run that seals a check: clear the folders ended runs left, and refuse a list that can't run."""
+        sealed = [check for check in checks if self.seals(check)]
+        if not sealed:
+            return
+        for folder in self.sealed_parent().glob(f"{SEALED_PREFIX}*"):
+            if sealed_folder_left(folder):
+                shutil.rmtree(folder, ignore_errors=True)
+        for check in sealed:
+            self.listed(check, self.commits[checkout])
+
+    @staticmethod
+    def sealed_parent() -> Path:
+        """Where sealed folders go: the system's temporary folder, refused inside a checkout, whose files a tool that
+        searches its parent folders would find."""
+        parent = Path(tempfile.gettempdir()).resolve()
+        above = checkout_above(parent)
+        if above is not None:
+            raise Stop("binding_invalid", f"a check that lists its files runs under the temporary folder {parent}, which "
+                                          f"is inside the checkout {above}: its files would be found; fix: set TMPDIR "
+                                          "to a folder outside every checkout")
+        return parent
+
+    @contextlib.contextmanager
+    def sealed_repository(self, entries: list[tuple[str, str, str]]) -> Iterator[Path]:
+        """A new repository with one commit holding just ``entries``, as git checks them out, removed on leaving.
+
+        Their objects are packed and copied, never shared, so no command there can show any other file."""
+        folder = Path(tempfile.mkdtemp(prefix=SEALED_PREFIX, dir=self.sealed_parent()))
+        try:
+            (folder / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid())}),
+                                              encoding="utf-8")
+            root = folder / "checkout"
+            kind = self.git("rev-parse", "--show-object-format").stdout.strip()
+            self.git("init", "--quiet", "--template=", f"--object-format={kind}", "--initial-branch=sealed", str(root))
+            self.git("pack-objects", "--quiet", str(root / ".git" / "objects" / "pack" / "pack"),
+                     stdin="".join(f"{name}\n" for _, name, _ in entries))
+            self.git("update-index", "-z", "--index-info", cwd=root,
+                     stdin="".join(f"{mode} {name}\t{path}\0" for mode, name, path in entries))
+            tree = self.git("write-tree", cwd=root).stdout.strip()
+            commit = self.git("commit-tree", tree, "-m", "The files a check lists", cwd=root).stdout.strip()
+            self.git("reset", "--quiet", "--hard", commit, cwd=root)
+            yield root
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def run_sealed(self, check: dict, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
+        """Run ``check`` in a repository of its own that holds only the files it lists, as ``checkout``'s commit has
+        them, prepared by the binding's steps there. The check's report is copied to ``checkout``, where every reader
+        looks.
+
+        A failing prepare step fails the check: its inputs are the list's to name. A failed run's output says that it
+        held only the listed files, and which others it may have wanted. A run that changed a tracked file stops as
+        one does in ``checkout``; one a signal ended is only half done, and says nothing by it."""
+        entries = self.listed(check, self.commits[checkout])
+        with self.sealed_repository(entries) as root:
+            completed = self.run_prepared(check, root, checkout, context, ids)
+            if failed_run(completed) and not stopped_run(completed):
+                self.say_sealed(check, checkout, context, root, completed)
+            if not stopped_run(completed):
+                status = self.git("status", "--porcelain=v1", "-z", "--untracked-files=no", cwd=root, check=False)
+                changed = sorted(entry[3:] for entry in status.stdout.split("\0") if entry)
+                if changed or status.returncode != 0:
+                    raise Stop("dirty_checkout", f"{check['id']} changed "
+                               + ("tracked files" if changed else "git's own files") + " in the repository it ran in, "
+                               "which holds only the files it lists", changed)
+            return completed
+
+    def run_prepared(self, check: dict, root: Path, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
+        """The prepare steps and then the check in a sealed repository: the first that fails, or the check's own run.
+
+        One whose program is a file the list leaves out exits 127, as a shell has it: a verdict on the list. One whose
+        program the commit doesn't hold either could not start, as in ``checkout``."""
+        commit = self.commits[checkout]
+        outside = {path for _, _, path in self.held(commit)} - {path for _, _, path in self.listed(check, commit)}
+
+        def left_out(completed: Completed, program: str, cwd: str) -> None:
+            if (not started_run(completed) and "/" in program
+                    and posixpath.normpath(posixpath.join(cwd, program)) in outside):
+                completed.returncode = 127
+
+        for argv in self.binding["prepare"]:
+            completed = self.run_declared(argv, root, context, self.binding["checkTimeoutSeconds"])
+            left_out(completed, argv[0], ".")
+            if completed.returncode != 0:
+                completed.stderr += (f"\nmerge-queue: prepare {argv[0]} {'timed out' if completed.timed_out else 'failed'}"
+                                     f", so {check['id']} didn't start\n")
+                return completed
+        cwd = inside(root, check["cwd"])
+        if cwd is None or not cwd.is_dir():
+            return Completed(1, "", f"{check['id']} runs in {check['cwd']}, where it lists no file\n", False, 0.0)
+        if check.get("report"):
+            # No run reads a report the commit holds or a prepare step left, as none does in a checkout.
+            check_failures.clear(root, check["cwd"], check["report"])
+        completed = self.run_in(check, root, context, ids)
+        assert completed is not None
+        if check.get("report"):
+            # Only here, once the check itself ran: a run that ended before it has no report.
+            self.copy_report(check, root, checkout)
+        left_out(completed, (check["argv"] if ids is None else check["namedTests"])[0], check["cwd"])
+        return completed
+
+    def copy_report(self, check: dict, root: Path, checkout: Path) -> None:
+        """Put the report a sealed run wrote where the same run in ``checkout`` would have; one that can't be read there
+        is left out, and reads as not written."""
+        check_failures.clear(checkout, check["cwd"], check["report"])
+        with contextlib.suppress(check_failures.Unread, OSError):
+            source, said = check_failures._located(root, check["cwd"], check["report"])
+            data = check_failures._open_bounded(source, said)
+            target = Path(check_failures._located(checkout, check["cwd"], check["report"])[0])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+    def say_sealed(self, check: dict, checkout: Path, context: Context, root: Path, completed: Completed) -> None:
+        """Say, at the end of a failed sealed run's output and for its stop, that it held only the listed files, each
+        path its output names that the commit holds and the list doesn't, and each file outside the list that the
+        candidate adds or changes and the check's readers name."""
+        commit = self.commits[checkout]
+        listed = {path for _, _, path in self.listed(check, commit)}
+        outside = {path for _, _, path in self.held(commit)} - listed
+        named = named_paths(f"{completed.stdout}\n{completed.stderr}", outside, check["cwd"], root)
+        read = [pattern for entry in (self.binding.get("selection") or {}).get("readers") or []
+                if check["id"] in entry["checks"] for pattern in entry["paths"]]
+        since = context.values.get("baseHead") or self.sealed_since
+        changed = sorted(path for path in self.changed_paths_since(since, commit)
+                         if path in outside and matches_any(path, read)) if read else []
+
+        def words(most: int | None) -> str:
+            def names(paths: list[str]) -> str:
+                rest = len(paths) - len(paths[:most])
+                return ", ".join(paths[:most]) + (f" and {rest} more" if rest else "")
+
+            return (f"{check['id']} ran with only the files it lists, {len(listed)} of {len(listed) + len(outside)}."
+                    + (f" Its output names {names(named)}, which its list leaves out." if named else "")
+                    + (f" The candidate adds or changes {names(changed)}, which its readers name and its list leaves out."
+                       if changed else "")
+                    + " If it needs a file it doesn't list, add the file to its files in the base's binding.")
+
+        completed.stderr += f"\nmerge-queue: {words(None)}\n"
+        self.sealed_said[checkout, check["id"]] = words(STOP_FAILURES)
+
+    def failing_words(self, check_id: str, result: Result, checkout: Path, pre: dict | None = None) -> str:
+        """``failure_text``, and for a sealed run in ``checkout`` what it said of its list."""
+        said = self.sealed_said.get((checkout, check_id))
+        return self.failure_text(check_id, result, pre) + (f"; {said}" if said else "")
 
     # -- merge -------------------------------------------------------------
 
@@ -5026,7 +5371,7 @@ class Runner:
                 stop = Stop(
                     "check_failed",
                     f"culprit of the batch: "
-                    f"{'; '.join(self.failure_text(check['id'], failing.result) for check in failing.failed)} "
+                    f"{'; '.join(self.failing_words(check['id'], failing.result, failing.checkout) for check in failing.failed)} "
                     f"first fail when {culprit.subject} joins",
                 )
                 alone = False
@@ -5899,14 +6244,17 @@ def serve(
         let_go()
 
 
-def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str],
+def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str], sealed: bool = False,
                now_why: str | None = None, wait_seconds: float | None = None,
                tests: list[str] | None = None) -> list[dict]:
     """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run.
 
+    ``sealed`` runs each that lists its files with only those, as the queue of a delivery with an integration step does.
+
     Each check claims machine slots around its run and waits while the machine is full, unless ``now_why`` steps off
     that default or ``wait_seconds`` caps the wait, which raises ``machine.GaveUp`` when it ends unadmitted."""
     runner = Runner(repository, repository, remote=remote, base=base)
+    runner.sealing = sealed
     runner.now_why = now_why
     runner.wait_seconds = wait_seconds
     try:
@@ -5953,6 +6301,8 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("--why", help="why the run steps off waiting for the machine")
     running.add_argument("--tests", help="with one check that declares namedTests and a report: run only these test "
                                          "ids, comma-separated; the record says only")
+    running.add_argument("--sealed", action="store_true", help="run each check that lists its files with only those, as "
+                                                               "the queue of a delivery with an integration step does")
     running.add_argument("--wait-seconds", type=float, help="the most each check waits for the machine; a wait that "
                                                             "ends unadmitted exits 75 and runs nothing more")
     args = parser.parse_args(argv)
@@ -5963,7 +6313,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--why goes with --now")
         try:
             records = run_checks(args.repo, remote=args.remote, base=args.base, head=args.head,
-                                 checks=[name for name in args.checks.split(",") if name],
+                                 checks=[name for name in args.checks.split(",") if name], sealed=args.sealed,
                                  now_why=args.why if args.now else None, wait_seconds=args.wait_seconds,
                                  tests=None if args.tests is None else [name for name in args.tests.split(",") if name])
         except machine.GaveUp as error:
