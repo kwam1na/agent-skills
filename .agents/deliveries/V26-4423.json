@@ -359,6 +359,10 @@
         {
           "id": "v26-4458-2",
           "text": "A program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them."
+        },
+        {
+          "id": "v26-4458-3",
+          "text": "A keyed member that has reached the default branch reads so on the hub while other lines have no key."
         }
       ]
     }
