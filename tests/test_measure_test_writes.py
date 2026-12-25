@@ -467,7 +467,6 @@ class OpenFoldersTests(unittest.TestCase):
                 chmod.assert_called()
 
 
-@unittest.skipUnless(sys.platform == "darwin", "file events are counted on macOS")
 @unittest.skipUnless(sys.platform == "darwin", "measuring needs macOS")
 class LostUnitTests(unittest.TestCase):
     """The system can lose one unit's file events while it delivers the others' and the markers around them. Each
@@ -554,6 +553,7 @@ class LostUnitTests(unittest.TestCase):
         self.assertEqual(whole["total"]["left"], 5)
 
 
+@unittest.skipUnless(sys.platform == "darwin", "file events are counted on macOS")
 class MeasuringTests(unittest.TestCase):
     """The whole command on a small suite: real file events, per module, and the runner's verdict."""
 
