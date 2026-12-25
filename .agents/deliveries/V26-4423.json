@@ -346,6 +346,17 @@
       "after": [
         "V26-4446"
       ]
+    },
+    "V26-4458": {
+      "title": "Take a program's forge snapshot while some of its rows have no key",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4458-1",
+          "text": "A program with keyed and keyless member lines gets a forge snapshot that covers each keyed one."
+        }
+      ]
     }
   },
   "finish": [

@@ -340,6 +340,10 @@ Done when:
 
 Lane 1, tier 1, after V26-4446. Added mid-delivery: The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.
 
+### V26-4458. Take a program's forge snapshot while some of its rows have no key
+
+Lane 2, tier 1, not blocked. Added mid-delivery: The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says
