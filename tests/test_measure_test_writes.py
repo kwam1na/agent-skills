@@ -405,9 +405,28 @@ class WholeRunTests(unittest.TestCase):
             case.whole_run()
         self.assertIn("run 1 of 3 isn't whole: no unit's file events arrived: no unit wrote a file, or the system lost "
                       "them", err.getvalue())
-        self.assertIn("each refused or with no unit's events", str(skipped.exception))
+        self.assertIn("each refused, with no unit's events or with a unit's events lost", str(skipped.exception))
         # A run where any unit's events arrived was measured, so with no whole run the case fails.
         case = self.case(empty, ("", {**self.WHOLE, "testsRun": 4, "settled": False, "total": {"events": 3}}), empty)
+        with self.assertRaises(Exception) as stopped, mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+        self.assertIsInstance(stopped.exception, case.failureException)
+
+    def test_runs_that_lost_a_units_events_measure_again_and_skip_and_say_so(self) -> None:
+        # A run that lost one unit's events while the others' arrived names the unit and is measured again; with no
+        # whole run, nothing whole was measured, so the case skips rather than fail on the lost unit's low counts.
+        lost = ("", {**self.WHOLE, "testsRun": 4, "total": {"events": 30}, "lostUnits": ["suite.test_writer.Writer"]})
+        case = self.case(lost, lost, ("", self.WHOLE))
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(case.whole_run()[1], self.WHOLE)
+        self.assertIn("run 1 of 3 isn't whole: the file events of unit suite.test_writer.Writer didn't arrive, so its "
+                      "counts are low", err.getvalue())
+        case = self.case(lost, lost, lost)
+        with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+        self.assertIn("with a unit's events lost", str(skipped.exception))
+        # Beside a run that measured low for another reason, the case fails.
+        case = self.case(lost, ("", {**self.WHOLE, "testsRun": 4, "settled": False, "total": {"events": 3}}), lost)
         with self.assertRaises(Exception) as stopped, mock.patch("sys.stderr", io.StringIO()):
             case.whole_run()
         self.assertIsInstance(stopped.exception, case.failureException)
@@ -449,6 +468,87 @@ class OpenFoldersTests(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "darwin", "file events are counted on macOS")
+@unittest.skipUnless(sys.platform == "darwin", "measuring needs macOS")
+class LostUnitTests(unittest.TestCase):
+    """The system can lose one unit's file events while it delivers the others' and the markers around them. Each
+    unit's canaries, one written as it starts and one once it ended, say which: a unit whose canaries' events didn't
+    both arrive is named as low, and its counts are never read as whole."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        (self.root / "suite").mkdir()
+        (self.root / "suite/__init__.py").write_text("", encoding="utf-8")
+        # Units start in discovery order with one worker, so test_quiet's folder is units/0 and test_writer's units/1.
+        (self.root / "suite/test_quiet.py").write_text(textwrap.dedent("""
+            import unittest
+            class Quiet(unittest.TestCase):
+                def test_writes_nothing(self): pass
+        """), encoding="utf-8")
+        (self.root / "suite/test_writer.py").write_text(textwrap.dedent("""
+            import os, tempfile, unittest
+            class Writer(unittest.TestCase):
+                def test_writes(self):
+                    for number in range(5):
+                        with open(os.path.join(tempfile.gettempdir(), f"file-{number}"), "w") as out:
+                            out.write("x")
+        """), encoding="utf-8")
+
+    def losing(self, lost: str | None):
+        """A stand-in for the stream that reports each file and folder under its root once, by its canonical path,
+        as FSEvents does, and nothing under the unit folder ``units/<lost>``."""
+
+        class Watch:
+            def __init__(self, root: Path, add) -> None:
+                self.stopped = threading.Event()
+                self.thread = threading.Thread(target=self.deliver, args=(root, add), daemon=True)
+                self.thread.start()
+
+            def deliver(self, root: Path, add) -> None:
+                reported: set[str] = set()
+                dropped = None if lost is None else os.path.join(os.path.realpath(root), "units", lost) + os.sep
+                while not self.stopped.wait(0.005):
+                    for folder, names, files in os.walk(root):
+                        for name, kind in [*((name, measure.ITEM_IS_DIR) for name in names),
+                                           *((name, measure.ITEM_IS_FILE) for name in files)]:
+                            path = os.path.realpath(os.path.join(folder, name))
+                            if path in reported or dropped is not None and path.startswith(dropped):
+                                continue
+                            reported.add(path)
+                            add(os.fsencode(path), kind | measure.ITEM_CREATED)
+
+            def stop(self) -> None:
+                self.stopped.set()
+                self.thread.join()
+
+        return mock.patch.object(measure, "Watch", Watch)
+
+    def run_measure(self, lost: str | None) -> dict:
+        output = self.root / "counts.json"
+        with self.losing(lost), mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
+                mock.patch.object(tempfile, "tempdir", tempfile.tempdir), mock.patch("sys.stdout", io.StringIO()):
+            code = measure.main(["-s", str(self.root / "suite"), "-t", str(self.root), "--workers", "1",
+                                 "--output", str(output)])
+        self.assertEqual(code, 0)
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    def test_a_unit_whose_events_were_lost_is_named_and_one_that_wrote_nothing_is_not(self) -> None:
+        # Guards against reading a partly lost run as whole: units/0's events never arrive, the others' do.
+        lost = self.run_measure("0")
+        self.assertEqual(lost["lostUnits"], ["suite.test_quiet.Quiet"])
+        self.assertEqual(measure.caveats(lost),
+                         ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
+        self.assertEqual(not_whole(subprocess.CompletedProcess([], 0, "", ""), lost),
+                         ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
+        # A unit that writes nothing, but whose canaries arrived, is whole; the canaries are not the unit's writes.
+        whole = self.run_measure(None)
+        self.assertEqual((whole["lostUnits"], measure.caveats(whole)), ([], []))
+        self.assertEqual(whole["modules"]["suite.test_quiet"]["events"], 0)
+        self.assertEqual(whole["modules"]["suite.test_writer"]["filesWritten"], 5)
+        self.assertEqual(whole["total"]["left"], 5)
+
+
 class MeasuringTests(unittest.TestCase):
     """The whole command on a small suite: real file events, per module, and the runner's verdict."""
 
@@ -484,7 +584,8 @@ class MeasuringTests(unittest.TestCase):
     def whole_run(self) -> tuple[subprocess.CompletedProcess, dict]:
         """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's.
 
-        When every run was refused or had no unit's events, nothing was measured, so the case skips.
+        When every run was refused, had no unit's events or lost a unit's, nothing whole was measured, so the case
+        skips.
         """
         unmeasured = 0
         for attempt in range(1, WHOLE_ATTEMPTS + 1):
@@ -494,12 +595,13 @@ class MeasuringTests(unittest.TestCase):
             why = not_whole(result, counts)
             if not why:
                 return result, counts
-            unmeasured += counts is None or not counts.get("total", {}).get("events", 1)
+            unmeasured += (counts is None or not counts.get("total", {}).get("events", 1)
+                           or bool(counts.get("lostUnits")))
             print(f"measure-test-writes run {attempt} of {WHOLE_ATTEMPTS} isn't whole: {'; '.join(why)}",
                   file=sys.stderr)
         if unmeasured == WHOLE_ATTEMPTS:
-            self.skipTest(f"FSEvents delivered none of the suite's file events in {WHOLE_ATTEMPTS} runs, each refused "
-                          "or with no unit's events, so nothing was measured")
+            self.skipTest(f"FSEvents delivered none of the suite's file events in {WHOLE_ATTEMPTS} runs, each refused, "
+                          "with no unit's events or with a unit's events lost, so nothing was measured")
         self.fail(f"no whole run in {WHOLE_ATTEMPTS}; the last: {'; '.join(why)}\n"
                   f"{json.dumps(counts, indent=2)}\n{result.stdout}{result.stderr}")
 
