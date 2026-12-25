@@ -1,10 +1,11 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [
-        "V26-4327"
-      ],
-      "closedEntry": null,
+      "checkoutsLeft": [],
+      "closedEntry": {
+        "seat": "s-e92c04690492",
+        "seq": 824
+      },
       "logs": {
         "acceptance": {
           "V26-3510": [
@@ -266,6 +267,150 @@
               "by": "s-e92c04690492",
               "lane": "lane-3",
               "subject": "V26-4273",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4254": [
+            {
+              "at": "2026-12-25T04:05:05.021478Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-4179",
+                "title": "Tighten `test_build_preview_reads_its_labels_only_through_the_constant` to assert `build_preview`'s source has no `plan_labelled_list(` call at all, so that a keyword (`label=\"...\"`) or f-string label"
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 814
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:05.741843Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-4",
+                "story": "V26-4165",
+                "title": "Pin the exact `outcome.text` cut drafted by `setup_outcome` on a non-uniform Goal body, not only its length and last character (tests/test_run_delivery.py:9275)."
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 815
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:06.475695Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-3821",
+                "title": "Add one fixture row to `tests/test_run_delivery_plan_preview.py` in which plan-view rebuilds an existing preview while the repository receipt is unreadable or not JSON. Assert that `preview_writer_ste"
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 816
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:07.207006Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4244",
+                "title": "Carry the friction stub's generated default (`<key>.friction-default.md`) with the stub on a delivery transfer, so an untouched \"What was hard\" keeps being written again from the record on the receivi"
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 817
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:07.942004Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-4244",
+                "title": "Pin lead-close's friction-note line for the written note and for a missing note: assert 'friction note: <archived path>: written' after the lead's write-up and 'friction note: none was written' with n"
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 818
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:08.645261Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-2",
+                "story": "V26-4244",
+                "title": "Cover an emptied 'What was hard' section in the friction stub: a pass after the lead deletes every line under it writes the section again from the record, and lead-compound still refuses."
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 819
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:09.377332Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-3",
+                "story": "V26-4244",
+                "title": "Pin the stub-written-before-the-default-file case: a stub holding only the placeholder and no friction-default.md gains the record's prompts on the next pass."
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 820
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:10.092144Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-4",
+                "story": "V26-4244",
+                "title": "Pin the friction prompt wording branches: check.retried onBase ('on the base'), base.broken without head and with only detail/reason, and friction_said's singular 'has 1 unconfirmed prompt'."
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 821
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:10.800522Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "adversarial-testing-r1-5",
+                "story": "V26-4244",
+                "title": "Pin lead-compound's stub write (the non-holding 'Needs you' texts under 'Shown, never holding') and the whitespace-tolerant placeholder match in friction_unwritten."
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 822
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T04:05:11.506930Z",
+              "by": "s-e92c04690492",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4327",
+                "title": "lead-integrate review-prepare --note: when a reduced integration round's candidate already holds the note, refuse by saying the note has had its review, not by naming a next round (integration_note ca"
+              },
+              "journal": {
+                "seat": "s-e92c04690492",
+                "seq": 823
+              },
               "tenure": null
             }
           ]
@@ -748,6 +893,12 @@
             "why": "V26-4327, epic 8's last story, changes test_run_delivery_peers.py, so the declared V26-4273 row isn't excused for it, and the row fails at the base every time under load (35-69 on 10 cores). Repairing the row is the only way V26-4327 lands."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "the base declares the focused posture on origin/integrate/plans-docs at 782861ca46; no full run at 782861ca46",
+          "source": "origin/integrate/plans-docs"
+        },
         "evidence": {},
         "finish": [
           {
@@ -1531,7 +1682,7 @@
             "title": "Give test_run_delivery_peers' integration-lead row a pressure reading it controls"
           }
         ],
-        "updated": "2026-12-23T06:53:45.626957Z"
+        "updated": "2026-12-25T04:05:03.395931Z"
       }
     }
   },
@@ -1922,10 +2073,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 25
+        "seq": 809
       },
       "path": "finish[id=finish-14]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -2024,6 +2175,276 @@
       },
       "path": "followups[id=V26-3828]/title",
       "value": "The core.leakage rule forbids https and any non-loopback http literal in core outputs such as render_state.py; the plan put a hosted-link filter there and only validate-registry caught it"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4179-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4179-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4179-adversarial-testing-r1-1]/title",
+      "value": "Tighten `test_build_preview_reads_its_labels_only_through_the_constant` to assert `build_preview`'s source has no `plan_labelled_list(` call at all, so that a keyword (`label=\"...\"`) or f-string label"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4165-adversarial-testing-r1-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4165-adversarial-testing-r1-4]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4165-adversarial-testing-r1-4]/title",
+      "value": "Pin the exact `outcome.text` cut drafted by `setup_outcome` on a non-uniform Goal body, not only its length and last character (tests/test_run_delivery.py:9275)."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-3821-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-3821-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-3821-adversarial-testing-r1-1]/title",
+      "value": "Add one fixture row to `tests/test_run_delivery_plan_preview.py` in which plan-view rebuilds an existing preview while the repository receipt is unreadable or not JSON. Assert that `preview_writer_ste"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-outcome-correctness-r1-1]/title",
+      "value": "Carry the friction stub's generated default (`<key>.friction-default.md`) with the stub on a delivery transfer, so an untouched \"What was hard\" keeps being written again from the record on the receivi"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-1]/title",
+      "value": "Pin lead-close's friction-note line for the written note and for a missing note: assert 'friction note: <archived path>: written' after the lead's write-up and 'friction note: none was written' with n"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-2]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-2]/title",
+      "value": "Cover an emptied 'What was hard' section in the friction stub: a pass after the lead deletes every line under it writes the section again from the record, and lead-compound still refuses."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-3]/title",
+      "value": "Pin the stub-written-before-the-default-file case: a stub holding only the placeholder and no friction-default.md gains the record's prompts on the next pass."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-4]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-4]/title",
+      "value": "Pin the friction prompt wording branches: check.retried onBase ('on the base'), base.broken without head and with only detail/reason, and friction_said's singular 'has 1 unconfirmed prompt'."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4244-adversarial-testing-r1-5]/title",
+      "value": "Pin lead-compound's stub write (the non-holding 'Needs you' texts under 'Shown, never holding') and the whitespace-tolerant placeholder match in friction_unwritten."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4327-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4327-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 823
+      },
+      "path": "followups[id=V26-4327-outcome-correctness-r1-1]/title",
+      "value": "lead-integrate review-prepare --note: when a reduced integration round's candidate already holds the note, refuse by saying the note has had its review, not by naming a next round (integration_note ca"
     },
     {
       "origin": {
@@ -42338,5 +42759,5 @@
       "removed": true
     }
   ],
-  "through": 808
+  "through": 824
 }
