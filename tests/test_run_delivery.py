@@ -23297,6 +23297,11 @@ class StoryProposalTests(unittest.TestCase):
         head = self.cart_change("function total() {}", "function total() { return 1 }", "web/path.spec.ts")
         self.assertEqual(self.mapped(head), ({}, []), "a file the entry's tests match is a test, not a source")
 
+    def test_a_changed_name_is_read_as_a_whole_word(self) -> None:
+        refers = "import cart from './cart';\n"
+        self.mapped_base(specs={"longer": refers + "totals\n", "within": refers + "subtotal\n", "whole": refers + "x.total()\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.whole.spec"})
+
     def test_a_source_s_name_is_matched_as_it_is_written(self) -> None:
         dotted = {**self.MAPPING, "reference": "'./{stem}'"}
         self.mapped_base(dotted, files={"web/a.b.ts": self.CART},

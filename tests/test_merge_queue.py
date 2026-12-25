@@ -11826,7 +11826,7 @@ class CheckCatalogueQueueTests(MergeQueueTestCase):
             with self.subTest(name):
                 self.assertTrue(errors(wrong), "the schema refuses it")
         # select reads a binding with no schema check, so the state tool's own check refuses a wrong shape too.
-        for wrong in ({"callers": {"sources": ["web/**"]}}, {"callers": ["x"]}, {"callers": [{**entry, "reference": 3}]},
+        for wrong in ({"callers": {"sources": ["web/**"]}}, {"callers": ["x"]}, {"callers": 3}, {"callers": [{**entry, "reference": 3}]},
                       {"callers": [{**entry, "tests": "web"}]}):
             with self.subTest(wrong=wrong):
                 self.assertTrue(state_tool.catalogue_problems({"selection": wrong}))
