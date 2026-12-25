@@ -4,7 +4,10 @@
       "checkoutsLeft": [
         "V26-3947"
       ],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-8858c5832b25",
+        "seq": 1861
+      },
       "logs": {
         "acceptance": {
           "V26-3944": [
@@ -477,6 +480,108 @@
               "by": "s-8858c5832b25",
               "lane": "lane-3",
               "subject": "V26-4417",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4253": [
+            {
+              "at": "2026-12-25T03:55:31.065174Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "adversarial-testing-r1-4",
+                "story": "V26-4408",
+                "title": "Pin approval_mismatches refusing a standing approval wait with no holds (not only holds 'release')."
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1854
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:32.716865Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "adversarial-testing-r2-1",
+                "story": "V26-4408",
+                "title": "Pin approval_wait_sync replacing a standing approval wait whose holds is missing or not 'release' (not only 'release') with one holding the merge; mutant keeping any wait whose holds != 'release' must"
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1855
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:34.346717Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4213",
+                "title": "lead-setup --base joining: make a join refused for a plan missing from both the base and the default branch resumable. Either check the plan before join_checkout creates the worktree and ledger entrie"
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1856
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:36.006677Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4246",
+                "title": "program-ready: run the prepare steps through `ready_step`, so a timed-out prepare step is recorded as a failure in `ready.json` instead of ending the run without one, and a failing prepare step keeps "
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1857
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:37.636381Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "adversarial-testing-r1-5",
+                "story": "V26-4263",
+                "title": "Pin these edges: `release_waits` drops an unnamed party and keeps the earliest `since`; `need_entry` refuses 0; `_follow_up` refuses `total` 0 and a `merged` state that contradicts its counts; and on "
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1858
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:39.310638Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "adversarial-testing-r2-1",
+                "story": "V26-4263",
+                "title": "Pin two lines the delta added: Go to's `detail` for a closed line with a standing release wait reads 'Closed · waiting on Finance', and a kept line that is not closed takes no `followUp` even when `fo"
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1859
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-25T03:55:41.015134Z",
+              "by": "s-8858c5832b25",
+              "followup": {
+                "finding": "gap-88",
+                "story": "V26-4208",
+                "title": "tests.test_collab_two_machines fails under plain unittest of the whole module (records don't converge after b's queue merges a's candidate) yet passes through scripts/run-tests.py, which runs each class in its own worker"
+              },
+              "journal": {
+                "seat": "s-8858c5832b25",
+                "seq": 1860
+              },
               "tenure": null
             }
           ]
@@ -1263,6 +1368,12 @@
             "why": "V26-4245's new guide section says 'pull request', which the core boundary test forbids in orchestration text; it fails at the base 69dbf79e for every story and held V26-4246's hand-off check. A repair story mends the base."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "the base declares the focused posture on origin/integrate/program-lifecycle at 30b9cd51c4; no full run at 30b9cd51c4",
+          "source": "origin/integrate/program-lifecycle"
+        },
         "evidence": {},
         "finish": [
           {
@@ -2586,7 +2697,7 @@
             "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
           }
         ],
-        "updated": "2026-12-23T19:41:11.712177Z"
+        "updated": "2026-12-25T03:55:27.156984Z"
       }
     }
   },
@@ -3139,10 +3250,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 1851
       },
       "path": "finish[id=finish-20]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -3295,6 +3406,195 @@
       },
       "path": "followups[id=V26-4405]/title",
       "value": "InstalledLifecycleTests' real base-change restart row fails under machine load"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r1-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r1-4]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r1-4]/title",
+      "value": "Pin approval_mismatches refusing a standing approval wait with no holds (not only holds 'release')."
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r2-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r2-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4408-adversarial-testing-r2-1]/title",
+      "value": "Pin approval_wait_sync replacing a standing approval wait whose holds is missing or not 'release' (not only 'release') with one holding the merge; mutant keeping any wait whose holds != 'release' must"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4213-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4213-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4213-outcome-correctness-r1-1]/title",
+      "value": "lead-setup --base joining: make a join refused for a plan missing from both the base and the default branch resumable. Either check the plan before join_checkout creates the worktree and ledger entrie"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4246-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4246-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4246-outcome-correctness-r1-1]/title",
+      "value": "program-ready: run the prepare steps through `ready_step`, so a timed-out prepare step is recorded as a failure in `ready.json` instead of ending the run without one, and a failing prepare step keeps "
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r1-5]/title",
+      "value": "Pin these edges: `release_waits` drops an unnamed party and keeps the earliest `since`; `need_entry` refuses 0; `_follow_up` refuses `total` 0 and a `merged` state that contradicts its counts; and on "
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r2-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r2-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4263-adversarial-testing-r2-1]/title",
+      "value": "Pin two lines the delta added: Go to's `detail` for a closed line with a standing release wait reads 'Closed · waiting on Finance', and a kept line that is not closed takes no `followUp` even when `fo"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4208-gap-88]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4208-gap-88]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1860
+      },
+      "path": "followups[id=V26-4208-gap-88]/title",
+      "value": "tests.test_collab_two_machines fails under plain unittest of the whole module (records don't converge after b's queue merges a's candidate) yet passes through scripts/run-tests.py, which runs each class in its own worker"
     },
     {
       "origin": {
@@ -84313,5 +84613,5 @@
       "removed": true
     }
   ],
-  "through": 1850
+  "through": 1861
 }
