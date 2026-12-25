@@ -422,6 +422,20 @@
         "V26-4270",
         "V26-4457"
       ]
+    },
+    "V26-4460": {
+      "title": "Show a delivery on main from its own record, whatever its last branch was called",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.",
+      "criteria": [
+        {
+          "id": "v26-4460-1",
+          "text": "A closed member whose record says it landed on the repository's default branch reads On main, whatever its branch was called and with no ship pull request."
+        }
+      ],
+      "after": [
+        "V26-4457"
+      ]
     }
   },
   "finish": [

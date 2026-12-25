@@ -428,6 +428,10 @@ Done when:
 - routine tool-recorded decisions do not appear on the plan chapter;
 - every case is pinned in the delivery views' page tests, with the Line Map tokens.
 
+### V26-4460. Show a delivery on main from its own record, whatever its last branch was called
+
+Lane 1, tier 1, after V26-4457. Added mid-delivery: The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says
