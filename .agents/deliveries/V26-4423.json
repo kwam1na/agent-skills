@@ -365,6 +365,63 @@
           "text": "A keyed member that has reached the default branch reads so on the hub while other lines have no key."
         }
       ]
+    },
+    "V26-4459": {
+      "title": "Don't list a program plan as one of its own epics",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.",
+      "criteria": [
+        {
+          "id": "v26-4459-1",
+          "text": "A program whose own planning card claims it draws only its table's rows and its real members, and counts only those."
+        },
+        {
+          "id": "v26-4459-2",
+          "text": "With nothing else unplaced, that program's membership reads complete."
+        },
+        {
+          "id": "v26-4459-3",
+          "text": "A member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table."
+        }
+      ],
+      "after": [
+        "V26-4458"
+      ]
+    },
+    "V26-4447": {
+      "title": "Show the plan's decisions, and every change and call made on them, on the plan chapter",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.",
+      "criteria": [
+        {
+          "id": "v26-4447-1",
+          "text": "A superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number."
+        },
+        {
+          "id": "v26-4447-2",
+          "text": "Every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced."
+        },
+        {
+          "id": "v26-4447-3",
+          "text": "A call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story."
+        },
+        {
+          "id": "v26-4447-4",
+          "text": "A call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title."
+        },
+        {
+          "id": "v26-4447-5",
+          "text": "Routine tool-recorded decisions do not appear on the plan chapter."
+        },
+        {
+          "id": "v26-4447-6",
+          "text": "Every case is pinned in the delivery views' page tests, with the Line Map tokens."
+        }
+      ],
+      "after": [
+        "V26-4270",
+        "V26-4457"
+      ]
     }
   },
   "finish": [
@@ -506,6 +563,21 @@
         "proofs": []
       },
       "at": "2026-12-25T15:48:16.683474Z"
+    },
+    {
+      "id": "finish-11",
+      "text": "After approval the plan chapter shows every plan decision with each call made on it, and names any call kept for the operator that the lead made.",
+      "label": "The plan chapter keeps its decisions",
+      "covers": {
+        "criteria": [
+          "v26-4447-1",
+          "v26-4447-2",
+          "v26-4447-3",
+          "v26-4447-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T16:16:18.044235Z"
     }
   ],
   "authority": {
