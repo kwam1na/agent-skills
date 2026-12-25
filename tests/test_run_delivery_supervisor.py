@@ -737,11 +737,19 @@ class QueueHandoverTests(unittest.TestCase):
             # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
             giving = threading.Thread(target=give, daemon=True)
             giving.start()
+            # A give waiting on the run doesn't hold its lock, so it is no give yet: the run is what holds it, for as
+            # long as the give waits.
+            deadline = time.monotonic() + 10
+            while giving.is_alive() and time.monotonic() < deadline:
+                self.assertIsNone(tool.full_health_giving(None), "a give waiting on the run was taken for one holding it")
+                time.sleep(0.02)
             giving.join(10)
             self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
             self.assertEqual(moved, [], "the give moved something while the run held its lock")
         self.assertEqual(len(raised), 1, "the give wasn't refused")
         self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if "give" in p.name), [],
+                         "a give refused before it held the lock left its record")
         tool.give_queue(None, self.tmp, "seat-b", 0.3)
         self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
         self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
@@ -870,6 +878,39 @@ class QueueGiveHoldsTheLockTests(unittest.TestCase):
         self.assertEqual(json.loads(self.lock.read_text()), record, "the give wrote over the last run's record")
         self.assertFalse((self.tmp / "FX-1.full-health.give").exists(), "the give left its record behind")
         self.assertEqual(tool.full_health_busy(None), None)
+
+    def test_during_a_give_both_pass_steps_say_the_hand_over_and_name_no_run(self) -> None:
+        tool = self.tool
+        run, _ = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        c = types.SimpleNamespace(shelf=types.SimpleNamespace(json=lambda name: {"fullHealth": ["true"]}),
+                                  remote="origin", base_branch="main", delivery="FX-1")
+        # Past the busy check, a pass fetches and launches: either means it took the give for no run at all.
+        with mock.patch.object(tool, "load_state", lambda: {"journal": [{"kind": "candidate.merged"}]}), \
+                mock.patch.object(tool, "delivery_posture", lambda c: {"posture": "gate"}), \
+                mock.patch.object(tool, "plan_lock", lambda c: contextlib.nullcontext()), \
+                mock.patch.object(tool, "note_posture", lambda c, posture: None), \
+                mock.patch.object(tool, "declared_words", lambda posture: ""), \
+                mock.patch.object(tool, "reap_full_health_starts", lambda: None), \
+                mock.patch.object(tool, "git", side_effect=AssertionError("fetched")), \
+                mock.patch.object(tool, "launch_full_health", side_effect=AssertionError("launched")):
+            said = tool.post_merge_step(c)
+            stepped = tool.full_health_step(c)
+        self.assertRegex(said, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), said)
+        self.assertEqual(stepped, (False, said))
 
     def test_during_a_give_a_close_and_a_records_replacement_refuse_naming_it(self) -> None:
         tool = self.tool

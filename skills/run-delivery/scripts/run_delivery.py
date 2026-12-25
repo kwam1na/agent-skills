@@ -30172,36 +30172,41 @@ def give_queue(c, folder: Path, to: str, wait: float) -> dict:
     path = full_health_lock_path(c)
     path.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + wait
-    with open(path, "a+") as handle:
-        # A pass's probe holds the lock for an instant, so only a lock held across a start's retries is a run.
-        held_since, said = None, False
-        while True:
+    # Beside the last run's record, never over it: that record alone names a killed run's command and checkout. Staged
+    # before the lock is taken, so holding it, the give is unrecorded only for the one rename that puts it in place.
+    give = full_health_give_path(c)
+    staging = give.with_name(f".{give.name}.{os.getpid()}")
+    staging.write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid()), "to": to,
+                                   "startedAt": now()}))
+    try:
+        with open(path, "a+") as handle:
+            # A pass's probe holds the lock for an instant, so only a lock held across a start's retries is a run.
+            held_since, said = None, False
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    held_since = held_since or time.monotonic()
+                    running = read_lock(path)[1]
+                    if time.monotonic() >= deadline:
+                        raise Stop(f"scope.handover_busy: {running_words(running)} on this machine; the queue moves "
+                                   "once it has recorded, so hand it over then, or wait longer") from None
+                    if not said and time.monotonic() - held_since >= FULL_HEALTH_LOCK_SECONDS:
+                        print(f"waiting for {running_words(running)} to record before the queue moves", flush=True)
+                        said = True
+                    time.sleep(0.05)
+            os.replace(staging, give)
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                held_since = held_since or time.monotonic()
-                running = read_lock(path)[1]
-                if time.monotonic() >= deadline:
-                    raise Stop(f"scope.handover_busy: {running_words(running)} on this machine; the queue moves once "
-                               "it has recorded, so hand it over then, or wait longer") from None
-                if not said and time.monotonic() - held_since >= FULL_HEALTH_LOCK_SECONDS:
-                    print(f"waiting for {running_words(running)} to record before the queue moves", flush=True)
-                    said = True
-                time.sleep(0.05)
-        # Beside the last run's record, never over it: that record alone names a killed run's command and checkout.
-        give = full_health_give_path(c)
-        staging = give.with_name(f".{give.name}.{os.getpid()}")
-        staging.write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid()), "to": to,
-                                       "startedAt": now()}))
-        os.replace(staging, give)
-        try:
-            inputs_step(c)
-            return state_tool_at(c, folder, "scope", "give", "--scope", "queue", "--to", to, "--wait",
-                                 str(max(0.0, deadline - time.monotonic())))
-        finally:
-            give.unlink(missing_ok=True)
-            fcntl.flock(handle, fcntl.LOCK_UN)
+                inputs_step(c)
+                return state_tool_at(c, folder, "scope", "give", "--scope", "queue", "--to", to, "--wait",
+                                     str(max(0.0, deadline - time.monotonic())))
+            finally:
+                give.unlink(missing_ok=True)
+                fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        # Left only by a give refused before it held the lock.
+        staging.unlink(missing_ok=True)
 
 
 def collab_settings(c) -> dict:
