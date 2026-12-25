@@ -24168,10 +24168,53 @@ def full_health_lock_path(c) -> Path:
     return lead_file(c, "full-health.lock")
 
 
+def full_health_give_path(c) -> Path:
+    """The queue hand-over's record, beside the run's lock: `<delivery>.full-health.give`."""
+    lock = full_health_lock_path(c)
+    return lock.with_name(lock.name.removesuffix(".lock") + ".give")
+
+
+def full_health_giving(c) -> dict | None:
+    """The queue hand-over holding fullHealth's lock, as its give record names it, or None. A give holds the lock
+    without writing it, so the lock still records the last run, which is all that names a killed run's command and
+    checkout; its own record sits beside it. That record counts only while the lock is held and the process it names
+    still runs as it started, so a give killed mid-way isn't reported once its lock is free, and a run that takes the
+    lock after it is named by its own record."""
+    held, _ = read_lock(full_health_lock_path(c))
+    if not held:
+        return None
+    try:
+        give = json.loads(full_health_give_path(c).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(give, dict) or not valid_pid(give.get("pid")) or not give.get("pidStarted") \
+            or process_started(give["pid"]) != give["pidStarted"]:
+        return None
+    return give
+
+
+def giving_words(give: dict) -> str:
+    return (f"the queue is being handed over to seat {give.get('to')} since {give.get('startedAt', 'its start')} "
+            f"(pid {give.get('pid')})")
+
+
+def full_health_busy(c) -> str | None:
+    """What holds fullHealth's lock, in a pass's words, or None when nothing does: a queue hand-over, naming no run,
+    or the run its lock records."""
+    giving = full_health_giving(c)
+    if giving is not None:
+        return f"fullHealth: {giving_words(giving)}; no run starts until it ends"
+    running = full_health_running(c)
+    return running_words(running) if running is not None else None
+
+
 def full_health_running(c) -> dict | None:
-    """The fullHealth run holding its lock, as its lock records it, or None when none runs."""
+    """The fullHealth run holding its lock, as its lock records it, or None when none runs: a queue hand-over holding
+    it is no run, though the lock still records the last one."""
     held, recorded = read_lock(full_health_lock_path(c))
-    return recorded if held else None
+    if not held or full_health_giving(c) is not None:
+        return None
+    return recorded
 
 
 def running_words(run: dict) -> str:
@@ -24283,9 +24326,9 @@ def post_merge_step(c, wait: bool = False) -> str:
         note_posture(c, posture)
     named = declared_words(posture)
     reap_full_health_starts()
-    running = full_health_running(c)
-    if running is not None:
-        return running_words(running)
+    busy = full_health_busy(c)
+    if busy is not None:
+        return busy
     git("fetch", "-q", c.remote, c.base_branch, check=False)
     head = base_head(c)
     last, rerun = full_health_results(c, head)
@@ -24305,9 +24348,9 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     with plan_lock(c):
         note_posture(c, posture)
     named = declared_words(posture)
-    running = full_health_running(c)
-    if running is not None:
-        return False, running_words(running)
+    busy = full_health_busy(c)
+    if busy is not None:
+        return False, busy
     git("fetch", "-q", c.remote, c.base_branch, check=False)
     head = base_head(c)
     last, rerun = full_health_results(c, head)
@@ -24355,6 +24398,10 @@ def full_health_run(args) -> None:
                 time.sleep(0.05)
                 continue
             handle.close()
+            giving = full_health_giving(c)
+            if giving is not None:
+                print(f"{giving_words(giving)}; this start runs nothing")
+                return
             _, recorded = read_lock(path)
             print(f"a fullHealth run already runs at {str(recorded.get('head', ''))[:10]} (pid {recorded.get('pid')}); "
                   "this start runs nothing")
@@ -24376,6 +24423,8 @@ def full_health_run(args) -> None:
             handle.flush()
 
         record({})
+        # Holding the lock, no give holds it: a give record still here was left by one killed mid-way.
+        full_health_give_path(c).unlink(missing_ok=True)
         signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(143)))
         if same_group(earlier.get("command"), earlier.get("commandStarted")):
             with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -24464,6 +24513,10 @@ def stop_full_health_run(c) -> str | None:
         held, recorded = read_lock(path)
         if not held:
             return None
+        giving = full_health_giving(c)
+        if giving is not None:
+            raise Stop(f"{path} is held by no fullHealth run: {giving_words(giving)}, so nothing was stopped; run this "
+                       "again once it ends")
         pid = recorded.get("pid")
         if same_group(pid, recorded.get("pidStarted")):
             break
@@ -30136,11 +30189,18 @@ def give_queue(c, folder: Path, to: str, wait: float) -> dict:
                     print(f"waiting for {running_words(running)} to record before the queue moves", flush=True)
                     said = True
                 time.sleep(0.05)
+        # Beside the last run's record, never over it: that record alone names a killed run's command and checkout.
+        give = full_health_give_path(c)
+        staging = give.with_name(f".{give.name}.{os.getpid()}")
+        staging.write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid()), "to": to,
+                                       "startedAt": now()}))
+        os.replace(staging, give)
         try:
             inputs_step(c)
             return state_tool_at(c, folder, "scope", "give", "--scope", "queue", "--to", to, "--wait",
                                  str(max(0.0, deadline - time.monotonic())))
         finally:
+            give.unlink(missing_ok=True)
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
