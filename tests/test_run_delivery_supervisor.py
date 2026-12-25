@@ -481,7 +481,7 @@ def lock_address(fx: Fixture, seconds: float = 30) -> str:
 
 class LockAddressTests(unittest.TestCase):
     """`lock_address` against lock files the case writes: an empty lock, or one whose address is still null, is waited
-    on and fails past the bound naming what it held; a recorded address is returned."""
+    on, returns the address once one is written, and fails past the bound naming what it held."""
 
     def test_it_waits_for_a_recorded_address_and_fails_naming_the_lock_without_one(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="lock-address-"))
@@ -489,17 +489,20 @@ class LockAddressTests(unittest.TestCase):
         fx = types.SimpleNamespace(tmp=folder)
         lock = folder / "flow-log/FX-1.supervisor.lock"
         lock.parent.mkdir()
-        for held in ("", json.dumps({"pid": 1, "address": None})):
-            with self.subTest(held=held):
-                lock.write_text(held)
+        held = {"empty": ("", {}), "null": (json.dumps({"pid": 1, "address": None}), {"pid": 1, "address": None})}
+        for case, (text, parsed) in held.items():
+            with self.subTest(lock=case):
+                lock.write_text(text)
                 with self.assertRaises(AssertionError) as caught:
                     lock_address(fx, 0.1)
-                self.assertIn(f"{lock} recorded no address within 0.1s", str(caught.exception))
-        lock.write_text(json.dumps({"pid": 1, "address": None}))
-        timer = threading.Timer(0.3, lock.write_text, [json.dumps({"pid": 1, "address": "http://127.0.0.1:1/"})])
-        timer.start()
-        self.addCleanup(timer.cancel)
-        self.assertEqual(lock_address(fx, 10), "http://127.0.0.1:1/")
+                self.assertEqual(str(caught.exception), f"{lock} recorded no address within 0.1s: {parsed}")
+            with self.subTest(lock=case, then="an address"):
+                lock.write_text(text)
+                timer = threading.Timer(0.3, lock.write_text, [json.dumps({"pid": 1, "address": "http://127.0.0.1:1/"})])
+                timer.start()
+                self.addCleanup(timer.cancel)
+                self.assertEqual(lock_address(fx, 10), "http://127.0.0.1:1/")
+                timer.join()
 
 
 def alive(pid: int) -> bool:
