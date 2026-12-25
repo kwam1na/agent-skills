@@ -431,6 +431,20 @@
       },
       "label": "An adopter that upgrades with no change of configuration still renders",
       "generatedLabel": "An adopter that upgrades with no change of configuration still renders"
+    },
+    {
+      "id": "finish-9",
+      "text": "A lead whose wakes reach nobody is never counted as listening, and a wake left unread past its limit reaches the operator.",
+      "label": "A wake nobody reads reaches the operator",
+      "covers": {
+        "criteria": [
+          "v26-4446-1",
+          "v26-4446-2",
+          "v26-4446-3"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T10:03:02.018480Z"
     }
   ],
   "authority": {
