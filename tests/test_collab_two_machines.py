@@ -929,11 +929,11 @@ class ReachBoundTests(unittest.TestCase):
     def test_a_step_s_passes_count_from_its_last_entry(self) -> None:
         self.enterContext(mock.patch(f"{__name__}.BACKSTOP_SECONDS", 30))
         now = time.time()
-        # The merge was written 3s ago, and reaches b 0.3s from now. a's loop began a pass before it and two after;
-        # b's loop began one after.
+        # The command ended 3.5s ago, its merge was written 3s ago, and the merge reaches b 0.3s from now. a's loop
+        # began a pass before the command, one between it and the merge, and two after; b's loop began one after.
         self.write(self.case.a, [self.merge(self.SEAT_A, at=now - 3)])
         self.later(0.3, self.case.b, [self.merge(self.SEAT_A, at=now - 3)])
-        self.passed(self.case.a, now - 4, now - 2.5, now - 0.5)
+        self.passed(self.case.a, now - 4, now - 3.2, now - 2.5, now - 0.5)
         self.passed(self.case.b, now - 5, now - 1)
         self.case.converged("after a's queue merged b's candidate", since=time.monotonic() - 3.5)
         row = self.case.measured[-1]
