@@ -1,0 +1,120 @@
+{
+  "name": "Olorin",
+  "capacity": 10,
+  "used": 10,
+  "running": [
+    {
+      "label": "APP-14-load",
+      "delivery": "APP-10",
+      "story": null,
+      "repository": "shop",
+      "slots": 6,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T06:38:00.000000Z",
+      "startedAt": "2027-01-15T06:38:00.000000Z",
+      "expectedEnd": null,
+      "usualSeconds": null
+    },
+    {
+      "label": "Merge APP-25",
+      "delivery": "APP-20",
+      "story": null,
+      "repository": "shop",
+      "slots": 3,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T07:20:00.000000Z",
+      "startedAt": "2027-01-15T07:20:00.000000Z",
+      "expectedEnd": "2027-01-15T08:20:00.000000Z",
+      "usualSeconds": 3600
+    },
+    {
+      "label": "14-ev",
+      "delivery": null,
+      "story": null,
+      "repository": "shop",
+      "slots": 1,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T07:21:00.000000Z",
+      "startedAt": "2027-01-15T07:21:00.000000Z",
+      "expectedEnd": "2027-01-15T08:06:00.000000Z",
+      "usualSeconds": 2700
+    }
+  ],
+  "waiting": [
+    {
+      "label": "Checks for APP-21",
+      "delivery": "APP-20",
+      "story": null,
+      "repository": "shop",
+      "slots": 2,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T07:34:00.000000Z",
+      "startedAt": null,
+      "expectedEnd": null,
+      "usualSeconds": null
+    },
+    {
+      "label": "Merge APP-15 and APP-16",
+      "delivery": "APP-10",
+      "story": null,
+      "repository": "shop",
+      "slots": 4,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T07:35:00.000000Z",
+      "startedAt": null,
+      "expectedEnd": null,
+      "usualSeconds": null
+    },
+    {
+      "label": "Base timing for APP-17",
+      "delivery": "APP-10",
+      "story": null,
+      "repository": "shop",
+      "slots": 4,
+      "exclusive": true,
+      "enqueuedAt": "2027-01-15T07:54:00.000000Z",
+      "startedAt": null,
+      "expectedEnd": null,
+      "usualSeconds": null
+    }
+  ],
+  "overrides": [
+    {
+      "label": "forced-3",
+      "how": "now",
+      "at": "2027-01-15T03:00:00.000000Z",
+      "why": "reason 3"
+    },
+    {
+      "label": "forced-4",
+      "how": "now",
+      "at": "2027-01-15T04:00:00.000000Z",
+      "why": "reason 4"
+    },
+    {
+      "label": "forced-5",
+      "how": "now",
+      "at": "2027-01-15T05:00:00.000000Z",
+      "why": "reason 5"
+    },
+    {
+      "label": "forced-6",
+      "how": "now",
+      "at": "2027-01-15T06:00:00.000000Z",
+      "why": "reason 6"
+    },
+    {
+      "label": "forced-7",
+      "how": "now",
+      "at": "2027-01-15T07:00:00.000000Z",
+      "why": "reason 7"
+    }
+  ],
+  "load": 26.04,
+  "cores": 10,
+  "swapUsedBytes": 22548578304,
+  "limits": {
+    "load": 20.0,
+    "swapBytes": 19327352832
+  }
+}

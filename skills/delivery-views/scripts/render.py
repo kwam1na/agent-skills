@@ -1791,6 +1791,61 @@ def read_suite_block(state_directory: Path, document: object) -> dict | None:
     return block
 
 
+# The machine: its ledger of claims, for the local page alone, since claims name other repositories' and deliveries' work.
+# orchestrate-work's `machine_view` is the one function that reads the ledger; this cuts its reading to what is drawn.
+
+MACHINE_TEXT = 200
+_state_views = None
+
+
+def state_views():
+    """orchestrate-work's render_state.py, loaded on first use: only a page that draws the machine needs it."""
+    global _state_views
+    if _state_views is None:
+        # It shares the state tool and narrator this file already loaded, rather than reading each again.
+        sys.modules.setdefault("delivery_state", review_state)
+        sys.modules.setdefault("narrator", narrator)
+        spec = importlib.util.spec_from_file_location(
+            "delivery_state_views", Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "render_state.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _state_views = module
+    return _state_views
+
+
+def read_machine_block(state_directory: Path) -> dict | None:
+    """The machine as the page draws it: its name, slots, running claims, waiters in order, last overrides, load, swap
+    and the limits the lead's live wait reports for them. ``{name, unavailable}`` when the ledger can't be read, and
+    None when it holds no claim, waiter or override."""
+    views = state_views()
+    reading = views.machine_view(state_directory)
+    if reading is None:
+        return None
+    cut = lambda value: value if not isinstance(value, str) or len(value) <= MACHINE_TEXT else value[:MACHINE_TEXT - 1] + "…"
+    said = lambda value: cut(value) if isinstance(value, str) and value else None
+    amount = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    if "unavailable" in reading:
+        return {"name": said(reading.get("name")), "unavailable": cut(str(reading["unavailable"]))}
+
+    def claim(record: dict) -> dict:
+        estimate = record.get("estimate") if _is_object(record.get("estimate")) else {}
+        return {"label": said(record.get("label")), "delivery": said(record.get("delivery")), "story": said(record.get("story")),
+                "repository": cut(views._repository_name(record.get("repository"))), "slots": record["slots"],
+                "exclusive": record.get("exclusive") is True, "enqueuedAt": said(record.get("enqueuedAt")),
+                "startedAt": said(record.get("startedAt")), "expectedEnd": said(record.get("expectedEnd")),
+                "usualSeconds": amount(estimate.get("seconds"))}
+
+    pressure = reading["pressure"]
+    return {"name": said(reading["name"]), "capacity": reading["capacity"], "used": reading["used"],
+            "running": [claim(record) for record in reading["running"]],
+            "waiting": [claim(record) for record in reading["waiting"]],
+            "overrides": [{"label": said(entry.get("label")), "how": said(entry.get("admittedBy")), "at": said(entry.get("at")),
+                           "why": said(entry.get("why"))} for entry in reading["overrides"]],
+            "load": amount(pressure.get("load5")), "cores": amount(pressure.get("cores")),
+            "swapUsedBytes": amount(pressure.get("swapUsedBytes")), "limits": reading.get("limits")}
+
+
 def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                   plan: dict | None = None, needs: dict | None = None, story: bool = True,
                   files: dict | None = None, repository: Path | None = None) -> dict:
@@ -1849,7 +1904,8 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
 def render_line_map(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
                     operator: str | None = None, repository: Path | None = None,
-                    viewer: str | None = None, program: dict | None = None, suite: dict | None = None) -> str:
+                    viewer: str | None = None, program: dict | None = None, suite: dict | None = None,
+                    machine: dict | None = None) -> str:
     """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
     ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
     cut takes its `view.program` from the hub's link instead."""
@@ -1887,6 +1943,8 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
           if data.get("leftOpen") is not None else []),
         # The running suite's progress is the local page's alone: its logs are paths on the lead's machine.
         *([f'<script type="application/json" id="delivery-suite">{embed(suite)}</script>'] if suite is not None else []),
+        # So is the machine: its claims name other repositories' and deliveries' work.
+        *([f'<script type="application/json" id="delivery-machine">{embed(machine)}</script>'] if machine is not None else []),
         f"<script>\n{_asset('page.js')}{_asset('run-summary.js')}{_asset('line-map.js')}</script>",
         "</body>",
         "</html>",
@@ -1970,6 +2028,7 @@ def line_map(arguments: argparse.Namespace) -> int:
                            needs=read_needs_block(inputs.state_directory),
                            files=read_lane_changes_block(inputs.state_directory),
                            suite=read_suite_block(inputs.state_directory, document),
+                           machine=read_machine_block(inputs.state_directory),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document),
                            program=program_crumb(inputs.state_directory, inputs.root, inputs.binding,

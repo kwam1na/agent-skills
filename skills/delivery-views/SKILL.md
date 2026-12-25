@@ -112,7 +112,8 @@ python3 -B .agent-skills/current/skills/delivery-views/scripts/views_common.py c
 page: the delivery told in six chapters (now, the line, who, what's left, what
 happened, parked), and a seventh, the plan, when the delivery has one (see
 "The plan chapter" below), and one more, across repositories, while the record
-names sibling deliveries (see "What the views show of siblings" below), with a
+names sibling deliveries (see "What the views show of siblings" below), and the
+machine while its ledger holds anything (see "The machine" below), with a
 detail panel for each piece of work. Its style and
 program are the skill's `assets/line-map.css`, `assets/line-map.js`,
 `assets/run-summary.css` and `assets/run-summary.js`, with the page controller,
@@ -700,6 +701,40 @@ and each closed line's open ship pull request, and `waiting`, one row per named
 party across the lines with the rows it holds, longest wait first.
 
 The hosted hub is described under **The hosted program hub**.
+
+## The machine
+
+The local line map draws the machine every delivery on it shares, as a chapter
+before Who. `render.py` takes orchestrate-work's `machine_view`, the one function
+that reads the ledger, cuts it to what the page draws and embeds it as the
+`delivery-machine` block. With no claim, waiter or override there is no block and
+no chapter, and a closed delivery's page has none.
+
+- **The headline** says how many slots are taken and how many runs wait, under
+  the machine's name.
+- **Running now** is a grid with a column a slot, each claim across the slots it
+  holds: its label, delivery, story and repository, how long it has run and how
+  long its kind usually takes. "no expected end" takes the wait colour. A claim
+  too narrow for its words has them on a row under the grid. With more than 16
+  slots, or on a phone, each claim is a bar as wide as its share.
+- **Load and swap** are figures alone, unless the lead's live wait reports its
+  limits in `lead-wait.json`, as `limits: {loadMultiple, swapGrowthBytes,
+  swapBaselineBytes}`. A figure over its limit, load over `loadMultiple` times
+  the cores or swap over the baseline plus the growth, takes the stop colour and
+  names the limit. With no live wait the page calls neither over.
+- **Waiting** lists the waiters in the ledger's order, and a wait past 15 minutes
+  takes the wait colour. One sentence then says which runs free the room the
+  first waiter needs and when, or that nobody knows when.
+- **Last runs started past the line** are the last five overrides, with their
+  reasons.
+
+The ledger's lock is tried once and never waited on: "The machine's ledger is
+unavailable." with the reason stands until a later reading gets it. The live server
+watches the claims, and one that starts or ends redraws an open page within ten
+seconds, at most once every five. On a page that may be out of date the panel says
+"when last updated", its times stop with the page's other clocks, and it foretells
+nothing. The hosted page never carries the machine: its claims name other
+repositories' and deliveries' work.
 
 ## The plan chapter
 
@@ -1576,7 +1611,8 @@ journal entry with its facts, the integration step,
 the plan, Needs you, review evidence with its briefs and results, the files view and
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same
-delivery. The one rule kept is that no credential is published. The uploader
+delivery, but for the machine and the suite's progress, which are the lead's
+machine's own and stay local. The one rule kept is that no credential is published. The uploader
 scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
 API key, credential, authorization or cookie, at any depth, is refused; either
