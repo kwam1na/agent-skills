@@ -530,6 +530,52 @@ def stop_and_wait(fx: Fixture, seconds: float = 60) -> None:
         raise AssertionError(f"{error}: {lock} still held, recording {lock_record(lock)}") from None
 
 
+def supervisor_gone(fx: Fixture, pid: int) -> bool:
+    """Whether the supervisor with this pid has exited and no process holds the supervisor's lock. A killed supervisor
+    holds the lock until it has exited, and a start beside it is refused, so a case that kills one waits for both."""
+    if alive(pid):
+        return False
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    if not lock.exists():
+        return True
+    with open(lock, "rb") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(probe, fcntl.LOCK_UN)
+    return True
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorGoneTests(unittest.TestCase):
+    """`supervisor_gone` against processes the case starts: neither a live pid with no lock held, nor a dead pid with
+    the lock still held, reads as gone; a dead pid with no lock file, or with the lock free, does."""
+    HOLD = "import fcntl, sys, time; f = open(sys.argv[1], 'a+'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(600)"
+
+    def test_gone_needs_both_the_pid_exited_and_the_lock_free(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-gone-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, sleeper)
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "a live pid read as gone while no lock was held")
+        sleeper.kill()
+        sleeper.wait(timeout=30)
+        self.assertFalse(lock.exists())
+        self.assertTrue(supervisor_gone(fx, sleeper.pid), "an exited pid with no lock file read as still there")
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(lock)], stdout=subprocess.PIPE, text=True,
+                                  start_new_session=True)
+        self.addCleanup(stop_and_reap, holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "an exited pid read as gone while its lock was held")
+        holder.kill()
+        holder.wait(timeout=30)
+        self.assertTrue(supervisor_gone(fx, sleeper.pid))
+
+
 class PrivateQuestionRecovery(unittest.TestCase):
     """An accepted operation is private. The locked journal is independent evidence of its only effect."""
 
@@ -8713,21 +8759,29 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts(self) -> None:
         fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
-        os.killpg(settled_lock(fx)["pid"], signal.SIGKILL)
+        first = settled_lock(fx)["pid"]
+        os.killpg(first, signal.SIGKILL)
+        # The killed supervisor is gone, and its lock free, before the next starts: a resume beside it is refused.
+        wait_for(lambda: supervisor_gone(fx, first), f"the killed supervisor (pid {first}) gone and its lock free", 30)
         self.assertTrue(alive(run["pid"]), "the run died with its supervisor")
         before = len(passes(fx))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         # The resumed supervisor finds the run still going, and only then does it end.
         wait_for(lambda: len(passes(fx)) > before and passes(fx)[-1]["fullHealth"].startswith("fullHealth running at "),
                  "a resumed pass to report the run", 30)
         self.assertEqual(self.run_lock(fx).get("pid"), run["pid"], "the resumed supervisor started its own run")
         (fx.tmp / "health.release").touch()
-        wait_for(lambda: self.results(fx), "the adopted run's result", 60)
+        # The run logs its result before it journals it, and lets its lock go only after: wait for the lock, not passes.
+        wait_for(lambda: not self.run_lock(fx)["held"], f"the adopted run (pid {run['pid']}) to record and end", 60)
+        self.assertEqual(len(self.results(fx)), 1, self.results(fx))
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 1, "the resumed supervisor started a second run")
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.verified"],
+                         [(e["id"], e["kind"], e["at"], e["data"].get("head")) for e in events])
 
     def test_a_run_killed_with_its_supervisor_is_started_again_once(self) -> None:
         fx = self.slow_run_under_a_supervisor("300")
