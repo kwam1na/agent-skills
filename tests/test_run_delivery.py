@@ -1650,9 +1650,21 @@ class StrategyDelivery:
         return json.loads(sh(sys.executable, "-I", "-B", self.scripts / "rehearse.py", *self.args, "--json",
                              cwd=self.root, env=self.fx.env).stdout)
 
-    def terminal(self, script, *args, ok=True, answer="approve"):
+    def terminal(self, script, *args, ok=True, answer="approve", within=120):
+        """Run a script on a terminal of its own, answer it, and return what it printed. The terminal is read until the
+        script has exited, since on macOS a process can't finish exiting while its output there is unread. One still
+        running after `within` seconds is killed with its process group, and the case fails with the output so far."""
         import select
         reader, writer = os.openpty()
+        output = bytearray()
+
+        def read() -> bool:
+            if not select.select([reader], [], [], 0.1)[0]:
+                return False
+            chunk = os.read(reader, 8192)  # empty at once, every time, once the script's exit has closed its terminal
+            output.extend(chunk)
+            return bool(chunk)
+
         try:
             launch = ("import fcntl,os,sys,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
                       "os.execv(sys.argv[1],sys.argv[1:])")
@@ -1660,17 +1672,23 @@ class StrategyDelivery:
                     str(self.scripts / script), *args]
             with subprocess.Popen(argv, cwd=self.root, env=self.fx.env, start_new_session=True,
                                   stdin=writer, stdout=writer, stderr=writer) as process:
-                os.write(reader, (answer + "\n").encode())
-                deadline, output = time.monotonic() + 30, bytearray()
-                while time.monotonic() < deadline:
-                    if select.select([reader], [], [], 0.1)[0]:
-                        chunk = os.read(reader, 8192)
-                        if not chunk:
+                try:
+                    os.write(reader, (answer + "\n").encode())
+                    deadline = time.monotonic() + within
+                    while time.monotonic() < deadline:
+                        ended = process.poll() is not None  # asked before the read, so its last words are read too
+                        if not read() and ended:
                             break
-                        output.extend(chunk)
-                    elif process.poll() is not None:
-                        break
-                self.case.assertEqual(process.wait(timeout=5), 0 if ok else 1, output.decode())
+                    if process.poll() is None:
+                        self.case.fail(f"{script} was still running after {within}s, so it was stopped; its output so "
+                                       f"far:\n{output.decode(errors='replace')}")
+                finally:
+                    if process.poll() is None:
+                        with contextlib.suppress(ProcessLookupError, PermissionError):
+                            os.killpg(process.pid, signal.SIGKILL)
+                        while process.poll() is None:  # read on, or it can't exit and leaving the `with` waits forever
+                            read()
+                self.case.assertEqual(process.returncode, 0 if ok else 1, output.decode())
                 return output.decode()
         finally:
             os.close(reader)
@@ -22027,6 +22045,51 @@ class CaseCleanupTests(unittest.TestCase):
         stop_supervisors(root)
         self.assertEqual(watcher.wait(timeout=20), -signal.SIGKILL)
         self.assertEqual((other.poll(), beside.poll()), (None, None))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class TerminalHelperTests(unittest.TestCase):
+    """StrategyDelivery.terminal with a script that ends, and with one that doesn't."""
+
+    def host(self, name: str, source: str) -> types.SimpleNamespace:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-terminal-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / name).write_text(source)
+        return types.SimpleNamespace(case=self, root=root, scripts=root, fx=types.SimpleNamespace(env=dict(os.environ)))
+
+    def test_a_script_that_ends_returns_all_it_printed_without_waiting_out_the_bound(self) -> None:
+        host = self.host("quick.py", "import sys\nprint('answered', input())\nprint('x' * 50000)\nprint('last words')\n"
+                                     "sys.exit(int(sys.argv[1]))\n")
+        started = time.monotonic()
+        for status, ok in (("0", True), ("1", False)):
+            said = StrategyDelivery.terminal(host, "quick.py", status, ok=ok)
+            self.assertIn("answered approve", said)
+            self.assertEqual((said.count("x"), said.rstrip().endswith("last words")), (50000, True))
+        self.assertLess(time.monotonic() - started, 60, "it waited on after the script had ended")
+        with self.assertRaisesRegex(AssertionError, "last words"):
+            StrategyDelivery.terminal(host, "quick.py", "1")
+
+    def test_a_script_that_outlasts_its_bound_fails_promptly_with_its_output_and_leaves_no_process(self) -> None:
+        """It keeps printing, so it always has output unread, which on macOS keeps even a killed process from exiting."""
+        host = self.host(
+            "slow.py",
+            "import os, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+            "print(f'pids {os.getpid()} {child.pid} answered {input()}', flush=True)\n"
+            "while True:\n    print('still going', flush=True)\n    time.sleep(0.01)\n")
+        started = time.monotonic()
+        with self.assertRaises(AssertionError) as failed:
+            StrategyDelivery.terminal(host, "slow.py", within=5)
+        self.assertLess(time.monotonic() - started, 30, "it didn't fail promptly")
+        said = str(failed.exception)
+        self.assertIn("slow.py was still running after 5s", said)
+        self.assertIn("still going", said)
+        found = re.search(r"pids (\d+) (\d+) answered approve", said)
+        self.assertIsNotNone(found, said[:2000])
+        deadline = time.monotonic() + 10
+        while (left := [pid for pid in map(int, found.groups()) if alive_pid(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(left, [], "it left a process running")
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
