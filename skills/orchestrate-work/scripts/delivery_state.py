@@ -7704,9 +7704,10 @@ def _blocked_token(lane: dict) -> str:
     return f"{lane['id']}@{hashlib.sha256(question.encode('utf-8')).hexdigest()[:16]}"
 
 
-def _quiet_token(lane: dict) -> str:
-    """Identifies one quiet stretch: the row moving starts another."""
-    stretch = json.dumps([lane.get("focusAt"), lane.get("since"), lane.get("focus")], sort_keys=True)
+def _quiet_token(lane: dict, moved: list | None = None) -> str:
+    """Identifies one quiet stretch: the row moving starts another, and so does a run that moved its lane since, which
+    ``moved`` names: by when it ended, or by the run and when it last advanced."""
+    stretch = json.dumps([lane.get("focusAt"), lane.get("since"), lane.get("focus"), *(moved or ())], sort_keys=True)
     return f"{lane['id']}@{hashlib.sha256(stretch.encode('utf-8')).hexdigest()[:16]}"
 
 
@@ -7766,21 +7767,136 @@ def _delivery_names(state: dict, directory: Path) -> set[str]:
             if isinstance(name, str) and name}
 
 
-def quiet_lanes(state: dict, limit: float, at: float) -> dict[str, dict]:
-    """The active lanes whose row hasn't moved for more than ``limit`` seconds at ``at``, by stretch, with how long.
-    Pure: the wait and the supervisor's "Needs you" read the same lanes as quiet."""
+# The folder beside the record that holds each story's progress file, <KEY>.json.
+LANE_RUNS = "lane-runs"
+
+
+def _merge_queue_module():
+    """The merge queue's module, which imports this one, so it is imported only when first needed."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import merge_queue
+    return merge_queue
+
+
+def _stamp(value: object) -> float | None:
+    """A schema timestamp as epoch seconds, or None for anything else."""
+    try:
+        return _parse_time(value, exact=True).timestamp() if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _run_goes(run: dict) -> bool:
+    """Whether the process a run's progress file names still runs: its pid, held by a process that started when the
+    file says. One whose start can't be read counts as running."""
+    pid, started = run.get("pid"), run.get("pidStarted")
+    if type(pid) is not int or pid <= 1 or not pid_alive(pid):
+        return False
+    return started is None or (_merge_queue_module().process_started(pid) or started) == started
+
+
+def _run_standing(start: dict, said: dict, advanced: float) -> dict:
+    """What a run going on tells a reader who asks whether it advances: when it last did, whether it waits for slots,
+    where it stands, and twice the usual time of the check in hand."""
+    check = said.get("check") if isinstance(said.get("check"), dict) else None
+    usual = check.get("usualSeconds") if check else None
+    usual = usual if isinstance(usual, (int, float)) and not isinstance(usual, bool) and 0 < usual < math.inf else 0
+    named = check.get("id") if check and isinstance(check.get("id"), str) else None
+    return {"run": start["data"]["run"], "story": start["subject"], "kind": start["data"]["kind"], "advanced": advanced,
+            "advancedAt": datetime.datetime.fromtimestamp(advanced, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "waiting": said.get("waiting") is not None, "allowed": 2 * usual,
+            "stoppedAt": "checking" if named else "preparing" if said.get("preparing") is True else "between",
+            **({"check": named} if named else {})}
+
+
+def lane_run_facts(directory: Path, state: dict, entries: list[dict]) -> dict[str, dict]:
+    """What each lane's runs say of it, by lane, for ``quiet_lanes``: ``moved``, when its runs that ended last moved it;
+    ``going``, each run whose process runs, as ``_run_standing`` gives it; and ``unseen``, true while its latest run is
+    unanswered and another seat's, whose process this seat can't match. A lane that ran nothing has none.
+
+    A run that ended moved its lane when its finish was journaled. One that was killed or stopped with no verdict moved
+    it no later than its file last says it advanced, before its end is journaled and after; with no file to say, an
+    unanswered one counts from its start, and a stopped one from its finish."""
+    starts = [entry for entry in entries if entry["kind"] == LANE_RUN_STARTED and entry.get("lane")]
+    if not starts:
+        return {}
+    finishes = {answered: entry for entry in entries if entry["kind"] == LANE_RUN_FINISHED
+                for answered in entry.get("answers") or ()}
+    collab = collab_of(state)
+    seat = local_seat(Path(directory), collab["key"]) if collab else None
+    files: dict[str, dict[str, dict]] = {}
+
+    def said(start: dict) -> dict:
+        """What the story's progress file says of this run: its own, or one a later run took the file from."""
+        story = start["subject"]
+        if story not in files:
+            latest = _merge_queue_module().read_run_progress(Path(directory) / LANE_RUNS / f"{story}.json") or {}
+            displaced = latest.get("displaced")
+            files[story] = {run["run"]: run for run in [*(displaced if isinstance(displaced, list) else []), latest]
+                            if isinstance(run, dict) and isinstance(run.get("run"), str)}
+        return files[story].get(start["data"]["run"], {})
+
+    facts: dict[str, dict] = {}
+    for start in starts:
+        lane = facts.setdefault(start["lane"], {"moved": None, "going": [], "unseen": False})
+        finish = finishes.get(start["id"])
+        own = lane_run_seat(start) == seat
+        # The latest run is the last read, so its word stands.
+        lane["unseen"] = finish is None and not own
+        if finish is None and not own:
+            continue
+        if finish is not None and not finish["data"].get("stopped"):
+            moved = _stamp(finish["at"])
+        else:
+            told = said(start) if own else {}
+            moved = _stamp(told.get("advancedAt"))
+            if finish is None and moved is not None and _run_goes(told):
+                lane["going"].append(_run_standing(start, told, moved))
+                continue
+            if moved is None:
+                moved = _stamp((finish or start)["at"])
+        if moved is not None:
+            lane["moved"] = moved if lane["moved"] is None else max(lane["moved"], moved)
+    return facts
+
+
+def quiet_lanes(state: dict, limit: float, at: float, runs: dict[str, dict] | None = None) -> dict[str, dict]:
+    """The active lanes that have stood still for more than ``limit`` seconds at ``at``, by stretch, with how long.
+    Pure: the wait and the supervisor's "Needs you" read the same lanes as quiet.
+
+    ``runs`` is what ``lane_run_facts`` says of each lane's runs. A lane with a run going is judged by the run alone: it
+    is quiet once every such run has stopped, with nothing moved for ``limit`` or, when longer, twice the usual time of
+    its check in hand, and none waits for slots. It then says so in ``run``, for the one that advanced last. Otherwise
+    the lane is judged from the later of its row and its last run's end, and a lane whose latest run another seat holds
+    open isn't judged."""
     quiet = {}
     for lane in state["lanes"]:
         if lane["state"] not in ("assigned", "working", "reviewing"):
             continue
         try:
-            moved = max(_parse_time(lane[key], exact=True).timestamp() for key in ("focusAt", "since") if key in lane)
+            row = max(_parse_time(lane[key], exact=True).timestamp() for key in ("focusAt", "since") if key in lane)
         except ValueError:
             # The pattern admits an impossible date, and a wait must still end with its events.
             continue
+        ran = (runs or {}).get(lane["id"]) or {}
+        if ran.get("unseen"):
+            continue
+        said = {"id": lane["id"], "focus": lane["focus"], "state": lane["state"], "waitingOn": lane["waitingOn"]}
+        if ran.get("going"):
+            if any(run["waiting"] or at - run["advanced"] <= max(limit, run["allowed"]) for run in ran["going"]):
+                continue
+            run = max(ran["going"], key=lambda run: run["advanced"])
+            quiet[_quiet_token(lane, [run["run"], run["advanced"]])] = {
+                **said, "quietSeconds": int(at - run["advanced"]),
+                "run": {**{key: run[key] for key in ("story", "kind", "stoppedAt", "check", "advancedAt") if key in run},
+                        "limitSeconds": max(limit, run["allowed"])}}
+            continue
+        ended = ran.get("moved")
+        moved = row if ended is None else max(row, ended)
         if at - moved > limit:
-            quiet[_quiet_token(lane)] = {"id": lane["id"], "focus": lane["focus"], "state": lane["state"],
-                                         "waitingOn": lane["waitingOn"], "quietSeconds": int(at - moved)}
+            quiet[_quiet_token(lane, [moved] if moved > row else None)] = {**said, "quietSeconds": int(at - moved)}
     return quiet
 
 
@@ -7934,7 +8050,7 @@ def wait_for_lead(
             # The joined form, so a lane id starting with a dash still parses.
             restart += [f"--seen-blocked={token}" for token in sorted(held_blocked)]
             restart += [f"--seen-pressure={name}" for name in sorted(held_pressure)]
-            quiet = quiet_lanes(state, quiet_seconds, time.time())
+            quiet = quiet_lanes(state, quiet_seconds, time.time(), lane_run_facts(directory, state, entries))
             restart += ["--quiet-seconds", repr(quiet_seconds)]
             restart += [f"--seen-quiet={token}" for token in sorted(quiet)]
             if baseline is not None:
@@ -7969,7 +8085,7 @@ def _add_wait_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--seen-blocked", action="append", metavar="LANE@TOKEN", help="a blocking the lead already knows of, as restart prints it")
     parser.add_argument("--seen-pressure", action="append", choices=("load", "disk"), help="a held signal the lead already knows of")
     parser.add_argument("--seen-quiet", action="append", metavar="LANE@TOKEN", help="a quiet stretch the lead already knows of")
-    parser.add_argument("--quiet-seconds", type=float, default=WAIT_QUIET_SECONDS, help="how long a row may stand still before the lane is reported quiet")
+    parser.add_argument("--quiet-seconds", type=float, default=WAIT_QUIET_SECONDS, help="how long a lane's row, or the run it has going, may stand still before the lane is reported quiet")
     parser.add_argument("--claim-wait-seconds", type=float, default=WAIT_CLAIM_SECONDS,
                         help="how long one of this delivery's machine claims may wait before the lead is woken for it")
     parser.add_argument("--seen-claim", action="append", metavar="CLAIM", help="a long claim wait the lead already knows of, as restart prints it")

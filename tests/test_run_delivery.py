@@ -755,6 +755,20 @@ def stop_supervisors(root: Path) -> None:
         if "render_state.py" in command and any(str(path) in command for path in (root, root.resolve())):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
+    # A record's hosted watcher leads a session of its own too: stop each one an owner file under this folder names, while
+    # its pid still runs a hosted watch of this folder. A worker's cleanup removes the record, which ends it; an
+    # interrupted worker leaves the record, and it would go on for good.
+    for record in locks_under(root, "hosted-owner.json"):
+        try:
+            pid = json.loads(record.read_text()).get("pid")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            continue
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if "hosted.py watch" in command and any(f"{path}{os.sep}" in command for path in (root, root.resolve())):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pid, signal.SIGKILL)
     # A post-merge fullHealth run leads a session of its own, so it outlives its supervisor: stop it while it holds its
     # lock, and only then.
     for lock in locks_under(root, ".full-health.lock"):
@@ -21979,6 +21993,40 @@ class RequeueSelectionTests(unittest.TestCase):
                                                              reuse=None, why=None))
         self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
                       "always", str(stop.exception))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class CaseCleanupTests(unittest.TestCase):
+    """What an interrupted worker stops: every process a case's folder records in a session of its own."""
+
+    def recorded(self, root: Path, script: str) -> subprocess.Popen:
+        """A process of its own session running `script watch`, recorded under `root` as its record's hosted watcher."""
+        state = root / Path(script).stem / "state"
+        state.mkdir(parents=True)
+        program = root / script
+        program.write_text("import time\nprint('up', flush=True)\ntime.sleep(60)\n")
+        proc = subprocess.Popen([sys.executable, "-B", str(program), "watch", "--state-dir", str(state)],
+                                stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline(), "up\n")
+        (state / "hosted-owner.json").write_text(json.dumps({"pid": proc.pid, "started": "now"}))
+        return proc
+
+    def test_a_hosted_watcher_a_case_left_running_is_stopped_and_nothing_else_its_record_names(self) -> None:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-case-cleanup-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        elsewhere = root / "other-case"
+        root = root / "case"
+        watcher, other = self.recorded(root, "hosted.py"), self.recorded(root, "server.py")
+        beside = self.recorded(elsewhere, "hosted.py")
+        # The case's record names another case's watcher, as a reused pid would: it isn't the case's to stop.
+        (root / "stale").mkdir()
+        (root / "stale/hosted-owner.json").write_text(json.dumps({"pid": beside.pid, "started": "now"}))
+        stop_supervisors(root)
+        self.assertEqual(watcher.wait(timeout=20), -signal.SIGKILL)
+        self.assertEqual((other.poll(), beside.poll()), (None, None))
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

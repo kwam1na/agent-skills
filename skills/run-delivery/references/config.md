@@ -237,7 +237,11 @@ checks may need no file at all.
                                               // level, and wakes the lead's wait once
     "operatorSeconds": 3600,                  // longer still, overdue at the operator's level, for the hub;
                                               // doctor reports one below leadSeconds
-    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item
+    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item.
+                                              // While its `gate` or `check` runs, the run is judged instead: it is
+                                              // quiet once no check has started or ended for this long, or for twice
+                                              // the usual time of the check in hand when that is longer, and never
+                                              // while it waits for machine slots. An ended run counts as a move
     "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
                                               // longer is its `listenerDeaf` item
   },

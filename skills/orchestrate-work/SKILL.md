@@ -297,6 +297,9 @@ wake carries the machine ledger in `machine`.
 A lane whose row has stood still past `--quiet-seconds`, an hour by default, is
 information, not a reason to return: `quietLanes` names it when the wait next ends,
 once a quiet stretch, and it may be waiting on a long review for good reason.
+A lane whose `gate` or `check` is running is judged by that run instead: one that
+advances is never quiet, one that stopped is named with its check, and one that
+ended counts as the lane moving.
 A stall is a "Needs you" item that stood too long: with run-delivery's supervisor
 running, a lead's item standing past `attention.leadSeconds` is marked overdue, a
 lane quiet past `attention.laneQuietSeconds` is a `laneQuiet` item, and the wait

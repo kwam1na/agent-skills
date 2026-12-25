@@ -21534,13 +21534,21 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
              "parent": {"pid": parent, "started": process_started(parent), **({"starter": True} if starter else {})},
              "session": os.environ.get(SESSION_VARIABLE, "").strip() or None}
 
+    def measured() -> None:
+        """The limits the running wait measures by, which a restarted one carries on with a baseline of its own."""
+        limits = getattr(proc, "limits", None)
+        if limits is not None:
+            lease["limits"] = limits
+
     def refresh() -> None:
         lease["updatedAt"] = utc_stamp(clock())
         lease["after"] = getattr(proc, "after", lease["after"])
+        measured()
         write_lease(state, lease)
 
     if hasattr(proc, "moved"):
         proc.moved = refresh
+    measured()
     try:
         write_lease(state, lease)
         while True:
@@ -21671,9 +21679,11 @@ class Listener:
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
                  follow: bool, after: int, ended: Callable[[], bool] = lambda: False,
-                 why: Callable[[], str | None] = lambda: None, say=print) -> None:
+                 why: Callable[[], str | None] = lambda: None, say=print,
+                 measure: Callable[[list[str]], dict | None] = lambda words: None) -> None:
         self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
         self.ended, self.why, self.say = ended, why, say
+        self.measure = measure  # the limits a wait started with these words measures by, which hold_lease writes down
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
         self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
@@ -21682,6 +21692,7 @@ class Listener:
     def begin(self, words: list[str]):
         """Start one wait, noting its output as it stood, so an output the wait never rewrote is not read as its."""
         self.before = output_mark(self.output)
+        self.limits = self.measure(words)
         return self.start(words)
 
     def result(self, code: int) -> dict:
@@ -21870,6 +21881,18 @@ def listener_words(c) -> str:
     return said + (f"; the lead isn't listening: no lead-wait runs while {', '.join(needed)}" if needed else "")
 
 
+def wait_limits_of(given) -> dict:
+    """The machine limits a wait started with these arguments wakes the lead by, as its lease holds them for the views:
+    the load as a multiple of the cores, and how far swap may grow from its baseline, left out when swap can't be read."""
+    return {"loadMultiple": given.load_multiple, "swapGrowthBytes": given.swap_growth_bytes,
+            **({"swapBaselineBytes": given.swap_baseline} if given.swap_baseline is not None else {})}
+
+
+def swap_in_use(state: Path) -> int | None:
+    """The swap in use, as the wait reads it, or None when this system can't say."""
+    return _validator().machine_reading(state)["swapUsedBytes"]
+
+
 def lead_wait(args) -> None:
     """`delivery_state.py wait`, with a lease in the record while it runs. Takes the wait's own arguments; without
     `--after` it starts after the journal's last entry, and without `--output` it writes the default output."""
@@ -21908,6 +21931,11 @@ def lead_wait(args) -> None:
     # document, or with --follow's one line a wake, and a reader of either takes nothing else.
     if sys.stderr.isatty():
         print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
+    if parsed.swap_baseline is None:
+        # The wait would take the swap in use as its baseline: taken here instead, so the lease can name it.
+        used = swap_in_use(c.state)
+        if used is not None:
+            passed.append(f"--swap-baseline={used}")
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
@@ -21925,7 +21953,8 @@ def lead_wait(args) -> None:
     starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
                         ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c),
-                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter))
+                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter),
+                        measure=lambda words: wait_limits_of(_validator().wait_arguments(words)))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
 
 
@@ -22032,7 +22061,8 @@ def wake_words(wake: dict, c=None) -> list[str]:
     for lane in wake.get("blockedLanes") or []:
         lines.append(f"- {lane.get('id')} is blocked, waiting on {lane.get('waitingOn')}: {lane.get('focus')}")
     for lane in wake.get("quietLanes") or []:
-        lines.append(f"- {lane.get('id')} has gone quiet ({lane.get('state')}): {lane.get('focus')}")
+        run = f"{stopped_run(lane)}: " if lane.get("run") else ""
+        lines.append(f"- {lane.get('id')} has gone quiet ({lane.get('state')}): {run}{lane.get('focus')}")
     for signal_ in wake.get("pressure") or []:
         lines.append(f"- machine pressure: {signal_.get('signal')} at {signal_.get('value')}, limit {signal_.get('limit')}")
     for claim in wake.get("claimWaits") or []:
@@ -23181,15 +23211,41 @@ def hosted_needs(c) -> list[dict]:
     return [{**item, "since": at}] if at else [item]
 
 
+# Where a run stopped, in the item's text, and the case of the table's words it is drawn in.
+RUN_STOPPED = {"checking": ("on {check}", "laneQuietChecking"), "preparing": ("while preparing", "laneQuietPreparing"),
+               "between": ("between checks", "laneQuietBetween")}
+
+
+def stopped_run(lane: dict) -> str:
+    """The run a quiet lane stopped in, as `quiet_lanes` gives it: whose, how long it has stood and where."""
+    run = lane["run"]
+    where = RUN_STOPPED[run["stoppedAt"]][0].format(check=run.get("check"))
+    return f"{run['story']}'s {run['kind']} run hasn't moved for {lane['quietSeconds'] // 60} minutes, {where}"
+
+
 def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
-    """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
-    `since` is when it turned quiet, so it ages from there."""
+    """A `laneQuiet` item, holding nothing, for each lane at work that has stood still for `laneQuietSeconds`, by its
+    row or by the run it has going, which the item then names; its `since` is when it turned quiet, so it ages from
+    there."""
     limit = attention_seconds(c, "laneQuietSeconds")
     if not limit or not doc["state"].get("lanes"):
         return []
-    items = []
-    for lane in _validator(c.release).quiet_lanes(doc["state"], limit, now).values():
+    items, tool = [], _validator(c.release)
+    runs = tool.lane_run_facts(c.state, doc["state"], doc["journal"]) if getattr(c, "state", None) else None
+    for lane in tool.quiet_lanes(doc["state"], limit, now, runs).values():
         minutes = lane["quietSeconds"] // 60
+        if lane.get("run"):
+            run = lane["run"]
+            items.append({
+                "holding": False, "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
+                # The source names the stop, so the lead's wait tells a later stop from one it has seen.
+                "source": f"{lane['id']}'s run in the record, unmoved since {run['advancedAt']}",
+                "text": f"{lane['id']} ({lane['state']}): {stopped_run(lane)}: {lane['focus'] or 'no focus said'}",
+                "clears": f"{run['story']}'s {run['kind']} run advances or ends",
+                "since": utc_stamp(stamp_seconds(run["advancedAt"]) + run["limitSeconds"]),
+                "fields": {"words": RUN_STOPPED[run["stoppedAt"]][1], "story": run["story"], "check": run.get("check"),
+                           "minutes": minutes}})
+            continue
         detail = f"{lane['id']} ({lane['state']}) hasn't moved for {minutes} minutes: {lane['focus'] or 'no focus said'}"
         items.append({"holding": False, "source": f"{lane['id']}'s row in the record", "text": detail,
                       "clears": f"{lane['id']}'s row moves", "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
@@ -23482,7 +23538,9 @@ def say_needs(c, doc: dict, items: list[dict]) -> list[dict]:
             on = pieces[wait["on"]]
             item["blocker"] = {"subject": wait["on"], "state": on["stage"], **({"lane": lane_of(on)} if lane_of(on) else {})}
         kind, who = item.get("kind", "other"), item.get("who", "lead")
-        facts = {**fields, **{name: item[name] for name in ("lane", "subject") if item.get(name)}, "kind": kind}
+        # A kind said in more than one way names the case of the table its words are in.
+        facts = {**fields, **{name: item[name] for name in ("lane", "subject") if item.get(name)},
+                 "kind": fields.get("words", kind)}
 
         def worded(reader: dict) -> dict:
             words = {**facts, **reader, "whom": delivery_state.wait_said(table, "needsYou", "whom", reader)}
