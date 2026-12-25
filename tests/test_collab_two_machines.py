@@ -245,12 +245,17 @@ def causal(folder: Path) -> bool:
 
 class Boundaries:
     """The sync loops' pass boundaries, which the shim logs and holds: each is read, with `look`, while its loop waits,
-    then released, so a pass begun after convergence was first seen is never counted toward it. Runs in a thread of its
-    own beside the row; `step` does one round of it, for a test."""
+    then released, so a pass begun after convergence was first seen is never counted toward it. With no boundary for
+    IDLE seconds, as once both supervisors have stopped, it reads anyway: every pass released after a read was read at
+    its own boundary first, so no read can count a pass begun after convergence. Runs in a thread of its own beside
+    the row; `step` does one round of it, for a test."""
+
+    IDLE = 1.0
 
     def __init__(self, log: Path, gate: Path, look) -> None:
         self.log, self.gate, self.look = log, gate, look
         self.offset = 0
+        self.read_at = time.monotonic()
         self.looks: list[dict] = []
         # Each pass the row let begin: its loop's record folder, when it was released, and whether it was a poll's.
         self.released: list[dict] = []
@@ -283,20 +288,29 @@ class Boundaries:
         return [json.loads(line) for line in complete.splitlines() if line.strip()]
 
     def step(self) -> None:
-        for mark in self.marks():
+        marks = self.marks()
+        if not marks and time.monotonic() >= self.read_at + self.IDLE:
+            self.read()
+        for mark in marks:
             if mark.get("ungated"):
                 with self.lock:
                     self.ungated.append(mark)
                 continue
-            try:
-                look = self.look()
-            except (OSError, ValueError, KeyError):
-                look = None  # a record caught mid-write: this boundary goes unread
+            self.read()
             with self.lock:
-                if look is not None:
-                    self.looks.append(look)
                 (self.gate / mark["key"]).touch()
                 self.released.append({"dir": mark["dir"], "at": time.time(), "polled": mark["polled"]})
+
+    def read(self) -> None:
+        """Both records as they stand now, kept unless one was caught mid-write."""
+        self.read_at = time.monotonic()
+        try:
+            look = self.look()
+        except (OSError, ValueError, KeyError):
+            return
+        if look is not None:
+            with self.lock:
+                self.looks.append(look)
 
     def first(self, holds, deadline: float, failure) -> dict:
         """The first read that `holds`, waiting for it until the monotonic `deadline`; past it, AssertionError with
@@ -1088,6 +1102,20 @@ class PassBoundTests(unittest.TestCase):
         row = self.case.measured[-1]
         self.assertEqual((row["kind"], row["passes"]), ("reached", {"a": 1, "b": 1}))
         self.assertEqual(self.case.misses, [])
+        # A reach that takes a third pass of a loop is a miss, by name.
+        grant = self.entry(2, kind="scope.transferred")
+        self.write(a, [merge, grant])
+        for _ in range(3):
+            self.boundary(b)
+        self.write(b, [{**merge, "id": 7}, grant])
+        self.boundary(a)
+        self.case.reaches(b, "scope.transferred", "a's grant reaches b")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 3})
+        self.assertEqual(len(self.case.misses), 1)
+        self.assertIn("a's grant reaches b: took more than 2 passes of b's sync loop", self.case.misses[0])
+        self.case.misses.clear()
+        self.write(a, [merge])
+        self.write(b, [{**merge, "id": 7}])
         # An entry nobody wrote fails at the backstop, by name; so does one that never reaches.
         waiting = Waiting(lambda: self.case.reaches(b, "delivery.closed", "a's close reaches b"))
         waiting.join(self)
@@ -1097,6 +1125,17 @@ class PassBoundTests(unittest.TestCase):
         self.boundary(b)
         waiting.join(self)
         self.assertRegex(waiting.raised, "a's close reaches b: no delivery.closed reached .* within the 2s backstop")
+
+    def test_once_both_loops_have_stopped_the_row_still_reads_what_their_last_passes_left(self) -> None:
+        a, b = self.case.a, self.case.b
+        self.boundary(a)
+        self.boundary(b)
+        # The close reaches b in b's last pass, and then neither loop reaches another boundary.
+        close = self.entry(1, kind="delivery.closed")
+        self.write(a, [close])
+        self.write(b, [close])
+        self.case.reaches(b, "delivery.closed", "a's close reaches b")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 0})
 
     def test_the_merge_reaches_the_peer_in_passes_counted_from_the_merge_s_own_stamp(self) -> None:
         a, b = self.case.a, self.case.b
@@ -1111,9 +1150,20 @@ class PassBoundTests(unittest.TestCase):
         row = self.case.measured[-1]
         self.assertEqual((row["step"], row["kind"], row["passes"]), ("FX-3's merge reaches b", "merged", {"a": 1, "b": 1}))
         self.assertGreater(row["fromLastEntry"], row["seconds"])
+        self.assertEqual(self.case.misses, [])
+        # A merge that takes a third pass of a loop to reach the peer is a miss, by name.
+        late = {**self.entry(3), "subject": "FX-4"}
+        self.write(a, [merge, late])
+        for _ in range(3):
+            self.boundary(a)
+        self.write(b, [merge, late])
+        self.boundary(b)
+        self.case.merged("FX-4")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 3, "b": 0})
+        self.assertIn("FX-4's merge reaches b: took more than 2 passes of a's sync loop", self.case.misses[0])
         # A merge that never reaches the peer fails at the backstop, by name.
         self.write(b, [])
-        self.write(a, [merge, {**self.entry(2), "subject": "FX-2"}])
+        self.write(a, [merge, late, {**self.entry(2), "subject": "FX-2"}])
         waiting = Waiting(lambda: self.case.merged("FX-2"))
         self.boundary(b)
         waiting.join(self)
