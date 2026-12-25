@@ -27030,7 +27030,8 @@ def suite_log_files(c) -> list[Path]:
     archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
     archive = expand(archive, repo=c.main.name, delivery="{delivery}")
     for root in [root for _, root in placed(archive, "delivery")] if "{delivery}" in archive else [Path(archive)]:
-        folders += sorted(root.glob("*/flow-log"))
+        # lead-retire keeps the log as it stood when the checkout went in the archive's `at-retire`.
+        folders += sorted(root.glob("*/flow-log")) + sorted(root.glob("*/at-retire/flow-log"))
     return list(dict.fromkeys(real(path) for folder in folders for path in sorted(folder.glob("*.suite.jsonl"))))
 
 
@@ -27067,10 +27068,14 @@ def suite_log_runs(c) -> tuple[list[dict], list[str]]:
 
 
 def suite_run_words(entry: dict) -> str:
-    """One logged run, as --covers names it."""
+    """One logged run, as --covers names it, with the log it kept: where it wrote it or, once that checkout is gone,
+    the copy beside the suite log it was read from. A run that kept none is named by its suite log."""
+    kept = [Path(entry["log"]), Path(entry["suiteLog"]).parent / Path(entry["log"]).parent.name / Path(entry["log"]).name] \
+        if isinstance(entry.get("log"), str) else []
+    log = next((path for path in kept if path.is_file()), entry["suiteLog"])
     flakes = ", ".join(f"{flake.get('id')} ({flake.get('ref')})" for flake in entry.get("flakes") or [])
     return (f"{entry['delivery']}'s run at {entry.get('commit')}, {entry['result']} at {entry['at']}"
-            + (f" with the known flakes {flakes}" if flakes else "") + f", its log {entry.get('log') or entry['suiteLog']}")
+            + (f" with the known flakes {flakes}" if flakes else "") + f", its log {log}")
 
 
 def suite_over_budget(entry: dict, commit: str) -> str:

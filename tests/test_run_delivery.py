@@ -24803,10 +24803,20 @@ class IntegrationStepTests(unittest.TestCase):
             self.assertIn(said, out)
         self.logged(log, line)
         (fx.main / "src/app.txt").write_text("app!\n")
-        commit(fx.main, "FX-1: one byte more")
+        bound = fx.main / ".agents/orchestration.json"
+        binding = json.loads(bound.read_text())
+        bound.write_text(json.dumps({**binding, "fullHealth": [*binding["fullHealth"], "--narrower"]}))
+        commit(fx.main, "FX-1: one byte more, and another fullHealth")
         code, out = self.covers(fx, "HEAD")
         self.assertEqual(code, 1, out)
         self.assertIn("no suite log on this machine holds a finished run at its tree", out)
+        # The commit asked about brings its own binding, whatever this checkout's says.
+        self.assertEqual(self.covers(fx, same)[0], 0)
+        bound.write_text(json.dumps({key: value for key, value in binding.items() if key != "fullHealth"}))
+        commit(fx.main, "FX-1: no fullHealth")
+        code, out = self.covers(fx, "HEAD")
+        self.assertEqual(code, 2, out)
+        self.assertIn("declares no fullHealth", out)
 
     def test_covers_takes_only_the_whole_fullhealth_and_the_system_and_python_it_is_given(self) -> None:
         fx = self.fixture()
@@ -24855,6 +24865,8 @@ class IntegrationStepTests(unittest.TestCase):
                            (("--covers", head, "--python", "3"), "is no major.minor version"),
                            (("--covers", head, "--at", head), "--covers runs nothing"),
                            (("--covers", head, "--", "--workers", "4"), "--covers runs nothing"),
+                           (("--covers", head, "--why", "x"), "--covers runs nothing"),
+                           (("--covers", head, "--now"), "--covers runs nothing"),
                            (("--system", "macOS"), "say which runs --covers accepts")):
             code, out = fx.flow("lead-suite", *argv, cwd=fx.main)
             self.assertEqual(code, 2, out)
@@ -24889,11 +24901,14 @@ class IntegrationStepTests(unittest.TestCase):
                           f"log {other.resolve()}", out)
         # A pass here, then a failure in another delivery's log: refused, naming the failure and its own log.
         self.logged(own, early)
-        self.logged(logs["FX-20"], {**late, "result": "failed", "log": "/kept/whole-output.log"})
+        whole = logs["FX-20"].parent / "FX-20.suite-logs/whole.log"
+        whole.parent.mkdir()
+        whole.write_text("the whole output\n")
+        self.logged(logs["FX-20"], {**late, "result": "failed", "log": str(whole)})
         code, out = self.covers(fx, head)
         self.assertEqual(code, 1, out)
         self.assertIn(f"the latest at its tree didn't pass: FX-20's run at {head}, failed at {late['at']}, its log "
-                      "/kept/whole-output.log", out)
+                      f"{whole}", out)
         # The only pass is one an archive kept.
         for path in (own, *logs.values()):
             path.unlink()
@@ -24902,6 +24917,20 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"FX-23's run at {head}", out)
         logs["FX-23"].unlink()
+        # A failure logged after the archive was taken is only in what lead-retire kept as the checkout went, and its
+        # whole output is named where it is now.
+        archived = fx.tmp / "archive/FX-23/20261201T000000.000000"
+        self.logged(logs["FX-23"], early)
+        retired = self.logged(archived / "at-retire/flow-log/FX-23.suite.jsonl", early,
+                              {**late, "result": "failed", "log": "/gone/FX-23.suite-logs/whole.log"})
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"failed at {late['at']}, its log {retired.resolve()}", out)
+        moved = retired.parent / "FX-23.suite-logs/whole.log"
+        moved.parent.mkdir()
+        moved.write_text("the whole output\n")
+        self.assertIn(f"failed at {late['at']}, its log {moved.resolve()}", self.covers(fx, head)[1])
+        shutil.rmtree(archived)
         # An archive location with no folder for each delivery is read as well.
         kept = (fx.main / ".agents/run-delivery.json").read_text()
         (fx.main / ".agents/run-delivery.json").write_text(
@@ -24929,6 +24958,59 @@ class IntegrationStepTests(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn("can't be read, and could hold a later failure", out)
             self.assertIn("FX-1.suite.jsonl line 2", out)
+        self.logged(own, late)
+        logs["FX-21"].write_bytes(b"\xff\xfe\n")
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"could hold a later failure: {logs['FX-21'].resolve()}", out)
+
+    def test_covers_picks_the_deciding_run_out_of_a_log_that_holds_others(self) -> None:
+        fx = self.fixture()
+        self.assertEqual(self.suite(fx, "pass")[0], 0)
+        [line] = self.lines(fx)
+        own, head = fx.tmp / "flow-log/FX-1.suite.jsonl", line["commit"]
+        older = sh("git", "rev-parse", f"{head}~1", cwd=fx.main).stdout.strip()
+        elsewhere = {"commit": older, "tree": sh("git", "rev-parse", f"{older}^{{tree}}", cwd=fx.main).stdout.strip()}
+        failed, narrowed = {"result": "failed"}, {"argv": [*line["argv"], "-p", "test_one.py"]}
+        flaky = {"result": "flaky", "flakes": [{"id": "tests.test_a.A.test_b", "ref": "FX-9"}]}
+        at = lambda n: f"2026-12-01T00:00:{n:02}Z"
+        mixed = lambda *changes: [{**line, **change, "at": at(n)} for n, change in enumerate(changes)]
+        treeless = {key: value for key, value in mixed({"commit": older})[0].items() if key != "tree"}
+        # Failures before and after the pass that don't count: another tree's, and a narrowed run's.
+        self.logged(own, treeless, *mixed({**elsewhere, **failed}, flaky, {}, {**narrowed, **failed}, {**elsewhere, **failed}))
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"covers {head}: FX-1's run at {head}, passed at {at(2)}", out)
+        self.assertIn(f"didn't pass: FX-1's run at {head}, flaky at {at(1)} with the known flakes", out)
+        self.assertNotIn(older, out)
+        # Passes around the failure that don't count either.
+        self.logged(own, treeless, *mixed({}, elsewhere, failed, narrowed, elsewhere))
+        code, out = self.covers(fx, head)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"the latest at its tree didn't pass: FX-1's run at {head}, failed at {at(2)}", out)
+        self.assertNotIn(older, out)
+
+    def test_covers_asked_from_a_linked_checkout_reads_every_delivery_s_log(self) -> None:
+        fx = self.fixture()
+        self.assertEqual(self.suite(fx, "pass")[0], 0)
+        [line] = self.lines(fx)
+        # A checkout with another folder name, which alone holds a second delivery's file.
+        linked = fx.tmp / "linked"
+        sh("git", "worktree", "add", "-q", "--detach", linked, cwd=fx.main)
+        first = json.loads((linked / ".agents/deliveries/FX-1.json").read_text())
+        (linked / ".agents/deliveries/FX-30.json").write_text(json.dumps(
+            {**first, "delivery": "FX-30", "stateDirectory": str(fx.tmp / "apart/record")}))
+        self.own_config(fx, lambda conf: conf["cleanup"].update(archive=str(fx.tmp / "kept/{repo}/{delivery}")))
+        logs = {"FX-30": fx.tmp / "apart/flow-log", "FX-31": fx.tmp / "kept/main/FX-31/latest/flow-log",
+                "FX-32": fx.tmp / "named/flow-log"}
+        for key, folder in logs.items():
+            self.logged(folder / f"{key}.suite.jsonl", {**line, "result": "failed", "at": "2026-12-01T00:00:00Z"})
+        # The two deliveries leave nothing to pick, and the question needs none picked.
+        code, out = fx.flow("lead-suite", "--covers", line["commit"], "--python", "3.99", cwd=linked, env={
+            **fx.env, "RUN_DELIVERY_LOCAL": "1", "DELIVERY_STATE": str(fx.tmp / "named/record")})
+        self.assertEqual(code, 0, out)
+        for key in logs:
+            self.assertIn(f"an earlier run at this tree didn't pass: {key}'s run", out)
 
     def test_a_start_the_journal_refuses_never_holds_the_run(self) -> None:
         fx = self.fixture()
