@@ -1963,6 +1963,9 @@ except admission.Held as error:
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
+    """Stops, idle sessions, controls and executors around an approved assignment. Its launch, seed, grant and
+    reservation cases are ApprovedLaunchTests, so each class runs as a unit well inside the suite's slowest-unit
+    bound: together they ran 448s, against 450s."""
     run_quietly = True
 
     def pending_stop_during_idle_inspection(self):
@@ -2137,6 +2140,12 @@ class ApprovedAssignmentTests(CharacterizationCase):
                     self.assertEqual(first["subjects"], ["FX-2", "FX-3"])
                     self.assertEqual((first["action"], second["action"], second["subjects"]),
                                      ("start", "message", ["FX-3"]))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ApprovedLaunchTests(CharacterizationCase):
+    """Launches, seeds, grants and reservations of an approved assignment: ApprovedAssignmentTests' other half."""
+    run_quietly = True
 
     def test_seed_interruption_and_late_hold_do_not_duplicate_initial_work(self):
         example = StrategyDelivery(self, autonomy="guided")
@@ -15545,8 +15554,8 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         return holder, release
 
     @staticmethod
-    def await_waiter(case: unittest.TestCase, repository: Path, base: str) -> None:
-        """Until a command waits for the slot, as its file in the waiting folder says."""
+    def await_waiter(case: unittest.TestCase, repository: Path, base: str) -> Path:
+        """Until a command waits for the slot, as its file in the waiting folder says; returns that file."""
         common = Path(sh("git", "rev-parse", "--git-common-dir", cwd=repository).stdout.strip())
         name = base.replace("%", "%25").replace("/", "%2F")
         waiting = (repository / common).resolve() / "agent-skills" / "merge-slot" / "waiting" / name
@@ -15554,6 +15563,7 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         while not (waiting.is_dir() and any(waiting.iterdir())):
             case.assertLess(time.monotonic(), deadline, "no command waited for the slot")
             time.sleep(0.05)
+        return next(waiting.iterdir())
 
     def test_lead_push_waits_for_the_merge_slot_another_delivery_holds_and_refuses_naming_it(self) -> None:
         fx, lead, _ = self.fixture()
@@ -15602,23 +15612,40 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=lead).stdout.split()[0], head)
 
     def test_lead_upgrade_writer_takes_the_merge_slot_and_refuses_naming_its_holder_past_its_wait(self) -> None:
+        # Judged by the wait's own facts, not by the wall clock around the command: a loaded machine's slow start is not
+        # the wait. Its waiter file says when the wait began, and the file goes when it gives up, so the two bound what
+        # it waited: the binding's 2s, and well short of 3x it or a writer that ignores its bound and never gives up.
         fx, _, _ = self.fixture(check_timeout=2)
         scripts = self.generation / "skills/orchestrate-work/scripts"
         _, release = self.hold_slot(self, fx, scripts, fx.main, "feature/FX-1")
-        began = time.monotonic()
         with subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-upgrade-writer", "--expected", "0" * 64,
                                "--reason", "a transition", "--no-supervisor"], cwd=fx.main, env=fx.env, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as upgrading:
             # Its wait is the binding's checkTimeoutSeconds, and it waits named in the slot's waiting folder.
-            self.await_waiter(self, fx.main, "feature/FX-1")
+            waiter = self.await_waiter(self, fx.main, "feature/FX-1")
+            # The writer writes its file in place, so a read can land before the whole line is there.
+            deadline = time.monotonic() + 60
+            while not waiter.read_text().endswith("\n"):
+                self.assertLess(time.monotonic(), deadline, "the writer's waiter file was never written whole")
+                time.sleep(0.01)
+            since = datetime.datetime.strptime(json.loads(waiter.read_text())["since"], "%Y-%m-%dT%H:%M:%S.%fZ")
+            while waiter.exists():
+                if time.monotonic() > deadline:
+                    # Stopped here: leaving the block would wait on a writer that waits for the slot forever.
+                    upgrading.kill()
+                    self.fail("the writer never gave up its wait for the slot")
+                time.sleep(0.02)
+            gave_up = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
             out, _ = upgrading.communicate(timeout=60)
-        waited = time.monotonic() - began
+        waited = (gave_up - since).total_seconds()
         self.assertEqual(upgrading.returncode, 2, out)
-        # Within the binding's 2s, and no longer, beside the command's own start.
-        self.assertGreaterEqual(waited, 1.5)
-        self.assertLess(waited, 5)
         self.assertIn("slot_held", out)
+        self.assertIn("the merge slot for feature/FX-1 is held by", out)
         self.assertIn("Delivery C", out)
+        # The binding's 2s, less a hair: the writer sets its deadline just before it stamps `since`. Under 5s, so a wait
+        # of even 3x the binding fails; the wait alone ran 2.2s at load 15, with no start-up in it to make room for.
+        self.assertGreaterEqual(waited, 1.9, out)
+        self.assertLess(waited, 5, out)
         # With the slot free it goes on to the transition and lands.
         release.write_text("")
         time.sleep(0.2)
