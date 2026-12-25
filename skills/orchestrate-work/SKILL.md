@@ -449,6 +449,10 @@ python3 -B <skill>/scripts/merge_queue.py [--repo <checkout top level>] --state 
   after the checks passed that changed nothing a check reads, by the binding's
   complete `readers` entries and its `unread` paths, carries that check: the
   re-sync runs only the rest, journals `check.carried`, and spends no retry.
+  In a delivery with an integration step, a catalogue check that lists its
+  `files` runs sealed, in a repository holding only those, and its pass is
+  reused and carried until one changes; it still needs a run in a whole checkout
+  before the default branch. See "Sealed runs" in the guide.
 - `batch <candidate> <candidate>...` checks two or more candidates once, as
   one combined tree, then lands each in order with exactly the tree the batch
   recorded for it. A member that conflicts drops out and the rest continue.

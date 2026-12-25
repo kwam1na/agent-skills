@@ -1258,7 +1258,9 @@ when a prerequisite didn't pass), `seconds`, `at`, `where: runner`, and the
 facts that say whether another run would agree: `environment` (the names the
 check received and a digest of the values that decide it, never a value) and
 `host` (the platform, and the sha256 of each tool it names, resolved on its
-`PATH`). A failed record names its `log`, kept under `workRoot/runs/logs`. It
+`PATH`). With `--sealed`, each check that lists its files runs with only those,
+as "Sealed runs" says, and its record says `sealed: true`; without it every
+check runs whole. A failed record names its `log`, kept under `workRoot/runs/logs`. It
 exits 1 when a check didn't pass, and prints `reason` and `detail` instead
 when it refuses: the head is not a commit, its tree has no valid binding for
 this base, a check is unknown, a check needs a placeholder other than
@@ -1868,7 +1870,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
-| `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, callers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, `callers` says how a change maps to the tests that read it, for a proposal only, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
+| `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, callers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, whose optional `files` lists the files each needs (see "Sealed runs") and whose optional `inFullHealth: true` says `fullHealth` runs it too, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, `callers` says how a change maps to the tests that read it, for a proposal only, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
 | `batch` | Optional. `{culpritSearch}`: how `batch` finds the member that failed a batch's checks, `bisect` (the default, fewest check runs) or `serial` (each prefix in order). |
 | `environment` | Variables set for every argv the runner runs. It must not set `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` or `GIT_ICASE_PATHSPECS`, which would change the paths the workRoot checks match; these names are matched without case. The runner drops an inherited setting of them before running git or any declared argv; a profile's environment may still set them for its checks. |
 | `inherit` | Optional. Names a check and a `prepare` step inherit from the runner's environment beyond the baseline: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG` and every `LC_*` name. Everything else is dropped from them, and a failed run's output names what was. A listed name's value is in the run's environment digest. It must not name a variable that moves git (`GIT_DIR` and the like) or changes how it reads a pathspec. The runner's own steps keep its whole environment. None when absent. |
@@ -2194,7 +2196,7 @@ or a selection that leaves it out.
   A move that conflicts stops the candidate as before, a batch is never
   carried, and a candidate whose every check runs again is journaled as
   before. The post-merge `fullHealth` run backs a carried check as it backs a
-  lead selection.
+  lead selection. A sealed pass is carried by its list instead: see "Sealed runs".
 - **What was added.** The `check.selected` entry names each check added
   beyond what you named, and why: a guard, a prerequisite, or the changed path
   it reads.
@@ -2802,7 +2804,8 @@ when:
 - the runner's own repository has its head, with the record's tree;
 - the paths that differ between the record's tree and the one checked are
   none, all match `selection.unread`, or none is in the check's known read
-  set. The binding file always counts as read.
+  set. The binding file always counts as read. For a sealed run, none matches
+  its list, as "Sealed runs" says.
 
 Every check whose definition the tree determines is reusable: one whose argv,
 profile or `prepare` steps use a placeholder other than `{treeSha}` is not,
@@ -2818,6 +2821,66 @@ reused check adds nothing to the check history, and a run that reused one is
 not counted as a whole run, so it does not shorten the queue estimates. The
 merge is pinned to the synced head as always. In a batch, a member's record
 counts only when the batch's combined tree is that member's checked tree.
+
+### Sealed runs
+
+A check may list the files it needs in its catalogue entry's `files`, patterns
+in the binding's own form. In a delivery with an integration step
+(`meta.integration`) the queue then runs it sealed: in a new Git repository with
+one commit, which holds only the files the list matches at the checked commit,
+modes and links included. The `prepare` steps run there first, so their inputs
+have to be listed too. The repository shares no objects with yours, so Git can't
+show the check any other file, and it sits in the system's temporary folder, so a
+search of its parent folders finds none. Each listed check gets its own, removed
+when the check ends; the next sealed run on the machine clears one whose owner
+died. Other checks in the same run use the whole checkout. A pass therefore
+proves the list was enough, and stands until a listed file changes.
+
+```json
+{"id": "cart", "argv": ["npm", "test", "--", "cart"], "cwd": ".", "reasons": ["cart"], "prerequisites": [],
+ "files": ["package.json", "package-lock.json", "cart/**", "shared/money.ts"]}
+```
+
+- **What it reuses.** A sealed pass is reused from a lane's record, and carried
+  over a base move, unless a path that differs matches the list; an added, a
+  changed or a removed path counts, and a rename counts as both. Neither
+  `selection.unread`, a `readers` entry nor a lead's grant excuses a path the
+  list matches. The binding file is an ordinary path here: a change to it runs
+  the check again when the list matches it, or when it changes this check's
+  definition or facts. The definition holds the list and the `prepare` steps.
+- **What stands for what.** The record, the queue row, the `stoppedRun` row and
+  the result say `sealed: true`, whether the pass ran, was reused or was
+  carried, and a sealed row keeps the `definition` its run had. A carried
+  check has no entry in the result; its row says it. A pass in a whole
+  checkout never stands for a sealed run, nor a sealed pass for a whole one.
+- **A list that falls short fails the check.** Nothing runs it again whole. The
+  stop and the log say it ran with only its listed files, and name each path in
+  its output that the commit holds and the list leaves out, and each file the
+  candidate adds or changes that a `readers` entry of the check names and the
+  list leaves out. Extend the list in the base's binding, with the file's exact
+  path when the file is new, and hand the candidate off again. A pattern may
+  match nothing yet, so the list can name a file before the candidate that adds
+  it lands. The queue takes a listed check from the base's catalogue each time,
+  whatever a recorded selection holds.
+- **What it can't show.** A check that polices a folder passes on the files its
+  list names there, and never sees the rest. So give each check with a sealed
+  pass a run in a whole checkout at the integration head before the default
+  branch: a run of the check there, or a full suite that `inFullHealth: true`
+  says includes it. A path outside the repository, named outright, is as
+  visible as it is to any check.
+- **Without an integration step** every listed check runs whole, as if it had no
+  list, and its pass is neither reused nor carried by the list.
+- **Refused.** A listed check has no `prerequisites`, no `diff` scope and no
+  `{treeSha}` or `{scopeFile}`, in its argv, its `namedTests`, its profile or a
+  `prepare` step, and is no other check's prerequisite. `files` and
+  `inFullHealth` belong to a catalogue entry only. A list that matches nothing at
+  the commit, or matches a submodule, stops the run with `selection_invalid`, a
+  temporary folder inside a checkout with `binding_invalid`, and a check that
+  changes a tracked file in its repository with `dirty_checkout`.
+
+A release older than this one refuses a binding that uses either key. List only a
+slow check: a list has to be kept current, and a check that reads most of a
+folder is better served by the whole folder than by its files one by one.
 
 ### What a batch proves
 
