@@ -320,6 +320,20 @@
       "after": [
         "V26-4415"
       ]
+    },
+    "V26-4457": {
+      "title": "Read a member's hosted page under a client name of its own, and say on its row when the read is refused",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4457-1",
+          "text": "A member's page is read from a server that refuses Python's default client name, and its row shows the page's own count and state."
+        }
+      ],
+      "after": [
+        "V26-4446"
+      ]
     }
   },
   "finish": [

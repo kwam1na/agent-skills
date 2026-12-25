@@ -336,6 +336,10 @@ Done when:
 - on a host that passes a running command's lines on, `--follow` behaves as it does today;
 - the guide and the skill say which form Claude Code uses, and the printed commands match.
 
+### V26-4457. Read a member's hosted page under a client name of its own, and say on its row when the read is refused
+
+Lane 1, tier 1, after V26-4446. Added mid-delivery: The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says
