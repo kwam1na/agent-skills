@@ -9,8 +9,9 @@ journal origins in an order consistent with causality. A peer's record is read f
 Each step is judged in passes of the two sync loops (decision 6 of the steady-tests plan), not in seconds. A shim in
 every sync loop's process holds the loop at the start of each pass until the row has read both records there, so a
 step's passes are exactly those begun before its convergence was first seen. A step may take two passes of each loop
-after its last entry; one that takes more fails the row once the delivery has run to its end, so one run judges every
-step. Wall time is only a backstop, which fails by name.
+toward its last entry: its writer's counted from the entry, its peer's from when the writer's push of it landed, which
+the shim also logs (decision 153). One that takes more fails the row once the delivery has run to its end, so one run
+judges every step. Wall time is only a backstop, which fails by name.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ http.client.HTTPSConnection = fixture
 
 # In a sync loop's process, each pass boundary the loop reaches, logged with its record folder, the wall-clock time
 # and a key: the first when the process starts, and one each time the loop's own poll sleep returns, which `polled`
-# marks. With COLLAB_PASS_GATE set, the loop then waits there, before its pass begins, until the row writes the key's
+# marks. Each push of the loop's partition that succeeds is logged too, once git says so, with the tip it pushed. With COLLAB_PASS_GATE set, the loop then waits there, before its pass begins, until the row writes the key's
 # file in that folder; past COLLAB_PASS_GATE_SECONDS it goes on, and logs that the pass began ungated.
 PASSES_SHIM = """
 def passes():
@@ -87,6 +88,18 @@ def passes():
         if sys._getframe(1).f_code.co_name == "serve":
             boundary(True)
     time.sleep = sleep
+    import subprocess
+    run = subprocess.run
+    def pushing(args, *rest, **options):
+        result = run(args, *rest, **options)
+        refs = [arg.split(":")[0] for arg in args if isinstance(arg, str) and arg.startswith("refs/agent-skills/")] \
+            if isinstance(args, (list, tuple)) and list(args[:2]) == ["git", "push"] else []
+        if refs and result.returncode == 0:
+            landed, repo = time.time(), os.path.realpath(str(options.get("cwd") or os.getcwd()))
+            tip = run(["git", "rev-parse", refs[0]], cwd=repo, capture_output=True, text=True).stdout.strip()
+            write({"dir": folder, "at": landed, "push": refs[0], "tip": tip, "repo": repo})
+        return result
+    subprocess.run = pushing
     boundary(False)
 passes()
 """
@@ -101,7 +114,9 @@ RUN_QUIETLY = True  # two supervisors, each with its live view and sync loop, an
 
 # What each step may take in passes, fixed before it was measured (decision 6 of the steady-tests plan): a sync loop
 # pushes and ingests once a pass, so an entry needs one pass of its writer's loop and one of its peer's, and a step may
-# take this many passes of each loop after its last entry. A poll that did nothing counts as a pass.
+# take this many passes of each loop toward its last entry. A poll that did nothing counts as a pass. The writer's
+# passes count from the entry, its peer's from when the writer's push of it landed (decision 153): a peer pass begun
+# while the push is in flight can ingest nothing, and counting it would measure the push's latency, not passes.
 PASSES_PER_LOOP = 2
 # The answers each convergence step waits for: entries the other machine's supervisor writes, not the sync loop, whose
 # time to write is recorded apart. Every step the row measures is listed here.
@@ -261,6 +276,9 @@ class Boundaries:
         # the read of both records it was released after.
         self.released: list[dict] = []
         self.ungated: list[dict] = []
+        # Each push of a loop's partition that landed: its loop's record folder, when, and the tip it pushed.
+        self.pushes: list[dict] = []
+        self.tips: dict[tuple[str, str], set] = {}
         self.lock = threading.Lock()
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -293,6 +311,10 @@ class Boundaries:
         if not marks and time.monotonic() >= self.read_at + self.IDLE:
             self.read()
         for mark in marks:
+            if "push" in mark:
+                with self.lock:
+                    self.pushes.append(mark)
+                continue
             if mark.get("ungated"):
                 with self.lock:
                     self.ungated.append(mark)
@@ -328,14 +350,34 @@ class Boundaries:
                 raise AssertionError(failure(last))
             time.sleep(0.05)
 
-    def begun(self, folder: Path, origin: tuple[str, int], before: float) -> list[dict]:
+    def holds(self, push: dict, origin: tuple[str, int]) -> bool:
+        """Whether the partition `push` landed holds the entry `origin`: read from its tip's journal, once a tip."""
+        if "origins" in push:  # a push a test logs names what it held
+            return list(origin) in push["origins"]
+        key = (push["repo"], push["tip"])
+        if key not in self.tips:
+            shown = subprocess.run(["git", "show", f"{push['tip']}:journal.jsonl"], cwd=push["repo"], capture_output=True,
+                                   text=True)
+            self.tips[key] = {(entry["origin"]["seat"], entry["origin"]["seq"])
+                              for entry in map(json.loads, shown.stdout.splitlines()) if entry.get("origin")}
+        return origin in self.tips[key]
+
+    def landed(self, folder: Path, origin: tuple[str, int], before: float) -> float | None:
+        """When the first push from the loop over `folder` that held the entry `origin` landed, before `before`."""
+        own = os.path.realpath(folder)
+        with self.lock:
+            pushes = [push for push in self.pushes if push["dir"] == own and push["at"] < before]
+        return next((push["at"] for push in pushes if self.holds(push, origin)), None)
+
+    def begun(self, folder: Path, origin: tuple[str, int], before: float, after: float | None = None) -> list[dict]:
         """How many passes of the loop over the record at `folder` began once the entry `origin` was in a record: those
         released, before `before`, after a read that held it. A pass begun after the entry was stamped but before it
         was written could not have seen it."""
         own = os.path.realpath(folder)
         with self.lock:
             return [item for item in self.released if item["dir"] == own and item["at"] < before
-                    and item["look"] is not None and (origin in item["look"]["a"] or origin in item["look"]["b"])]
+                    and (after is None or item["at"] > after) and item["look"] is not None
+                    and (origin in item["look"]["a"] or origin in item["look"]["b"])]
 
     def polled(self, folder: Path) -> bool:
         own = os.path.realpath(folder)
@@ -471,7 +513,7 @@ class TwoMachinesTests(PlanningRecordCase):
         either held when this was called: first seen at a pass boundary read, within the backstop of `since`, the moment
         the step's last command ended. That read may come before the command ended: a command writes its entries while
         it runs, and a pass begun once the records had converged is never counted. The step may take two passes of each
-        loop after its last entry, the newest that read holds; more is a miss, which fails the row at its end."""
+        loop toward its last entry, the newest that read holds; more is a miss, which fails the row at its end."""
         required = set(origins(self.a)) | set(origins(self.b))
         begun = self.wall(since)
         look = self.boundaries.first(
@@ -517,7 +559,7 @@ class TwoMachinesTests(PlanningRecordCase):
         over = {name: count for name, count in row["passes"].items() if count is not None and count > PASSES_PER_LOOP}
         if over:
             self.missed(f"{what}: took more than {PASSES_PER_LOOP} passes of {', '.join(sorted(over))}'s sync loop "
-                        f"after its last entry", row)
+                        f"toward its last entry", row)
 
     # -- measuring the steps --------------------------------------------------------------------------------------
 
@@ -535,19 +577,28 @@ class TwoMachinesTests(PlanningRecordCase):
                       if (entry.get("origin") or {}).get("seat") == seat]
         return sorted(found, key=lambda item: item[0])
 
-    def passes(self, origin: tuple[str, int], before: float) -> dict:
-        """The passes each machine's sync loop began once the entry `origin` was written and before `before`."""
-        return {name: self.boundaries.begun(folder, origin, before) for name, folder in (("a", self.a), ("b", self.b))}
+    def passes(self, origin: tuple[str, int], before: float) -> tuple[dict, float | None]:
+        """The passes each machine's sync loop began before `before` toward the entry `origin` (decision 153): the
+        writer's once the entry was written, and its peer's once the writer's push of it landed, since a pass begun
+        while the push is in flight can ingest nothing. With the time the push landed; with no push of it found, the
+        peer's count from the entry too."""
+        folders = {"a": self.a, "b": self.b}
+        writer = next((name for name, folder in folders.items() if self.tool_seat(folder) == origin[0]), None)
+        landed = self.boundaries.landed(folders[writer], origin, before) if writer else None
+        return {name: self.boundaries.begun(folder, origin, before, None if name == writer else landed)
+                for name, folder in folders.items()}, landed
 
     def measure(self, step: str, kind: str, begun: float, seen: float, last: dict, **more) -> dict:
         """One step's measurement, kept and appended to the file MEASUREMENTS names: the seconds from `begun` to
         `seen`, the start of the read that first saw it hold, and from `last`, the step's last entry, with the passes
-        each loop began once that entry was written and before that read."""
+        each loop began toward that entry before that read, and the seconds its push took to land."""
         origin = (last["origin"]["seat"], last["origin"]["seq"])
         row = {"step": step, "kind": kind, "seconds": round(seen - begun, 2),
                "fromLastEntry": round(seen - stamp(last["at"]), 2)}
-        begun_passes = self.passes(origin, seen)
+        begun_passes, landed = self.passes(origin, seen)
         row |= {"passes": {name: len(found) for name, found in begun_passes.items()},
+                # The seconds from the entry to its writer's push landing, which the peer's passes count from.
+                "push": None if landed is None else round(landed - stamp(last["at"]), 2),
                 # Which passes counted: the loop's process and pass, and its seconds after the entry was stamped.
                 "counted": {name: [[item["key"], round(item["at"] - stamp(last["at"]), 2), item["polled"]]
                                    for item in found] for name, found in begun_passes.items()}, "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
@@ -559,8 +610,8 @@ class TwoMachinesTests(PlanningRecordCase):
         return row
 
     def missed(self, message: str, row: dict) -> None:
-        self.misses.append(f"{message} (passes {row['passes']}, {row['fromLastEntry']}s after its last entry, "
-                           f"{row['seconds']}s in all)")
+        self.misses.append(f"{message} (passes {row['passes']}, {row['fromLastEntry']}s after its last entry, its push "
+                           f"landing {row['push']}s after it, {row['seconds']}s in all)")
 
     def judged(self) -> None:
         """The row's verdict on its steps, once the delivery has run to its end: every step converged within its
@@ -1034,6 +1085,63 @@ class PassBoundTests(unittest.TestCase):
             time.sleep(0.01)
         time.sleep(0.02)
 
+    def push(self, folder: Path, *held: dict) -> None:
+        """A push of `folder`'s partition landing, as the shim logs it, holding the entries `held`: back once read."""
+        with open(self.case.boundaries.log, "a") as out:
+            out.write(json.dumps({"dir": os.path.realpath(folder), "at": time.time(), "push": "refs/agent-skills/FX-1/s",
+                                  "origins": [[entry["origin"]["seat"], entry["origin"]["seq"]] for entry in held]})
+                      + "\n")
+        count = len(self.case.boundaries.pushes)
+        deadline = time.monotonic() + 10
+        while len(self.case.boundaries.pushes) == count:
+            self.assertLess(time.monotonic(), deadline, "the row never read the push")
+            time.sleep(0.01)
+        time.sleep(0.02)
+
+    def test_the_peer_s_passes_count_from_when_the_writer_s_push_of_the_entry_landed(self) -> None:
+        a, b = self.case.a, self.case.b
+        since = time.monotonic()
+        time.sleep(0.02)
+        first, merge = self.entry(1, kind="lane.assigned"), self.entry(2)
+        self.write(a, [first, merge])
+        self.push(a, first)  # an earlier push, which lacks the merge: not its landing
+        # b's loop polls while a's push of the merge is in flight: those passes ingest nothing, and don't count.
+        for _ in range(3):
+            self.boundary(b)
+        self.boundary(a)
+        self.push(a, first, merge)
+        self.boundary(b)
+        self.write(b, [first, merge])
+        self.boundary(b)
+        self.case.converged("after a's queue merged b's candidate", since)
+        row = self.case.measured[-1]
+        self.assertEqual(row["passes"], {"a": 1, "b": 1})
+        self.assertGreater(row["push"], 0)
+        self.assertLess(row["push"], row["fromLastEntry"])
+        self.assertEqual(self.case.misses, [])
+        # The same from b's side: b writes, and a's passes count from b's push.
+        request = self.entry(1, kind="scope.requested", seat=self.SEAT_B)
+        self.write(b, [first, merge, request])
+        for _ in range(3):
+            self.boundary(a)
+        self.push(b, request)
+        self.boundary(a)
+        self.write(a, [first, merge, {**request, "id": 9}])
+        self.boundary(b)
+        self.case.reaches(a, "scope.requested", "b's request reaches a")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 1, "b": 0})
+        # Past the push's landing, a third pass of the peer's loop is still a miss.
+        grant = self.entry(3, kind="scope.transferred")
+        self.write(a, [first, merge, grant])
+        self.push(a, grant)
+        for _ in range(3):
+            self.boundary(b)
+        self.write(b, [first, merge, {**request, "id": 9}, grant])
+        self.boundary(a)
+        self.case.reaches(b, "scope.transferred", "a's grant reaches b")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 3})
+        self.assertIn("a's grant reaches b: took more than 2 passes of b's sync loop", self.case.misses[0])
+
     def test_a_step_s_passes_are_those_begun_before_it_was_first_seen_to_hold(self) -> None:
         a, b = self.case.a, self.case.b
         self.boundary(a)  # a pass before the command, which the step doesn't count
@@ -1315,6 +1423,33 @@ class PassBoundTests(unittest.TestCase):
         self.assertEqual(seen, [(0, 0), (1, 1), (2, 2)])
         self.assertEqual([item["polled"] for item in self.case.boundaries.released], [False, True, True])
         self.assertTrue(self.case.boundaries.polled(folder))
+        # A push of a partition ref that succeeds is logged with its tip, whose journal says what the push held.
+        remote, work = tmp / "remote.git", tmp / "work"
+        sh("git", "init", "-q", "--bare", remote)
+        sh("git", "init", "-q", work)
+        quieten(work)
+        (work / "journal.jsonl").write_text(json.dumps({"origin": {"seat": self.SEAT_A, "seq": 4}}) + "\n")
+        sh("git", "add", "journal.jsonl", cwd=work)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "p", cwd=work)
+        sh("git", "update-ref", "refs/agent-skills/FX-1/s", "HEAD", cwd=work)
+        pusher = tmp / "pusher"
+        pusher.mkdir()
+        (pusher / "collab.py").write_text(
+            "import subprocess, sys\n\ndef serve():\n"
+            f"    subprocess.run(['git', 'push', '--quiet', {str(remote)!r}, 'refs/agent-skills/FX-1/s:refs/agent-skills/FX-1/s'],"
+            f" cwd={str(work)!r}, capture_output=True, text=True, check=True)\n"
+            f"    subprocess.run(['git', 'push', '--quiet', {str(remote)!r}, 'refs/heads/none:refs/heads/none'], cwd={str(work)!r},"
+            " capture_output=True, text=True)\n\nserve()\n")
+        subprocess.run([sys.executable, "-B", str(pusher / "collab.py"), "serve", "--dir", str(folder)], env=env,
+                       check=True, cwd=tmp, timeout=60)
+        deadline = time.monotonic() + 10
+        while not self.case.boundaries.pushes:
+            self.assertLess(time.monotonic(), deadline, "the row never read the push")
+            time.sleep(0.01)
+        push = self.case.boundaries.pushes[0]
+        self.assertEqual((len(self.case.boundaries.pushes), push["push"]), (1, "refs/agent-skills/FX-1/s"))
+        self.assertTrue(self.case.boundaries.holds(push, (self.SEAT_A, 4)))
+        self.assertFalse(self.case.boundaries.holds(push, (self.SEAT_A, 5)))
         # Unread, a loop waits out its gate's seconds at each boundary and says so; a status command, or another
         # script, has no boundaries at all.
         self.case.boundaries.stop()
