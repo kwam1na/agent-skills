@@ -3687,6 +3687,7 @@
     var state = unlanded ? null : storyState(doc, piece);
     var nodes = [owner, el("div", "d1", titleOf(doc, item)), line].concat(state ? [state] : [],
       unlanded ? [] : waitLines(doc, subject, "div", "d2 d-wait"));
+    // A closed delivery's stories are landed or unlanded, so none of them says a run.
     var laneRun = unlanded || isLanded(piece) ? null : laneRunBox(doc, subject);
     if (laneRun) { nodes.push(laneRun); }
     var inPlan = planStop(doc, subject, Boolean(state));
@@ -4175,12 +4176,12 @@
     return box;
   }
   /**
-   * A story's latest run in its section, until it is handed off or the delivery closes: one going, with its count, its clock, a bar of the checks
+   * A story's latest run in its section, until it is handed off: one going, with its count, its clock, a bar of the checks
    * done and the check in hand against its usual time; or one ended, with how. Either names what failed, and its tests.
    */
   function laneRunBox(doc, subject) {
     var run = laneRunOf(doc, subject);
-    if (!run || closedEntry(doc) || journalFor(doc, subject, { "candidate.handed": true }).some(function (entry) { return entry.id > run.start.id; })) { return null; }
+    if (!run || journalFor(doc, subject, { "candidate.handed": true }).some(function (entry) { return entry.id > run.start.id; })) { return null; }
     var box = el("div", "d-lane-run");
     if (!run.going) {
       var ended = run.end || { at: run.progress.finishedAt, data: { result: failedOf(run).length ? "failed" : "passed" } };
