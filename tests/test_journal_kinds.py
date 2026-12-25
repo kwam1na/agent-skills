@@ -63,6 +63,8 @@ TABLE = {
     "review.recorded": ("B", "note", "digest candidateRef", "", "-"),
     "review.carried": ("S", "decision", "from to digest baseCommits? *why*", "", "ticket: Review carried"),
     "review.granted": ("S", "decision", "round from *why* answer?", "", "ticket: Review round granted"),
+    "lane.run.started": ("S", "note", "run kind head total seat?", "", "-"),
+    "lane.run.finished": ("S", "note", "run kind head result results failed? stopped?", "answers:lane.run.started", "-"),
     "candidate.handed": ("S", "ready", "head changeRequest? rounds? checks evidence? noChange? carry?", "answers:candidate.stopped",
                          "ticket: Handed off and queued"),
     "handoff.checked": ("S", "decision", "head rounds afterMerge noChange *notes*", "cause", "-"),
@@ -181,6 +183,14 @@ MESSAGING = {
     "message.sent": {"posts": "inReplyTo"},
     "delivery.closed": {"posts": "home", "amends": "home"},
 }
+# The kinds a lane's line leaves out: their entries say nothing about how far the lane's story has got. Every other kind,
+# and so any new one, takes the line.
+OFF_THE_LANE_LINE = {
+    "review.recorded", "base.published", "ownership.granted", "ownership.revoked", "ownership.released",
+    "ownership.carried", "ownership.carved", "ownership.claimed", "plan.updated", "cleanup.done", "followup.filed",
+    "work.cleared", "snapshot.stale", "snapshot.retaken", "sibling.added", "sibling.removed", "sibling.mismatched",
+    "gap.noted", "hook.held", "peer.merged", "program.claimed", "record.shared", "seat.requested", "seat.admitted",
+    "seat.labeled", "plan.seen", "deferral.held", "message.received", "message.sent"}
 # The opaque references and links a message's kinds carry, each pinned present in the registry by name.
 MESSAGE_FIELDS = {"message.received": ("messageRef", "senderRef", "replyTo"), "message.sent": ("inReplyTo",)}
 ALTITUDES = {"H": "headline", "S": "story", "B": "bookkeeping"}
@@ -260,6 +270,15 @@ class RegistryTests(unittest.TestCase):
                     self.assertIsNone(kind["messaging"])
         # An inbound message is journalled, never posted.
         self.assertIsNone(kinds["message.received"]["messaging"])
+
+    def test_the_kinds_a_lanes_line_leaves_out_are_exactly_these(self) -> None:
+        kinds = registry()["kinds"]
+        self.assertEqual({name for name, kind in kinds.items() if kind.get("laneLine") is False}, OFF_THE_LANE_LINE)
+        self.assertEqual([name for name, kind in kinds.items() if kind.get("laneLine", False) is not False], [])
+        # The flag only ever leaves a kind out: the registry's schema takes no other value.
+        planted = registry()
+        planted["kinds"]["review.round"]["laneLine"] = True
+        self.assertNotEqual(state_tool.validate(planted, state_tool.load_schema("journal-kinds/1")), [])
 
     def test_a_messages_opaque_references_and_its_links_are_named_in_the_registry(self) -> None:
         kinds = registry()["kinds"]
@@ -740,6 +759,30 @@ class JournalFactsTests(unittest.TestCase):
                  "only a recovered merge carries source identity")):
             with self.subTest(name):
                 self.assertEqual(state_tool.journal_errors([wrong]), [f"entry 1: {expected}"])
+
+    def test_a_lanes_run_ends_once_by_its_own_lane_and_run(self) -> None:
+        state_tool.patch(self.directory, writer="lead", version=state_tool.read_state(self.directory)["version"], changes={
+            "lanes": [{"id": lane, "title": lane, "focus": "", "state": "working", "waitingOn": None,
+                       "since": "2026-10-21T09:00:00Z"} for lane in ("lane-1", "lane-2")],
+            "planned": [{"subject": "APP-1", "title": "One", "lane": "lane-1", "stage": "planned"}]})
+        own = {"subject": "APP-1", "lane": "lane-1", "writer": "lane"}
+        begun = {"run": "r1", "kind": "check", "head": HEAD, "total": 52}
+        ended = {"run": "r1", "kind": "check", "head": HEAD, "result": "failed", "failed": ["unit"], "results": [
+            {"check": "unit", "result": "failed", "seconds": 1.5, "failing": [f"t{n}" for n in range(10)], "more": 15}]}
+        self.refused("lane.run.started", begun, "APP-1 is not lane-2's work", "writer_not_owned", **{**own, "lane": "lane-2"})
+        start = self.append("lane.run.started", begun, **own)["id"]
+        for data, answers, fields, code in (
+                (ended, None, own, "lane_run_closed"), ({**ended, "run": "r2"}, [start], own, "lane_run_closed"),
+                (ended, [start], {**own, "subject": "APP-2"}, "lane_run_closed"),
+                (ended, [start], {**own, "lane": "lane-2"}, "writer_not_owned"),
+                ({**ended, "results": [{"check": "unit", "result": "failed", "log": "logs/x"}]}, [start], own, "entry_invalid")):
+            with self.subTest(data=data, answers=answers, fields=fields):
+                self.refused("lane.run.finished", data, "", code, answers=answers, **fields)
+        # The story moves to another lane while the run goes: the run's end is still its own lane's.
+        state_tool.patch(self.directory, writer="lead", version=state_tool.read_state(self.directory)["version"],
+                         changes={"planned": [{"subject": "APP-1", "title": "One", "lane": "lane-2", "stage": "planned"}]})
+        self.assertEqual(self.append("lane.run.finished", ended, answers=[start], **own)["answers"], [start])
+        self.refused("lane.run.finished", ended, "has no run r1 still open", "lane_run_closed", answers=[start], **own)
 
     def test_a_grant_names_a_question_answered_entry_when_it_follows_an_answer(self) -> None:
         asked = {"id": 1, "at": "2026-11-16T10:00:00Z", "kind": "question.asked", "lane": None, "subject": None,

@@ -12992,7 +12992,7 @@ class LiveLeadChangesTests(unittest.TestCase):
     def machine_claims(self, fx: Fixture, wt: Path) -> None:
         """The same fixture's commands claim machine slots: `check`, `gate` and `lead-push` through run-checks, and
         `claim` around any command, each waiting while the machine is full unless `--now --why` steps off."""
-        from tests.test_run_delivery_supervisor import kinds
+        from tests.test_run_delivery_supervisor import kinds, record
 
         m = fx.main
         ledger = case_machine(fx, 1)
@@ -13024,9 +13024,17 @@ class LiveLeadChangesTests(unittest.TestCase):
             line = checking.said("waits for")
             self.assertIn("queue turn: FX-9 (delivery FX-9, 1 slot, expected end ", line)
             self.assertNotIn("expected end unknown", line)
-            self.assertEqual([(c["kind"], c["subject"], c["state"]) for c in ledger.reading()["waiting"]],
-                             [("check", "unit", "waiting")])
+            self.assertEqual([(c["kind"], c["subject"], c["state"], c["delivery"], c["story"])
+                              for c in ledger.reading()["waiting"]], [("check", "unit", "waiting", "FX-1", "FX-3")])
             self.assertIsNone(checking.process.poll())
+            # The record shows the run while it waits: its start, and the wait in its file.
+            progress = lambda: json.loads((fx.tmp / "record/lane-runs/FX-3.json").read_text())
+            runs = lambda: [e for e in record(fx)["journal"] if e["kind"].startswith("lane.run.") and e["subject"] == "FX-3"]
+            shown, start = progress(), runs()[-1]
+            self.assertEqual((start["kind"], start["data"]["run"], start["data"]["total"], start["lane"]),
+                             ("lane.run.started", shown["run"], 1, "lane-2"))
+            self.assertEqual((shown["kind"], shown["pid"], shown["waiting"]["check"], shown["check"], shown["preparing"]),
+                             ("check", checking.process.pid, "unit", None, False))
             self.assertEqual(kept.read_text().count("\n") if kept.exists() else 0, before, "the check ran while waiting")
             holder.release()
             self.assertEqual(checking.finish(), 0, "".join(checking.err))
@@ -13034,6 +13042,29 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertRegex("".join(checking.out), r"check unit passed in [\d.]+s at \w+ \(runner\)")
             self.assertEqual(kept.read_text().count("\n"), before + 1)
             self.assertEqual(ledger.reading()["running"], [])
+            end = runs()[-1]
+            self.assertEqual((end["answers"], end["data"]["result"], [r["check"] for r in end["data"]["results"]]),
+                             ([start["id"]], "passed", ["unit"]))
+            self.assertEqual((progress()["done"], progress()["waiting"]), (1, None))
+        with self.subTest("a check killed while it waits is ended in the record, stopped, by the story's next command"):
+            holder = turn(1)
+            killed = Watched(self, [*flow, "check", "FX-3", "unit"], cwd=wt, env=fx.env)
+            killed.said("waits for")
+            orphan = ledger.reading()["waiting"][0]["pid"]  # the run-checks it started, in a session of its own
+            start = runs()[-1]
+            killed.process.kill()
+            killed.process.wait()
+            try:
+                self.assertEqual(runs()[-1], start)
+                code, out = fx.flow("handoff", "FX-3", cwd=wt)
+                self.assertNotEqual(code, 0, out)
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(orphan, signal.SIGKILL)
+                holder.release()
+            end = runs()[-1]
+            self.assertEqual((end["answers"], end["data"]["result"], end["data"]["stopped"], end["data"]["results"]),
+                             ([start["id"]], "stopped", True, []))
         with self.subTest("gate --now --why runs the guards at once; --now needs --why, and --why needs either"):
             for argv, said in ((["--now"], "--now needs --why"),
                                (["--why", "x"], "--why goes with --skip-guards or --now")):
@@ -21950,6 +21981,410 @@ class RequeueSelectionTests(unittest.TestCase):
                       "always", str(stop.exception))
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LaneRunTests(unittest.TestCase):
+    """A story's `gate` or `check` in the record: one entry when it starts and one when it ends, a progress file while it
+    goes, and a killed run's end written once, by whoever finds it first. In process, over a real record."""
+
+    HEAD = "a" * 40
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_lane_runs")
+        # A process that has ended, for a run whose process is gone.
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        cls.gone = gone.pid
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="run-delivery-lane-runs-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.state, self.review = self.root / "state", self.root / "review"
+        self.review.mkdir()
+        self.c = types.SimpleNamespace(
+            state=self.state, release=ROOT, delivery="APP", stories={"APP-1": {}, "APP-2": {}}, name="run-delivery.json",
+            work=".orchestration", binding={}, in_app=None, remote="origin", base_branch="main", base_ref="origin/main",
+            gates=[{"id": "lint", "argv": ["lint"]}, {"id": "unit", "check": "unit", "argv": []}],
+            require=lambda key: key, lane_of=lambda key: f"lane-{key[-1]}")
+        for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py"),
+                              ("repo", lambda: self.root), ("clean_head", lambda cwd=None: self.HEAD),
+                              ("git", lambda *a, **k: ""), ("review_dir", lambda key, root=None: self.review),
+                              ("check_median", lambda c, name: "no median yet"),
+                              ("checkout_record", lambda *a: {"where": "checkout"})):
+            self.enterContext(mock.patch.object(self.tool, target, value))
+        self.records = self.tool._validator(ROOT)
+        self.records.init(self.state, "Runs")
+        self.records.patch(self.state, writer="lead", version=1, changes={
+            "lanes": [{"id": f"lane-{n}", "title": f"Lane {n}", "focus": "", "state": "working", "waitingOn": None,
+                       "since": "2026-12-01T09:00:00Z"} for n in (1, 2)],
+            "planned": [{"subject": f"APP-{n}", "title": "A story", "lane": f"lane-{n}", "stage": "planned"} for n in (1, 2)]})
+
+    # -- helpers ------------------------------------------------------------------------------------------------------
+
+    def record(self, name: str, result: str = "passed", **more: object) -> dict:
+        return {"check": name, "result": result, "head": self.HEAD, "where": "runner", "seconds": 1.5, "log": "/kept/x.log",
+                **more}
+
+    def ran(self, command: str, key: str = "APP-1", *, checks=None, exits: dict[str, int] | None = None, **options) -> int:
+        """Run `gate` or `check` in process, its run-checks replaced by `checks`, its inline gates exiting as `exits`."""
+        given = {"key": key, "now": False, "why": None}
+        given |= {"keep_going": False, "skip_guards": False} if command == "gate" else \
+            {"ids": ["unit"], "proposed": False, "tests": None}
+        args = types.SimpleNamespace(**{**given, **options})
+        checks = checks or (lambda c, head, ids, run=None, **_: ([self.record(name) for name in ids], 2.0))
+        ends = lambda argv, cwd, timeout: ((exits or {}).get(argv[0], 0), b"said", False)
+        self.out, self.err = io.StringIO(), io.StringIO()
+        with mock.patch.object(self.tool, "check_runs", checks), mock.patch.object(self.tool, "run_bounded_group", ends), \
+                contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.err):
+            try:
+                getattr(self.tool, command)(args)
+            except SystemExit as exit_:
+                return exit_.code
+        return 0
+
+    def runs(self, key: str | None = None) -> list[dict]:
+        return [entry for entry in self.records.read_journal(self.state)
+                if entry["kind"].startswith("lane.run.") and key in (None, entry["subject"])]
+
+    def file(self, key: str = "APP-1") -> dict:
+        return json.loads((self.state / f"lane-runs/{key}.json").read_text())
+
+    def killed(self, key: str = "APP-1", results: int = 10, total: int = 52, **facts) -> dict:
+        """A run whose process is gone after `results` checks, the last of them failed: its start entry."""
+        with contextlib.redirect_stderr(io.StringIO()):
+            run = self.tool.LaneRun(self.c, key, "check", self.HEAD, total)
+        for n in range(1, results + 1):
+            run.progress.ended(self.record(f"check-{n}", *(["failed"] if n == results else [])))
+        run.progress.write(check={"id": f"check-{results + 1}", "startedAt": "2026-12-01T09:00:00Z"}, **{"pid": self.gone, **facts})
+        return run.start
+
+    # -- the two entries and the file -----------------------------------------------------------------------------------
+
+    def test_a_run_of_52_checks_adds_two_entries_holding_the_facts_of_the_whole_run(self) -> None:
+        names = [f"check-{n}" for n in range(52)]
+        failing = {"failures": [f"test_{n}" for n in range(10)], "more": 15}
+        code = self.ran("check", ids=names, checks=lambda c, head, ids, **_: (
+            [self.record(name, *(["failed"] if name == "check-9" else []), **(failing if name == "check-9" else {}))
+             for name in ids], 80.0))
+        self.assertEqual(code, 1)
+        start, end = self.runs()
+        self.assertEqual((start["kind"], start["subject"], start["lane"]), ("lane.run.started", "APP-1", "lane-1"))
+        run = start["data"]["run"]
+        self.assertEqual(start["data"], {"run": run, "kind": "check", "head": self.HEAD, "total": 52})
+        self.assertEqual((end["kind"], end["subject"], end["lane"], end["answers"]),
+                         ("lane.run.finished", "APP-1", "lane-1", [start["id"]]))
+        self.assertEqual({k: v for k, v in end["data"].items() if k != "results"},
+                         {"run": run, "kind": "check", "head": self.HEAD, "result": "failed", "failed": ["check-9"]})
+        self.assertEqual([result["check"] for result in end["data"]["results"]], names)
+        self.assertEqual(end["data"]["results"][9], {"check": "check-9", "result": "failed", "seconds": 1.5,
+                                                     "failing": failing["failures"], "more": 15})
+        self.assertNotIn(".log", json.dumps(end))
+        self.assertEqual(len((self.review / "checks.jsonl").read_text().splitlines()), 52)
+        said = self.file()
+        self.assertEqual((said["version"], said["run"], said["story"], said["kind"], said["head"], said["pid"], said["done"],
+                          said["total"], said["check"], said["waiting"], said["preparing"], "finishedAt" in said),
+                         ("lane-run/1", run, "APP-1", "check", self.HEAD, os.getpid(), 52, 52, None, None, False, True))
+        self.assertEqual(said["pidStarted"], self.tool.process_started(os.getpid()))
+
+    def test_a_gate_tells_the_file_of_each_gate_it_runs_itself_and_ends_with_every_result(self) -> None:
+        seen = {}
+
+        def held(argv, cwd, timeout):
+            seen["inline"] = self.file()
+            return 0, b"", False
+
+        def checks(c, head, ids, run=None, story=None, **_):
+            seen["checks"] = (self.file(), run.flags(), story)
+            return [self.record(name) for name in ids], 1.0
+
+        args = types.SimpleNamespace(key="APP-1", now=False, why=None, keep_going=False, skip_guards=False)
+        with mock.patch.object(self.tool, "run_bounded_group", held), mock.patch.object(self.tool, "check_runs", checks), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.tool.gate(args)
+        self.assertEqual((seen["inline"]["check"]["id"], seen["inline"]["done"], seen["inline"]["total"]), ("lint", 0, 2))
+        after, flags, story = seen["checks"]
+        self.assertEqual((after["check"], after["done"], after["results"][0]["check"], story), (None, 1, "lint", "APP-1"))
+        self.assertEqual(flags, ["--progress", str(self.state / "lane-runs/APP-1.json"), "--progress-run", after["run"]])
+        start, end = self.runs()
+        self.assertEqual((start["data"]["kind"], start["data"]["total"], end["data"]["result"]), ("gate", 2, "passed"))
+        self.assertEqual([result["check"] for result in end["data"]["results"]], ["lint", "unit"])
+
+    def test_a_guard_that_fails_before_any_gate_still_starts_and_ends_the_run(self) -> None:
+        self.c.binding = {"selection": {"guards": ["guard"]}}
+        given: list = []
+
+        def checks(c, head, ids, run=None, story=None, **_):
+            given.append((ids, story, run.flags()))
+            return [self.record(name, "failed", failures=[f"test_{n}" for n in range(25)]) for name in ids], 1.0
+
+        with mock.patch.object(self.tool, "guards_to_run", lambda *a: ({}, ["guard"])):
+            code = self.ran("gate", checks=checks)
+        self.assertEqual(code, 1)
+        start, end = self.runs()
+        self.assertEqual(given, [(["guard"], "APP-1", ["--progress", str(self.state / "lane-runs/APP-1.json"),
+                                                       "--progress-run", start["data"]["run"]])])
+        self.assertEqual((start["data"]["total"], end["data"]["result"], end["data"]["failed"]), (3, "failed", ["guard"]))
+        [result] = end["data"]["results"]
+        self.assertEqual((len(result["failing"]), result["more"]), (10, 15))
+
+    def test_the_total_counts_each_run_checks_prerequisites_and_only_the_guards_that_run(self) -> None:
+        entry = lambda name, *needs: {"id": name, "prerequisites": list(needs)}
+        self.c.binding = {"selection": {"guards": ["guard", "kept"], "catalogue": [
+            entry("guard", "setup"), entry("kept"), entry("setup"), entry("unit", "setup"), entry("e2e", "unit", "setup")]}}
+        self.c.gates = [{"id": "unit", "check": "unit"}, {"id": "e2e", "check": "e2e"}, {"id": "lint", "argv": ["lint"]},
+                        {"id": "guard", "check": "guard"}]
+        self.assertEqual(self.tool.gate_total(self.c, self.HEAD, ["guard"]), 2 + 3 + 1 + 2)
+        self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e", "unknown"]), 4)
+        # The binding at the run's head counts, not the lead's, when the lane changed it.
+        at_head = json.dumps({"selection": {"catalogue": [entry("e2e", "one"), entry("one")]}})
+        with mock.patch.object(self.tool, "git", lambda *argv, **_: at_head if argv[1].startswith(self.HEAD) else ""):
+            self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e"]), 2)
+
+    def test_a_gate_this_process_runs_and_every_result_it_takes_advance_the_run(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            run = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        old = "2026-01-01T00:00:00Z"
+        for step in (lambda: run.checking("lint"), lambda: run.took([self.record("lint")])):
+            run.progress.write(advancedAt=old)
+            step()
+            self.assertGreater(self.file()["advancedAt"], old)
+
+    def test_two_stories_run_at_once_each_in_a_file_and_entries_of_its_own(self) -> None:
+        both = threading.Barrier(2, timeout=60)
+
+        def checks(c, head, ids, **_):
+            both.wait()
+            return [self.record(name) for name in ids], 1.0
+
+        argv = lambda key: types.SimpleNamespace(key=key, now=False, why=None, ids=["unit"], proposed=False, tests=None)
+        with mock.patch.object(self.tool, "check_runs", checks), contextlib.redirect_stdout(io.StringIO()):
+            threads = [threading.Thread(target=self.tool.check, args=(argv(key),)) for key in ("APP-1", "APP-2")]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        for key in ("APP-1", "APP-2"):
+            start, end = self.runs(key)
+            self.assertEqual((start["data"]["run"], end["data"]["run"], end["data"]["result"]),
+                             (self.file(key)["run"], self.file(key)["run"], "passed"))
+
+    def test_the_leads_own_run_a_folder_with_no_record_and_a_run_with_no_state_record_nothing(self) -> None:
+        for change in ({"stories": {}}, {"state": self.root / "no-record"}, {"state": None}):
+            with self.subTest(change=change), mock.patch.multiple(self.c, **change):
+                with self.tool.lane_run(self.c, "APP-1", "check", self.HEAD, mock.Mock(side_effect=AssertionError)) as run:
+                    self.assertEqual(run.flags(), [])
+                    run.checking("lint")
+                    run.took([self.record("lint")])
+        self.assertEqual(self.runs(), [])
+        self.assertFalse((self.state / "lane-runs").exists())
+
+    # -- what never changes the run --------------------------------------------------------------------------------------
+
+    def test_a_file_that_cannot_be_written_or_an_entry_the_journal_refuses_never_changes_the_run(self) -> None:
+        for command, exits, expected in (("check", {}, 0), ("gate", {}, 0), ("gate", {"lint": 1}, 1)):
+            with self.subTest("no file", command=command, exits=exits):
+                shutil.rmtree(self.state / "lane-runs", ignore_errors=True)
+                (self.state / "lane-runs").write_text("a file where the folder would be")
+                before = len(self.runs())
+                self.assertEqual(self.ran(command, exits=exits), expected)
+                # Both entries still stand, and hold the results the command itself has.
+                start, end = self.runs()[before:]
+                self.assertEqual([r["check"] for r in end["data"]["results"]],
+                                 ["unit"] if command == "check" else ["lint"] if expected else ["lint", "unit"])
+                (self.state / "lane-runs").unlink()
+            with self.subTest("no journal", command=command, exits=exits):
+                before = self.runs()
+                refused = self.records.StateError("lock_timeout", "could not take state.lock")
+                with mock.patch.object(self.records, "append_journal", side_effect=refused):
+                    self.assertEqual(self.ran(command, exits=exits), expected)
+                self.assertIn("the run's start wasn't journaled", self.err.getvalue())
+                self.assertEqual(self.runs(), before)
+
+    def test_a_run_that_finished_but_could_not_journal_its_end_is_closed_with_the_verdict_it_had(self) -> None:
+        append = self.records.append_journal
+
+        def flaky(directory, *, kind, **fields):
+            if kind == "lane.run.finished":
+                raise self.records.StateError("lock_timeout", "could not take state.lock")
+            return append(directory, kind=kind, **fields)
+
+        with mock.patch.object(self.records, "append_journal", flaky):
+            self.assertEqual(self.ran("check"), 0)
+        self.assertIn("the run's end wasn't journaled", self.err.getvalue())
+        self.assertEqual([entry["kind"] for entry in self.runs()], ["lane.run.started"])
+        with mock.patch.object(self.tool, "lane_run_alive", lambda run: False):
+            self.tool.close_dead_lane_runs(self.c)
+        self.assertEqual((self.runs()[-1]["data"]["result"], "stopped" in self.runs()[-1]["data"]), ("passed", False))
+
+    # -- a run that ends with no verdict ----------------------------------------------------------------------------------
+
+    def test_a_refusal_a_stop_and_a_head_that_moved_on_end_the_run_as_stopped_at_the_head_it_ran_at(self) -> None:
+        def part_way(error):
+            def checks(c, head, ids, run=None, **_):
+                # What run-checks wrote before it ended.
+                self.tool._merge_queue().RunProgress.join(run.progress.path, run.progress.document["run"], 1).ended(
+                    self.record("setup"))
+                raise error
+            return checks
+
+        for error in (self.tool.Stop("run-checks refused: prepare_failed: no"), self.tool.Terminated(143),
+                      KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__):
+                before = len(self.runs())
+                if isinstance(error, SystemExit):
+                    self.assertEqual(self.ran("check", checks=part_way(error)), 143)
+                else:
+                    with self.assertRaises(type(error)):
+                        self.ran("check", checks=part_way(error))
+                end = self.runs()[before:][-1]
+                self.assertEqual((end["kind"], end["data"]["result"], end["data"]["stopped"], end["data"]["results"]),
+                                 ("lane.run.finished", "stopped", True, [{"check": "setup", "result": "passed", "seconds": 1.5}]))
+        heads = iter([self.HEAD, "b" * 40])
+        with mock.patch.object(self.tool, "clean_head", lambda cwd=None: next(heads)):
+            with self.assertRaisesRegex(self.tool.Stop, "HEAD moved"):
+                self.ran("gate")
+        end = self.runs()[-1]
+        self.assertEqual((end["data"]["head"], end["data"]["result"], len(end["data"]["results"])), (self.HEAD, "stopped", 2))
+        # `check` doesn't read the head again: a run at a head that has moved on ends as any other, naming its own.
+        self.assertEqual(self.ran("check"), 0)
+        self.assertEqual((self.runs()[-1]["data"]["head"], self.runs()[-1]["data"]["result"]), (self.HEAD, "passed"))
+
+    # -- a killed run ---------------------------------------------------------------------------------------------------
+
+    def assertClosedOnce(self, start: dict, results: int = 10) -> None:
+        ends = [entry for entry in self.runs() if start["id"] in entry.get("answers", [])]
+        self.assertEqual(len(ends), 1)
+        data = ends[0]["data"]
+        self.assertEqual((data["run"], data["result"], data["stopped"], data["failed"], len(data["results"])),
+                         (start["data"]["run"], "stopped", True, [f"check-{results}"], results))
+
+    def test_a_killed_run_is_closed_by_the_storys_next_run_its_hand_off_or_a_sweep_and_only_once(self) -> None:
+        def hand_off() -> None:
+            args = types.SimpleNamespace(key="APP-1", no_change=False, pr=None)
+            with self.assertRaisesRegex(self.tool.Stop, "a hand-off needs --pr"):
+                self.tool.handoff(args)
+
+        for name, find in (("check", lambda: self.ran("check")), ("gate", lambda: self.ran("gate")), ("handoff", hand_off),
+                           ("sweep", lambda: self.tool.close_dead_lane_runs(self.c))):
+            with self.subTest(name):
+                start = self.killed()
+                self.ran("check", key="APP-2")
+                self.assertEqual([e for e in self.runs() if start["id"] in e.get("answers", [])], [],
+                                 "another story's run closed it")
+                find()
+                self.assertClosedOnce(start)
+                self.assertEqual(self.tool.close_dead_lane_runs(self.c), [])
+                self.assertClosedOnce(start)
+
+    def test_two_that_find_a_killed_run_open_at_once_close_it_once(self) -> None:
+        start, both, end = self.killed(), threading.Barrier(2, timeout=60), self.tool.end_lane_run
+        said: list = []
+
+        def together(*args):
+            both.wait()  # each has read the journal and found the run open before either writes
+            return end(*args)
+
+        with mock.patch.object(self.tool, "end_lane_run", together):
+            threads = [threading.Thread(target=lambda: said.append(self.tool.close_dead_lane_runs(self.c, key)))
+                       for key in ("APP-1", None)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        self.assertClosedOnce(start)
+        self.assertEqual(sorted(map(len, said)), [0, 1], said)
+
+    def test_a_killed_run_whose_end_was_refused_is_still_closed_after_the_next_run_took_its_file(self) -> None:
+        append, read = self.records.append_journal, self.records.read_journal
+
+        def refuse_once(directory, *, kind, **fields):
+            if kind == "lane.run.finished" and not refused:
+                refused.append(kind)
+                raise self.records.StateError("lock_timeout", "could not take state.lock")
+            return append(directory, kind=kind, **fields)
+
+        def unreadable_once(directory):
+            if len(refused) < 2:  # the close's own read, then the one that asks which runs are still open
+                refused.append("read")
+                raise self.records.StateError("journal_invalid", "torn")
+            return read(directory)
+
+        for name, fault in (("append_journal", refuse_once), ("read_journal", unreadable_once)):
+            with self.subTest(name):
+                refused: list = []
+                start = self.killed()
+                with mock.patch.object(self.records, name, fault):
+                    self.assertEqual(self.ran("check"), 0)
+                self.assertTrue(refused)
+                self.assertEqual([e for e in self.runs() if start["id"] in e.get("answers", [])], [])
+                self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+                self.assertClosedOnce(start)
+        self.assertEqual(self.ran("check"), 0)
+        self.assertNotIn("displaced", self.file(), "a run the record has ended is kept no longer")
+
+    def test_a_run_whose_start_is_not_journaled_yet_when_a_later_run_takes_its_file_is_still_closed(self) -> None:
+        append, later = self.records.append_journal, []
+
+        def held(directory, *, kind, **fields):
+            if kind == "lane.run.started" and not later:
+                later.append(None)  # the first run's start waits while a second run of the story begins
+                later[0] = self.tool.LaneRun(self.c, "APP-1", "check", self.HEAD, 1)
+            return append(directory, kind=kind, **fields)
+
+        with mock.patch.object(self.records, "append_journal", held), contextlib.redirect_stderr(io.StringIO()):
+            first = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        run = first.progress.document["run"]
+        self.assertEqual([said["run"] for said in self.file()["displaced"]], [run])
+        later[0].finish()
+        with mock.patch.object(self.tool, "lane_run_alive", lambda said: said["run"] != run):
+            self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+        self.assertEqual((self.runs()[-1]["answers"], self.runs()[-1]["data"]["stopped"]), ([first.start["id"]], True))
+
+    def test_only_a_process_that_is_gone_or_another_that_took_its_pid_is_closed(self) -> None:
+        for name, facts, closed in (("running", {"pid": os.getpid()}, 0),
+                                    ("its pid is another process's", {"pid": os.getpid(), "pidStarted": "long ago"}, 1),
+                                    ("gone", {}, 1), ("no pid", {"pid": None}, 1)):
+            with self.subTest(name):
+                start = self.killed(**facts)
+                self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), closed)
+                self.assertEqual(sum(start["id"] in entry.get("answers", []) for entry in self.runs()), closed)
+        with mock.patch.object(self.tool, "process_started", side_effect=OSError("no ps")):
+            self.killed(pid=os.getpid(), pidStarted="long ago")
+            self.assertEqual(self.tool.close_dead_lane_runs(self.c), [], "a start that can't be read ends no run")
+            self.assertEqual(self.ran("check"), 0)
+
+    def test_a_run_with_no_file_or_one_that_is_not_a_runs_is_left_alone(self) -> None:
+        start = self.killed()
+        path = self.state / "lane-runs/APP-1.json"
+        for text in (None, "{", "[]", json.dumps({"version": "lane-run/2"}),
+                     json.dumps({**self.file(), "results": [{"check": 4}]})):
+            with self.subTest(text=text):
+                path.write_text(text) if text is not None else path.unlink()
+                self.assertEqual(self.tool.close_dead_lane_runs(self.c), [])
+        self.assertEqual(self.runs(), [start])
+
+    def test_a_later_run_of_the_story_takes_the_file_and_a_killed_earlier_one_is_still_closed(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            earlier = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        earlier.took([self.record("lint", "failed")])
+        seen: dict = {}
+
+        def checks(c, head, ids, **_):
+            earlier.took([self.record("unit")])  # the earlier run goes on, and writes no more on the later one's file
+            seen.update(self.file())
+            return [self.record(name) for name in ids], 1.0
+
+        self.assertEqual(self.ran("check", checks=checks), 0)
+        self.assertEqual((seen["kind"], seen["done"], [run["run"] for run in seen["displaced"]]),
+                         ("check", 0, [earlier.progress.document["run"]]))
+        self.assertEqual(self.tool.close_dead_lane_runs(self.c), [], "the earlier run's process still runs")
+        with mock.patch.object(self.tool, "lane_run_alive", lambda run: False):
+            self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+        end = self.runs()[-1]
+        self.assertEqual((end["answers"], end["data"]["kind"], end["data"]["failed"], end["data"]["stopped"]),
+                         ([earlier.start["id"]], "gate", ["lint"], True))
+
+
 class BlockedGateTests(unittest.TestCase):
     """`gate --keep-going` runs every gate past a failure, recording each; a hand-off's `--blocked gate:<id>=<reason>`
     lets a failed gate through, shown BLOCKED, and only a failed gate with a result at the head can be blocked."""
@@ -21987,7 +22422,7 @@ class BlockedGateTests(unittest.TestCase):
         ran = lambda argv, cwd, timeout: ((exits[argv[0]], f"{argv[0]} said\n".encode(), False) if argv[0] in exits
                                           else real(argv, cwd, timeout))
         # A record `records` gives whole is printed as it is.
-        checks = lambda c, head, ids, now_why=None: ([
+        checks = lambda c, head, ids, now_why=None, **_: ([
             (records or {})[i] if isinstance((records or {})[i], dict) else
             {"check": i, "result": (records or {})[i], "seconds": 3} for i in ids], 0)
         patches = [mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD),
@@ -21998,7 +22433,8 @@ class BlockedGateTests(unittest.TestCase):
                    mock.patch.object(self.tool, "checkout_record", lambda *a: {"where": "checkout"}),
                    mock.patch.object(self.tool, "review_dir", lambda key, root=None: review)]
         if guards is not None:
-            patches.append(mock.patch.object(self.tool, "gate_guards", lambda *a, **k: guards))
+            patches += [mock.patch.object(self.tool, "gate_guards", lambda *a, **k: guards),
+                        mock.patch.object(self.tool, "guards_to_run", lambda *a, **k: ({}, []))]
         else:
             self.c.binding = {}
         with contextlib.ExitStack() as stack:
@@ -22170,7 +22606,8 @@ class BlockedGateTests(unittest.TestCase):
                  mock.Mock(read_binding=lambda head: {}))), \
              mock.patch.object(self.tool, "review_dir", lambda key, root=None: review), \
              contextlib.redirect_stdout(io.StringIO()) as said:
-            self.tool.gate_guards(self.c, "FX-2", self.HEAD, "t" * 40)
+            self.tool.gate_guards(self.c, "FX-2", self.HEAD, self.tool.guards_to_run(self.c, "FX-2", self.HEAD, "t" * 40),
+                                  None, self.tool.NoLaneRun())
         self.assertEqual(said.getvalue().count(hint), 1)
 
     def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
