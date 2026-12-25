@@ -982,7 +982,8 @@ three steps, with the supervisor or without it:
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
-   <the target's new head>`. `lead-integrate requested` refuses without the
+   <the target's new head>`. `lead-integrate requested` refuses while a check that passed
+   sealed is owed a whole run (see "Sealed runs"), and without the
    compound-learning decision, or without the note on its head, and names the
    round that reviews a note no integration round has.
 
@@ -2870,7 +2871,9 @@ proves the list was enough, and stands until a listed file changes.
   list names there, and never sees the rest. So give each check with a sealed
   pass a run in a whole checkout at the integration head before the default
   branch: a run of the check there, or a full suite that `inFullHealth: true`
-  says includes it. A path outside the repository, named outright, is as
+  says includes it. run-delivery's `lead-integrate requested` refuses the
+  change request until each has one, naming those that don't, and
+  `check <delivery> --proposed` lists them. A path outside the repository, named outright, is as
   visible as it is to any check.
 - **Without an integration step** every listed check runs whole, as if it had no
   list, and its pass is neither reused nor carried by the list.

@@ -7782,6 +7782,9 @@ class CarriedBaseMoveTests(MergeQueueTestCase):
         self.assertEqual(self.runs(adopter), {"lib": 1, "app": 1})
         [carried] = self.carried(adopter)
         self.assertEqual(carried["subject"], "feature")
+        # A whole pass carries only when the commits touched nothing the candidate changes either, and the note says so.
+        [note] = [note for result in results for note in result.document()["notes"] if note.startswith("Carried ")]
+        self.assertIn("changed nothing they read or feature changes; nothing ran again", note)
         self.assertFacts(carried, "check.carried", {"checks": ["lib", "app"], "ranAgain": [],
                                                     "base": {"ref": "main", "head": moved}, "commits": [moved]})
         # The merged head holds the new base, as its first parent.
