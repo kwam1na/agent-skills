@@ -8601,21 +8601,43 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts(self) -> None:
         fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
-        os.killpg(settled_lock(fx)["pid"], signal.SIGKILL)
+        first = settled_lock(fx)["pid"]
+        os.killpg(first, signal.SIGKILL)
+        # The killed supervisor is gone, and its lock free, before the next starts: a resume beside it is refused.
+        wait_for(lambda: not alive(first) and not self.supervisor_lock_held(fx),
+                 f"the killed supervisor (pid {first}) gone and its lock free", 30)
         self.assertTrue(alive(run["pid"]), "the run died with its supervisor")
         before = len(passes(fx))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         # The resumed supervisor finds the run still going, and only then does it end.
         wait_for(lambda: len(passes(fx)) > before and passes(fx)[-1]["fullHealth"].startswith("fullHealth running at "),
                  "a resumed pass to report the run", 30)
         self.assertEqual(self.run_lock(fx).get("pid"), run["pid"], "the resumed supervisor started its own run")
         (fx.tmp / "health.release").touch()
-        wait_for(lambda: self.results(fx), "the adopted run's result", 60)
+        # The run logs its result before it journals it, and lets its lock go only after: wait for the lock, not passes.
+        wait_for(lambda: not self.run_lock(fx)["held"], f"the adopted run (pid {run['pid']}) to record and end", 60)
+        self.assertEqual(len(self.results(fx)), 1, self.results(fx))
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 1, "the resumed supervisor started a second run")
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.verified"],
+                         [(e["id"], e["kind"], e["at"], e["data"].get("head")) for e in events])
+
+    def supervisor_lock_held(self, fx: Fixture) -> bool:
+        """Whether a process holds the supervisor's lock: a killed supervisor holds it until it has exited."""
+        lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+        if not lock.exists():
+            return False
+        with open(lock, "rb") as probe:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(probe, fcntl.LOCK_UN)
+        return False
 
     def test_a_run_killed_with_its_supervisor_is_started_again_once(self) -> None:
         fx = self.slow_run_under_a_supervisor("300")
