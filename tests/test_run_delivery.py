@@ -1963,6 +1963,9 @@ except admission.Held as error:
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
+    """Stops, idle sessions, controls and executors around an approved assignment. Its launch, seed, grant and
+    reservation cases are ApprovedLaunchTests, so each class runs as a unit well inside the suite's slowest-unit
+    bound: together they ran 448s, against 450s."""
     run_quietly = True
 
     def pending_stop_during_idle_inspection(self):
@@ -2137,6 +2140,12 @@ class ApprovedAssignmentTests(CharacterizationCase):
                     self.assertEqual(first["subjects"], ["FX-2", "FX-3"])
                     self.assertEqual((first["action"], second["action"], second["subjects"]),
                                      ("start", "message", ["FX-3"]))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ApprovedLaunchTests(CharacterizationCase):
+    """Launches, seeds, grants and reservations of an approved assignment: ApprovedAssignmentTests' other half."""
+    run_quietly = True
 
     def test_seed_interruption_and_late_hold_do_not_duplicate_initial_work(self):
         example = StrategyDelivery(self, autonomy="guided")
