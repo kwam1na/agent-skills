@@ -9896,6 +9896,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         branch's bytes of it with the join."""
         fx = self.fixture()
         m = fx.main
+        # Before git 2.48 a fetch leaves origin/HEAD unset, and the origin was empty when this clone was made.
+        sh("git", "remote", "set-head", "origin", "main", cwd=m)
         binding = doctor_binding()
         binding["bases"] = ["integrate/*"]
         del binding["state"]["trackerSnapshot"]
@@ -15313,6 +15315,8 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         checkout's tracking ref lags until the close fetches it. What lead-close said."""
         fx, _, _ = self.fixture()
         m = fx.main
+        # Before git 2.48 a fetch leaves origin/HEAD unset, and the origin was empty when this clone was made.
+        sh("git", "remote", "set-head", "origin", "main", cwd=m)
         sh("git", "checkout", "-q", "main", cwd=m)
         lead = m / "lanes/FX-1"
         sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=m)
@@ -22652,15 +22656,15 @@ class StoryProposalTests(unittest.TestCase):
            "    p = register(\"lead-close\")\n    p.add_argument(\"--why\")\n"
            "    args = parser.parse_args(argv)\n    return args.fn(args)\n")
     READERS = {"test_both": "from tools import app\n\napp.lead_assign(None)\n",
-               "test_name_only": "# lead_assign, as another tool has it\n",
+               "test_name_only": "from tools import other\n\nother.lead_assign(None)  # not the changed file's\n",
                "test_app_only": "from tools import app\n\napp.main([])\n",
                "test_command": "from tools import app\n\napp.main([\"lead-assign\", \"FX-1\"])\n",
                "test_neighbour": "from tools import app\n\napp.main([\"lead-accept\", \"FX-1\"])\n",
                "test_close": "from tools import app\n\napp.main([\"lead-close\"])\n",
                "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n",
-               "test_total": "from tools import app\n\n# a board's total\n",
-               "test_cached": "from tools import app\n\n# what cached returns\n",
-               "test_dunder": "from tools import app\n\n# what __init__ sets\n",
+               "test_total": "from tools import app\n\nassert app.board.total() == 2\n",
+               "test_cached": "from tools import app\n\nassert app.cached() == [1, 3]\n",
+               "test_dunder": "from tools import app\n\nassert app.__init__\n",
                "test_helper_user": "from tests import helper\n\nhelper.helper_fn()\n"}
 
     def callers_base(self, readers: dict[str, str] | None = None) -> None:
@@ -22673,6 +22677,7 @@ class StoryProposalTests(unittest.TestCase):
         self.write_binding(self.binding)
         (self.repo / "tools").mkdir(exist_ok=True)
         (self.repo / "tools/app.py").write_text(self.APP)
+        (self.repo / "tools/other.py").write_text("def loaded(name):\n    return __import__(name)\n")
         (self.repo / "tests").mkdir(exist_ok=True)
         for name, text in readers.items():
             (self.repo / f"tests/{name}.py").write_text(text)
@@ -22688,20 +22693,23 @@ class StoryProposalTests(unittest.TestCase):
 
     def callers(self, head: str) -> tuple[dict, list]:
         base = sh("git", "merge-base", "main", head, cwd=self.repo).stdout.strip()
-        return self.tool.caller_modules(self.c, base, head, self.repo)
+        found, over = self.tool.caller_modules(self.c, base, head, self.repo)
+        self.assertTrue(gc.isenabled(), "the collector is paused only while the trees are read")
+        return {name: caller.why() for name, caller in found.items()}, over
 
     def test_a_changed_handler_brings_the_modules_naming_it_and_its_file_with_why(self) -> None:
         self.callers_base()
         head = self.app_change("    return [assign_one(key) for key in args.keys]",
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, over = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertNotIn("tests.test_name_only", found, "it names lead_assign but not the file that defines it")
         self.assertNotIn("tests.test_app_only", found, "it names the file but nothing the story changes")
         self.assertEqual(over, [])
         lines = self.lines(head)
-        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py; not run at this "
-                      "tree", lines)
+        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py "
+                      "(tests/test_both.py line 3); not run at this tree", lines)
         self.assertNotIn("test_name_only", "\n".join(lines))
         self.assertNotIn("test_app_only", "\n".join(lines))
 
@@ -22711,14 +22719,16 @@ class StoryProposalTests(unittest.TestCase):
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "lead-accept is not changed")
 
     def test_a_changed_callee_brings_the_readers_of_its_direct_caller(self) -> None:
         self.callers_base()
         head = self.app_change("    return key.upper()", "    return key.strip().upper()")
         found, _ = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertIn("tests.test_command", found, "the caller is lead-assign's handler")
         self.assertNotIn("tests.test_neighbour", found)
 
@@ -22727,7 +22737,8 @@ class StoryProposalTests(unittest.TestCase):
         head = self.app_change('    p.add_argument("keys", nargs="+")', '    p.add_argument("keys", nargs="*")')
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "the line is lead-assign's, not lead-accept's")
         self.assertNotIn("tests.test_both", found, "no handler changed, and main is never matched")
 
@@ -22735,7 +22746,8 @@ class StoryProposalTests(unittest.TestCase):
         self.callers_base()
         head = self.app_change("LIMIT = 3", "LIMIT = 4")
         found, _ = self.callers(head)
-        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py "
+                                                         "(tests/test_constant.py line 3)"})
 
     def test_an_augmented_assignment_and_a_definition_under_a_top_level_block_are_changed_names(self) -> None:
         before = ("import os\n\nEXTRA = [1]\nEXTRA += [2]\n\nif os.name == 'nt':\n    def where():\n        return 'nt'\n"
@@ -22758,7 +22770,8 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_method_brings_the_readers_of_a_method_calling_it_through_self(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("        return 1\n", "        return 2\n"))
-        self.assertEqual(found["tests.test_total"], "names total, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_total"],
+                         "names total, which the story changes in tools/app.py (tests/test_total.py line 3)")
         self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
 
     def test_a_changed_dunder_method_is_never_matched_though_its_class_is(self) -> None:
@@ -22770,12 +22783,14 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_decorator_alone_is_a_changed_definition(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("@functools.lru_cache\n", "@functools.lru_cache(maxsize=1)\n"))
-        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py "
+                                                       "(tests/test_cached.py line 3)"})
 
     def test_a_parser_registered_through_a_function_brings_the_modules_holding_its_command(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change('    p.add_argument("--why")', '    p.add_argument("--why", required=True)'))
-        self.assertEqual(found, {"tests.test_close": 'holds "lead-close", a command the story changes in tools/app.py'})
+        self.assertEqual(found, {"tests.test_close": 'runs the "lead-close" command, which the story changes in tools/app.py '
+                                                      '(tests/test_close.py line 3)'})
 
     def test_a_deleted_parser_line_belongs_to_the_command_above_it(self) -> None:
         self.callers_base()
@@ -22791,7 +22806,8 @@ class StoryProposalTests(unittest.TestCase):
         found, _ = self.callers(self.change("tools/app.py", text.replace("    return args.key\n",
                                                                        "    return args.key.strip()\n")))
         self.assertEqual(found["tests.test_neighbour"],
-                         'holds "lead-accept", a command the story changes in tools/app.py')
+                         'runs the "lead-accept" command, which the story changes in tools/app.py '
+                         '(tests/test_neighbour.py line 3)')
 
     def test_a_change_under_a_test_folder_brings_no_callers(self) -> None:
         self.callers_base()
@@ -22815,6 +22831,299 @@ class StoryProposalTests(unittest.TestCase):
         self.assertIn("tests.test_both", found, "its caller, which fewer modules name, is still proposed")
         self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
 
+    def read_as(self, modules: dict[str, str], old: str, new: str) -> dict:
+        """What each of `modules` is found to do with one change to the app, by module; None for one not proposed."""
+        self.callers_base(modules)
+        found, over = self.callers(self.app_change(old, new))
+        self.assertEqual(over, [])
+        return {name: found.get(f"tests.{name}") for name in modules}
+
+    def helper_file(self, name: str, text: str) -> None:
+        """A test helper beside the readers; callers_base commits it to the base with them."""
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / f"tests/{name}.py").write_text(text)
+
+    HANDLER = ("    return [assign_one(key) for key in args.keys]", "    return [assign_one(key) for key in sorted(args.keys)]")
+    LOADED = ("import importlib.util\nfrom pathlib import Path\n\nTOOL = Path('tools/app.py')\n"
+              "SPEC = importlib.util.spec_from_file_location('app', TOOL)\ntool = importlib.util.module_from_spec(SPEC)\n")
+
+    def test_code_that_refers_to_a_changed_definition_reads_it_and_says_how(self) -> None:
+        cases = {
+            "test_from_import": ("from tools.app import lead_assign\n", "imports", 1),
+            "test_alias": ("from tools import app as subject\n\nsubject.lead_assign(None)\n", "names", 3),
+            "test_loaded": (self.LOADED + "tool.lead_assign(None)\n", "names", 7),
+            "test_loaded_by_the_tool": ("from tools import other\n\n_, tool = other, other.loaded('app')\n"
+                                        "tool.lead_assign(None)\n", "names", 4),
+            "test_patch_string": ("from unittest import mock\n\nmock.patch('tools.app.lead_assign')\n", "patches", 3),
+            "test_patch_object": (self.LOADED + "from unittest import mock\nmock.patch.object(tool, 'lead_assign')\n",
+                                  "patches", 8),
+            "test_patch_multiple": (self.LOADED + "from unittest import mock\nmock.patch.multiple(tool, lead_assign=1)\n",
+                                    "patches", 8),
+            "test_patch_parts": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(f'{M}.lead_assign')\n", "patches", 4),
+            "test_patch_joined": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(M + '.lead_assign')\n",
+                                  "patches", 4),
+            "test_patch_dict": ("from unittest import mock\nfrom tools import app\n\n"
+                                "mock.patch.dict(app.__dict__, {'lead_assign': 1})\n", "patches", 4),
+            "test_patch_wrapper": ("from unittest import mock\nfrom tools import app\n\n\ndef swap(name):\n"
+                                   "    return mock.patch.object(app, name)\n\n\nswap('lead_assign')\n", "patches", 9),
+            "test_setattr": ("from tools import app\n\n\ndef test_it(monkeypatch):\n"
+                             "    monkeypatch.setattr(app, 'lead_assign', None)\n", "patches", 5),
+            "test_getattr": ("from tools import app\n\ngetattr(app, 'lead_assign')(None)\n", "patches", 3),
+            "test_modules": ("import sys\n\nsys.modules['tools.app'].lead_assign(None)\n", "names", 3),
+            "test_reload": ("import importlib\nfrom tools import app\n\nimportlib.reload(app).lead_assign(None)\n", "names", 4),
+            "test_run_path": ("import runpy\n\nrunpy.run_path('tools/app.py')['lead_assign'](None)\n", "names", 3)}
+        found = self.read_as({name: text for name, (text, _, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: f"{kind} lead_assign, which the story changes in tools/app.py "
+                                       f"(tests/{name}.py line {line})" for name, (_, kind, line) in cases.items()})
+
+    def test_a_docstring_a_comment_an_unrelated_string_and_another_object_s_name_read_nothing(self) -> None:
+        found = self.read_as({
+            "test_doc": '"""Not lead_assign, and not "lead-assign"."""\nfrom tools import app\n\napp.main([])\n',
+            "test_comment": "from tools import app\n\napp.main([])  # lead_assign, or \"lead-assign\"\n",
+            "test_fixture": "from tools import app\n\nROWS = {'said': 'lead-assign'}\nassert app.LIMIT and ROWS\n",
+            "test_other_tool": ("import subprocess\n\n\ndef run(*argv):\n"
+                                "    return subprocess.run(['python3', 'tools/app.py', *argv])\n\n\n"
+                                "run('lead-close')\nsubprocess.run(['git', 'lead-assign'])\n"),
+            "test_file_in_prose": "# as app does\ndef check(tool):\n    tool.lead_assign(None)\n",
+            "test_own_object": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                "    def lead_assign(self):\n        return app.LIMIT\n\n    def test_it(self):\n"
+                                "        self.lead_assign()\n"),
+            "test_other_source": "from tools import app, other\n\napp.main([])\nother.lead_assign(None)\n",
+            "test_library": "import json\nfrom tools import app\n\napp.main([])\njson.lead_assign(None)\n",
+            "test_patch_other": ("from unittest import mock\nfrom tools import app, other\n\napp.main([])\n"
+                                 "mock.patch.object(other, 'lead_assign')\n"),
+            "test_patch_other_string": ("from unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                        "mock.patch('tools.other.lead_assign')\n"),
+            "test_patch_library": ("import os\nfrom unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                   "mock.patch.dict(os.environ, {'lead_assign': '1'})\n"),
+            "test_run_other": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                               "subprocess.run(['python3', 'tools/other.py', 'lead-assign'])\n"),
+            "test_run_other_module": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['python3', '-m', 'tools.other', 'lead-assign'])\n"),
+            # A `main` handed over that isn't known to be the tool's is most often a folder.
+            "test_folder_called_main": ("import subprocess\nfrom tools import app\n\n\ndef test_it(fx):\n    app.main([])\n"
+                                        "    subprocess.run(['git', 'lead-assign'], cwd=fx.main)\n"),
+            "test_said_of_main": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        app.main([])\n"
+                                  "        self.assertIn('lead-assign', self.fx.main)\n"),
+            "test_another_s_option": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['git', 'commit', '-m', 'said', 'app', 'lead-assign'])\n"),
+            "test_inner_runs": ("from tools import app\n\n\ndef outer(said):\n    inner = lambda argv: app.main(argv)\n"
+                                "    return said, inner\n\n\nouter('lead-assign')\n"),
+            "test_other_main": "from tools import app, other\n\napp.main([])\nother.main(['lead-assign'])\n",
+            "test_other_run": ("from tools import app\nfrom tools.other import main as run\n\napp.main([])\n"
+                               "run(['lead-assign'])\n"),
+            "test_library_main": ("import unittest\nfrom tools import app\n\napp.main([])\n"
+                                  "unittest.main(argv=['app', 'lead-assign'])\n"),
+            "test_library_main_handed": ("import threading\nimport unittest\nfrom tools import app\n\napp.main([])\n"
+                                         "threading.Thread(target=unittest.main, args=(['lead-assign'],))\n"),
+            "test_plain_dict": "from tools import app\n\napp.main([])\nROWS = dict(lead_assign=1)\n",
+            "test_literal": "from tools import app\n\napp.main([])\n''.lead_assign()\n",
+            "test_only_asserts": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        self.assertIn('lead-assign', 'tools/app.py')\n"),
+            "test_given_the_module": ("import json\nfrom tools import app\n\njson.dump(app, 'lead-assign')\n")},
+            *self.HANDLER)
+        self.assertEqual(found, dict.fromkeys(found), "each holds the file's stem and the name or the quoted command")
+
+    RUNS = ("import subprocess\nimport sys\n\n\ndef flow(*argv):\n"
+            "    return subprocess.run([sys.executable, 'tools/app.py', *argv])\n\n\n")
+
+    def runs_the_command(self, cases: dict[str, tuple[str, int]]) -> None:
+        found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                       f"(tests/{name}.py line {line})" for name, (_, line) in cases.items()})
+
+    def test_a_command_counts_where_it_reaches_the_entry_point_however_it_gets_there(self) -> None:
+        runs = self.RUNS
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        cases = {
+            "test_direct": ("import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign', 'FX-1'])\n", 3),
+            "test_wrapper": (runs + "flow('lead-assign', 'FX-1')\n", 9),
+            "test_value": (runs + "argv = ['lead-assign', 'FX-1']\nflow(*argv)\n", 9),
+            "test_loop": (runs + "for command in ('lead-assign', 'lead-close'):\n    flow(command, 'FX-1')\n", 9),
+            "test_installed": ("import subprocess\n\n\ndef installed(name):\n    return '/release/' + name\n\n\n"
+                               "def flow(*argv):\n    return subprocess.run(['python3', installed('tools/app.py'), *argv])"
+                               "\n\n\nflow('lead-assign')\n", 12),
+            "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4),
+            "test_module_option": ("import subprocess\n\nsubprocess.run(['python3', '-m', 'tools.app', 'lead-assign'])\n", 3),
+            "test_module_option_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                           "    return subprocess.run(['python3', '-m', 'tools.app', *argv])\n\n\n"
+                                           "flow('lead-assign')\n", 8),
+            "test_args_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                  "    return subprocess.run(args=['python3', 'tools/app.py', *argv])\n\n\n"
+                                  "flow('lead-assign')\n", 8),
+            "test_appended_tool": ("import subprocess\n\n\nclass Own:\n    def setUp(self):\n        self.tools = []\n"
+                                   "        self.tools.append('tools/app.py')\n\n    def command(self, at, *argv):\n"
+                                   "        return subprocess.run(['python3', self.tools[at], *argv])\n\n"
+                                   "    def test_it(self):\n        self.command(0, 'lead-assign')\n", 13),
+            "test_appended_command": (runs + "argv = []\nargv.append('lead-assign')\nflow(*argv)\n", 10),
+            "test_bound_wrapper": ("from tests.running import Fixture  # app\n\nflow_run = Fixture().flow\n"
+                                   "flow_run('lead-assign')\n", 4),
+            "test_bound_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                                   "        self.run_app = app.main\n\n    def test_it(self):\n"
+                                   "        self.run_app(['lead-assign'])\n", 9),
+            "test_lambda": ("import subprocess\n\nflow = lambda *argv: subprocess.run(['python3', 'tools/app.py', *argv])\n"
+                            "flow('lead-assign')\n", 4),
+            "test_main_as": ("from tools.app import main as run\n\nrun(['lead-assign'])\n", 3)}
+        self.runs_the_command(cases)
+
+    def test_a_command_counts_through_the_lists_and_names_that_carry_it(self) -> None:
+        runs = self.RUNS
+        self.runs_the_command({
+            "test_built_argv": ("import subprocess\n\n\ndef built(*argv):\n    return ['python3', 'tools/app.py', *argv]\n\n\n"
+                                "subprocess.run(built('lead-assign'))\n", 8),
+            "test_returned": (runs + "def words():\n    return ['lead-assign', 'FX-1']\n\n\nflow(*words())\n", 10),
+            "test_extended": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                              "    cmd.extend(argv)\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_added": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                           "    cmd += argv\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_annotated": ("import subprocess\n\n\ndef flow(*argv):\n"
+                               "    cmd: list = ['python3', 'tools/app.py', *argv]\n    return subprocess.run(cmd)\n\n\n"
+                               "flow('lead-assign')\n", 9),
+            "test_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                             "        self.argv = ['lead-assign']\n\n    def test_it(self):\n        app.main(self.argv)\n", 6),
+            "test_on_class": ("from tools import app\n\n\nclass Own:\n    ARGV = ['lead-assign']\n\n"
+                              "    def test_it(self):\n        app.main(self.ARGV)\n", 5),
+            "test_args_keyword": ("import subprocess\n\nsubprocess.run(args=['python3', 'tools/app.py', 'lead-assign'])\n", 3),
+            "test_argv_object": ("import sys\nfrom unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch.object(sys, 'argv', ['app', 'lead-assign']):\n    app.main()\n", 5),
+            "test_argv_string": ("from unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch('sys.argv', ['app', 'lead-assign']):\n    app.main()\n", 4),
+            "test_argv_assigned": ("import sys\nfrom tools import app\n\nsys.argv = ['app', 'lead-assign']\napp.main()\n", 4),
+            "test_parametrized": ("import pytest\nfrom tools import app\n\n\n"
+                                  "@pytest.mark.parametrize('command', ['lead-assign', 'lead-close'])\n"
+                                  "def test_it(command):\n    app.main([command])\n", 5)})
+
+    def test_a_command_counts_through_a_runner_bound_or_handed_over(self) -> None:
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        uses = "from tests.running import Fixture  # app\n\n"
+        self.runs_the_command({
+            # The first module read settles the helper for those after it, so each binding also comes later.
+            "test_a_first": (uses + "Fixture().flow('lead-assign')\n", 3),
+            "test_bound_later": (uses + "flow_run = Fixture().flow\nflow_run('lead-assign')\n", 4),
+            "test_bound_on_self_later": (uses + "\nclass Own:\n    def setUp(self):\n        self.go = Fixture().flow\n\n"
+                                         "    def test_it(self):\n        self.go('lead-assign')\n", 9),
+            "test_bound_to_its_own_name": (uses + "flow = Fixture().flow\nflow('lead-assign')\n", 4),
+            "test_held_on_self": (self.RUNS + "class Own:\n    def setUp(self):\n        self.go = flow\n\n"
+                                  "    def test_it(self):\n        self.go('lead-assign')\n", 14),
+            "test_module_option_apart": ("import subprocess\n\n\ndef run(*argv):\n    return subprocess.run(argv)\n\n\n"
+                                         "run('python3', '-m', 'tools.app', 'lead-assign')\n", 8),
+            "test_main_on_an_argument": ("from tools import app\n\n\ndef test_it(tool):\n    assert app.LIMIT\n"
+                                         "    tool.main(['lead-assign'])\n", 6),
+            "test_main_asserted": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                   "    def test_it(self):\n"
+                                   "        self.assertRaises(SystemExit, app.main, ['lead-assign'])\n", 7),
+            "test_main_by_name_asserted": ("import unittest\nfrom tools.app import main\n\n\nclass Own(unittest.TestCase):\n"
+                                           "    def test_it(self):\n"
+                                           "        self.assertRaises(SystemExit, main, ['lead-assign'])\n", 7),
+            "test_main_in_a_thread": ("import threading\nfrom tools import app\n\n"
+                                      "threading.Thread(target=app.main, args=(['lead-assign'],)).start()\n", 4),
+            "test_main_partial": ("import functools\nfrom tools import app\n\n"
+                                  "functools.partial(app.main, ['lead-assign'])()\n", 4),
+            "test_main_handed": ("from tools import app\n\n\ndef cap(run, argv):\n    return run(argv)\n\n\n"
+                                 "cap(app.main, ['lead-assign'])\n", 8)})
+
+    def test_a_program_a_test_runs_from_a_string_reads_what_it_names(self) -> None:
+        found = self.read_as({
+            "test_program": ("import subprocess\n\nCODE = 'from tools import app\\napp.lead_assign(None)'\n"
+                             "subprocess.run(['python3', '-c', CODE])\n"),
+            "test_loader": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(sys.argv[1])\\n"
+                            "tool.lead_assign(None)'\nsubprocess.run(['python3', '-c', CODE, 'tools/app.py'])\n"),
+            "test_asker": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(\"tools/app.py\")\\n"
+                           "getattr(tool, sys.argv[1])()'\n\n\ndef call(name):\n"
+                           "    return subprocess.run(['python3', '-c', CODE, name])\n\n\ncall('lead_assign')\n"),
+            "test_prose": "SAID = 'tools/app.py holds lead_assign'\n"}, *self.HANDLER)
+        self.assertEqual(found["test_asker"], "names lead_assign, which the story changes in tools/app.py "
+                                              "(tests/test_asker.py line 10)", "the program looks up the name it is given")
+        self.assertEqual(found["test_program"], "names in a program it runs lead_assign, which the story changes in "
+                                                "tools/app.py (tests/test_program.py line 3)")
+        self.assertIn("(tests/test_loader.py line 3)", found["test_loader"] or "", "it loads the file its argument names")
+        self.assertIsNone(found["test_prose"], "a sentence is no program")
+
+    def test_a_test_that_reads_the_source_s_text_reads_what_its_strings_name(self) -> None:
+        reads = "from pathlib import Path\n\n\ndef test_shape():\n    text = Path('tools/app.py').read_text()\n    assert {} in text\n"
+        found = self.read_as({
+            "test_definition": reads.format("'def lead_assign('"), "test_quoted": reads.format("'lead-assign'"),
+            "test_other_name": reads.format("'def main('") + "\n\ndef test_apart():\n    assert 'lead_assign'\n",
+            "test_unread": "TOOL = 'tools/app.py'\nNAMED = 'def lead_assign('\n"}, *self.HANDLER)
+        said = "reads the source for {}, which the story changes in tools/app.py (tests/{}.py line 6)"
+        self.assertEqual(found, {"test_definition": said.format("lead_assign", "test_definition"),
+                                 "test_quoted": said.format('the "lead-assign" command', "test_quoted"),
+                                 "test_other_name": None, "test_unread": None})
+
+    def test_the_file_is_named_through_a_helper_and_a_helper_s_helper(self) -> None:
+        self.helper_file("loading", self.LOADED)
+        self.helper_file("further", "from tests.loading import tool\n")
+        found = self.read_as({
+            "test_one_helper": "from tests.loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_two_helpers": "from tests.further import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_relative": "from .loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_bare": "from loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_as_a_module": ("import subprocess\nfrom tests import loading  # app\n\n\ndef flow(*argv):\n"
+                                 "    return subprocess.run(['python3', loading.TOOL, *argv])\n\n\nflow('lead-assign')\n"),
+            # The helper names the app and this module's text doesn't, so it was never proposed, and still isn't.
+            "test_helper_only": "from tests.loading import tool\n\ntool.lead_assign(None)\n"}, *self.HANDLER)
+        said = "names lead_assign, which the story changes in tools/app.py (tests/{}.py line 3)"
+        self.assertEqual(found, {**{name: said.format(name) for name in (
+            "test_one_helper", "test_two_helpers", "test_relative", "test_bare")}, "test_helper_only": None,
+            "test_as_a_module": 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                "(tests/test_as_a_module.py line 9)"})
+
+    def test_a_removed_definition_a_test_still_names_brings_it(self) -> None:
+        found = self.read_as({"test_both": self.READERS["test_both"]},
+                             "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n", "")
+        self.assertIn("names lead_assign", found["test_both"] or "")
+
+    USERS = {"test_both": READERS["test_both"], "test_command": READERS["test_command"],
+             "test_patch": "from unittest import mock\nfrom tools import app\n\nmock.patch.object(app, 'lead_assign')\n",
+             "test_run": "import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign'])\n"}
+
+    def test_a_deleted_or_moved_source_brings_the_tests_that_still_use_it(self) -> None:
+        self.callers_base(self.USERS)
+        sh("git", "mv", "tools/app.py", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: move the app")
+        moved = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(moved)[0]), {f"tests.{name}" for name in self.USERS})
+        sh("git", "rm", "-q", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: delete the app")
+        deleted = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(deleted)[0]), {f"tests.{name}" for name in self.USERS})
+
+    def test_a_source_under_a_dot_folder_keeps_its_readers(self) -> None:
+        text = {name: held.replace("tools/app.py", ".ci/app.py").replace("from tools import app", "import app")
+                for name, held in self.USERS.items()}
+        self.callers_base(text)
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        sh("git", "rm", "-q", "tools/app.py", cwd=self.repo)
+        self.change(".ci/app.py", self.APP)
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+        head = self.change(".ci/app.py", self.APP.replace(*self.HANDLER))
+        self.assertEqual(set(self.callers(head)[0]), {f"tests.{name}" for name in text})
+
+    def test_an_integration_side_s_reason_says_a_command_is_one(self) -> None:
+        caller = self.tool.Caller('"lead-assign"', "tools/app.py", "tests/test_one.py", "command", 4, True)
+        self.assertEqual(caller.why_side(), 'changes the command "lead-assign" in tools/app.py, which tests.test_one runs '
+                                            "(tests/test_one.py line 4)")
+
+    def test_a_module_that_does_not_parse_is_read_as_text_and_the_proposal_says_so(self) -> None:
+        self.callers_base({"test_broken": "from tools import app\n\n# lead_assign\ndef (:\n"})
+        head = self.app_change(*self.HANDLER)
+        said = ("names lead_assign, which the story changes in tools/app.py (tests/test_broken.py doesn't parse, so it "
+                "was read as text)")
+        self.assertEqual(self.callers(head), ({"tests.test_broken": said}, []))
+        self.assertIn(f"  tests.test_broken: {said}; not run at this tree", self.lines(head))
+
+    def test_a_name_over_the_limit_as_text_is_listed_though_fewer_modules_refer_to_it(self) -> None:
+        call = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(20)}
+        said = {f"test_said_{n}": "from tools import app\n\napp.main([])  # assign_one\n" for n in range(6)}
+        self.callers_base({**call, **said})
+        head = self.app_change("    return key.upper()", "    return key.strip().upper()")
+        self.assertEqual(self.callers(head), ({}, [("assign_one", 26)]))
+        self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
+
     def test_a_change_to_a_file_that_is_not_python_brings_no_callers(self) -> None:
         self.callers_base()
         head = self.change("src/other.txt", "lead_assign\n")
@@ -22836,6 +23145,279 @@ class StoryProposalTests(unittest.TestCase):
                          ["tests.test_one", "tests.test_both", "tests.test_guard"],
                          "callers come after the changed modules and before the named checks; an id the catalogue "
                          "lacks is left out")
+
+    CART = ("import { rate } from './rates';\n\nexport function total(items) {\n  return items.length;\n}\n"
+            "// the last line of total\nexport function clear(items) {\n  return [];\n}\n")
+    MAPPING = {"sources": ["web/**/*.ts"], "tests": ["web/**/*.spec.ts"], "reference": r"from '[^']*/{stem}'",
+               "definition": r"function (\w+)", "check": "web.{testStem}"}
+    SPECS = {"total": "import { total } from './cart';\n\ntotal([]);\n",
+             "clear": "import { clear } from './cart';\n\nclear([]);\n",
+             "elsewhere": "import { total } from './orders';\n\ntotal([]);\n",
+             "prose": "import { clear } from './cart';\n\n// total is covered elsewhere\n"}
+
+    def mapped_base(self, *entries: dict, specs: dict[str, str] | None = None, files: dict[str, str] | None = None,
+                    checks: list[str] | None = None) -> None:
+        """A base whose sources are TypeScript, with `selection.callers` declaring how its tests read them."""
+        specs = self.SPECS if specs is None else specs
+        self.binding["selection"]["callers"] = list(entries or [self.MAPPING])
+        names = [f"web.{name}.spec" for name in specs] if checks is None else checks
+        self.binding["selection"]["catalogue"] += [self.entry(name) for name in names]
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        for path, text in {"web/cart.ts": self.CART, **{f"web/{name}.spec.ts": text for name, text in specs.items()},
+                           **(files or {})}.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        self.write_binding(self.binding)
+        commit(self.repo, "the cart and its specs")
+        self.c.binding = copy.deepcopy(self.binding)
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+
+    def cart_change(self, old: str, new: str, path: str = "web/cart.ts") -> str:
+        text = (self.repo / path).read_text()
+        self.assertEqual(text.count(old), 1, old)
+        return self.change(path, text.replace(old, new))
+
+    def mapped(self, head: str) -> tuple[dict[str, str], list[str]]:
+        """What the proposal says each check but the guard is there for, and its notes."""
+        proposal = self.proposal(head)
+        self.assertIsNone(proposal["problem"])
+        return {name: why for name, why in proposal["why"].items() if name != "tests.test_guard"}, proposal["notes"]
+
+    def test_a_declared_mapping_brings_the_tests_that_refer_to_the_source_and_name_the_change(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("items.length", "items.length + 1")
+        said = "names total, which the story changes in web/cart.ts (web/{}.spec.ts line {}, by selection.callers/0)"
+        # clear names an unchanged definition, elsewhere never refers to the cart, and prose counts as text does.
+        self.assertEqual(self.mapped(head), ({"web.total.spec": said.format("total", 1),
+                                              "web.prose.spec": said.format("prose", 3)}, []))
+        self.assertIn(f"  web.total.spec: {said.format('total', 1)}; not run at this tree", self.lines(head))
+
+    def test_a_binding_with_no_mapping_brings_nothing_for_a_source_that_is_not_python(self) -> None:
+        self.mapped_base()
+        del self.c.binding["selection"]["callers"]
+        head = self.cart_change("items.length", "items.length + 1")
+        with mock.patch.object(self.tool, "text_matches", side_effect=AssertionError("no pattern to match")):
+            self.assertEqual(self.mapped(head), ({}, []))
+        self.assertEqual(self.lines(head)[1:], ["  tests.test_guard: a guard; not run at this tree",
+                                                "run the rest: run_delivery.py check FX-2 tests.test_guard"])
+
+    def test_the_last_line_before_the_next_definition_is_the_earlier_one_s(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("// the last line of total", "// still total's")
+        self.assertEqual(set(self.mapped(head)[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_the_words_before_a_match_on_its_line_are_the_definition_s_own(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("export function clear", "export async function clear")
+        self.assertEqual(set(self.mapped(head)[0]), {"web.clear.spec", "web.prose.spec"})
+
+    def test_a_pattern_that_begins_with_blank_lines_takes_none_from_the_definition_above(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"^\s*(?:export )?function (\w+)"},
+                         files={"web/cart.ts": "function total() {}\n\n\nfunction clear() {}\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("\n\n\n", "\n\n"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_a_test_the_story_adds_reads_what_it_changes(self) -> None:
+        self.mapped_base(checks=["web.new.spec"])
+        self.change("web/new.spec.ts", self.SPECS["total"])
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.new.spec"})
+
+    def test_two_definitions_on_one_line_are_told_apart(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total() { return 1; } function clear() { return 2; }\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("return 1", "return 3"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_an_added_and_a_removed_definition_are_changed_and_a_moved_one_is_not(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total() {}\nfunction clear() {}\n"})
+        self.assertEqual(self.mapped(self.change("web/cart.ts", "function clear() {}\nfunction total() {}\n")), ({}, []))
+        removed = self.change("web/cart.ts", "function clear() {}\n")
+        self.assertEqual(set(self.mapped(removed)[0]), {"web.total.spec", "web.prose.spec"})
+        sh("git", "rm", "-q", "web/cart.ts", cwd=self.repo)
+        commit(self.repo, "FX-2: delete the cart")
+        deleted = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.mapped(deleted)[0]), {"web.total.spec", "web.clear.spec", "web.prose.spec"})
+
+    def test_a_change_above_the_first_definition_brings_nothing_and_the_proposal_says_so(self) -> None:
+        self.mapped_base()
+        head = self.cart_change("'./rates'", "'./prices'")
+        note = ("web/cart.ts changes text outside every definition selection.callers/0 finds, which brings no test")
+        self.assertEqual(self.mapped(head), ({}, [note]))
+        self.assertIn(note, self.lines(head))
+        # With nothing at all proposed, the proposal still says it.
+        self.c.binding["selection"]["guards"] = []
+        self.assertEqual(self.lines(head), [f"proposed checks at {head[:10]}: none for this diff", note])
+
+    def test_a_check_the_catalogue_lacks_is_reported(self) -> None:
+        self.mapped_base(checks=["web.prose.spec"])
+        head = self.cart_change("items.length", "items.length + 1")
+        why, notes = self.mapped(head)
+        self.assertEqual(set(why), {"web.prose.spec"})
+        note = ("web/total.spec.ts names total, which changes in web/cart.ts, but its check web.total.spec isn't in the "
+                "catalogue (selection.callers/0)")
+        self.assertEqual(notes, [note])
+        self.assertIn(note, self.lines(head))
+        # The story's own catalogue entry counts, as it does for the default rule.
+        self.binding["selection"]["catalogue"].append(self.entry("web.total.spec"))
+        self.write_binding(self.binding)
+        head = self.change("web/readme.txt")
+        why, notes = self.mapped(head)
+        self.assertIn("names total", why["web.total.spec"])
+        self.assertEqual(notes, [])
+
+    def test_a_mapped_python_source_is_read_by_its_entry_alone_and_any_other_by_the_default(self) -> None:
+        mapping = {"sources": ["pkg/*.py"], "tests": ["checks/*.py"], "reference": r"\bimport {stem}\b",
+                   "definition": r"^def (\w+)", "check": "checks/{testPath}"}
+        readers = {"test_both": self.READERS["test_both"], "test_mapped": "from pkg import core\n\ncore.build()\n"}
+        self.callers_base(readers)
+        self.mapped_base(mapping, specs={}, checks=["checks/checks/core_reader.py"],
+                         files={"pkg/core.py": "def build():\n    return 1\n",
+                                "checks/core_reader.py": "import core\n\ncore.build()\n# " + "a" * 60 + "\n"})
+        self.app_change(*self.HANDLER)
+        head = self.change("pkg/core.py", "def build():\n    return 2\n")
+        why, notes = self.mapped(head)
+        self.assertEqual(why, {
+            "tests.test_both": "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)",
+            "checks/checks/core_reader.py": "names build, which the story changes in pkg/core.py (checks/core_reader.py "
+                                            "line 3, by selection.callers/0)"})
+        self.assertEqual(notes, [])
+        # An entry that finds no test still keeps the default from its source, and so does one that is stopped.
+        for changes, seconds in (({"reference": "never"}, 10), ({"reference": r"(?:[a-z ]+)+!"}, 1)):
+            with self.subTest(changes), mock.patch.object(self.tool, "CALLERS_SECONDS", seconds):
+                self.c.binding["selection"]["callers"] = [{**mapping, **changes}]
+                self.assertEqual(set(self.mapped(head)[0]), {"tests.test_both"})
+        # Without the mapping, the default reads both.
+        del self.c.binding["selection"]["callers"]
+        self.assertEqual(set(self.mapped(head)[0]), {"tests.test_both", "tests.test_mapped"})
+
+    def test_each_entry_a_source_matches_reads_it_and_a_test_is_no_source(self) -> None:
+        whole = {"sources": ["web/**"], "tests": ["web/**/*.spec.ts"], "reference": "{path}",
+                 "definition": r"^(?:export )?function (\w+)", "check": "web.all"}
+        self.mapped_base(self.MAPPING, whole, specs={"total": self.SPECS["total"],
+                                                     "path": "// web/cart.ts\nfunction total() {}\n",
+                                                     "other": "// web/path.spec.ts\ntotal\n"},
+                         checks=["web.total.spec", "web.all"])
+        head = self.cart_change("items.length", "items.length + 1")
+        self.assertEqual({name: why.rpartition("by ")[2] for name, why in self.mapped(head)[0].items()},
+                         {"web.total.spec": "selection.callers/0)", "web.all": "selection.callers/1)"})
+        sh("git", "checkout", "-q", "-B", "story", "main", cwd=self.repo)
+        head = self.cart_change("function total() {}", "function total() { return 1 }", "web/path.spec.ts")
+        self.assertEqual(self.mapped(head), ({}, []), "a file the entry's tests match is a test, not a source")
+
+    def test_a_changed_name_is_read_as_a_whole_word(self) -> None:
+        refers = "import cart from './cart';\n"
+        self.mapped_base(specs={"longer": refers + "totals\n", "within": refers + "subtotal\n", "whole": refers + "x.total()\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.whole.spec"})
+
+    def test_a_name_that_holds_a_pattern_s_character_is_read(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"function ([$\w]+)"},
+                         files={"web/cart.ts": "function $total() { return 1 }\n"},
+                         specs={"priced": "import { $total } from './cart';\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("return 1", "return 2"))[0]), {"web.priced.spec"})
+
+    def test_the_first_of_two_definitions_with_one_name_counts(self) -> None:
+        self.mapped_base(files={"web/cart.ts": "function total(a) {}\nfunction clear() {}\nfunction total(b) {}\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("total(a)", "total(c)"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_a_match_with_no_name_belongs_to_no_definition(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"function (\w+)|^test block"},
+                         files={"web/cart.ts": "function total() {}\ntest block {\n  1\n}\n"})
+        self.assertEqual(self.mapped(self.cart_change("  1", "  2")), ({}, [
+            "web/cart.ts changes text outside every definition selection.callers/0 finds, which brings no test"]))
+
+    def test_an_entry_that_can_t_be_read_is_reported_and_the_next_is_read(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": "function"}, self.MAPPING)
+        head = self.cart_change("items.length", "1")
+        base = sh("git", "rev-parse", "main", cwd=self.repo).stdout.strip()
+        found, _, notes = self.tool.change_readers(self.c, base, head, self.repo)
+        self.assertEqual((set(found), notes), ({"web.total.spec", "web.prose.spec"}, [
+            "selection.callers/0 wasn't read: definition: needs exactly one group, for the definition's name, and has 0"]))
+        self.assertRegex(self.tool.text_matches([("(", "text", True)]), r"\Amatching its patterns failed \(.*error")
+
+    def test_a_source_s_name_is_matched_as_it_is_written(self) -> None:
+        dotted = {**self.MAPPING, "reference": "'./{stem}'"}
+        self.assertEqual(self.state.caller_pattern("x{stem}?", {"stem": "a.b"}), r"x(?:a\.b)?", "a repeat covers it whole")
+        self.mapped_base(dotted, files={"web/a.b.ts": self.CART},
+                         specs={"exact": "import { total } from './a.b';\n", "loose": "import { total } from './axb';\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1", "web/a.b.ts"))[0]), {"web.exact.spec"})
+
+    def test_a_name_over_the_limit_is_listed_and_one_check_for_them_all_is_still_proposed(self) -> None:
+        many = {f"many{n:02}": self.SPECS["total"] for n in range(self.tool.CALLERS_AT_MOST + 1)}
+        self.mapped_base(specs=many)
+        head = self.cart_change("items.length", "items.length + 1")
+        self.assertEqual(self.mapped(head), ({}, ["not proposed one by one: total in web/cart.ts, which 26 tests name "
+                                                  "(selection.callers/0)"]))
+        with mock.patch.object(self.tool, "CALLERS_AT_MOST", 26):
+            self.assertEqual(len(self.mapped(head)[0]), 26, "a name at the limit is within it")
+        self.c.binding["selection"]["callers"][0]["check"] = "web.many00.spec"
+        self.assertEqual(self.mapped(head)[1], [])
+        self.assertEqual(set(self.mapped(head)[0]), {"web.many00.spec"})
+
+    def test_a_pattern_that_never_finishes_is_stopped_and_its_entry_reported_unread(self) -> None:
+        slow = "(?:a+)+$"
+        aaa = "a" * 60 + "!\n"
+        for member, pattern in (("definition", f"function (\\w+)|{slow}"), ("reference", f"/{{stem}}'|{slow}")):
+            with self.subTest(member):
+                sh("git", "checkout", "-q", "-B", "story", "main", cwd=self.repo)
+                self.binding = {"selection": {"lead": True, "guards": [], "catalogue": []}}
+                self.mapped_base({**self.MAPPING, member: pattern}, {**self.MAPPING, "check": "web.whole"},
+                                 checks=["web.total.spec", "web.whole"],
+                                 specs={"total": aaa + self.SPECS["total"]}, files={"web/cart.ts": self.CART + aaa})
+                head = self.cart_change("items.length", "items.length + 1")
+                with mock.patch.object(self.tool, "CALLERS_SECONDS", 1):
+                    began = time.monotonic()
+                    why, notes = self.mapped(head)
+                self.assertLess(time.monotonic() - began, 60)
+                self.assertEqual(set(why), {"web.whole"}, "the entry after it is still read")
+                self.assertEqual(notes, ["selection.callers/0 wasn't read for web/cart.ts: its patterns didn't finish in "
+                                         "1 s, so it brings no test"])
+                both = self.cart_change("'./rates'", "'./prices'")
+                with mock.patch.object(self.tool, "CALLERS_SECONDS", 1):
+                    outside = [note for note in self.mapped(both)[1] if "outside every definition" in note]
+                self.assertEqual([note.split()[6] for note in outside], ["selection.callers/0"] * (member == "reference")
+                                 + ["selection.callers/1"], outside)
+
+    def test_an_integration_side_reads_a_mapping_and_says_what_it_leaves_out(self) -> None:
+        self.mapped_base(checks=["web.total.spec"])
+        head = self.cart_change("items.length", "items.length + 1")
+        base = sh("git", "rev-parse", "main", cwd=self.repo).stdout.strip()
+        touched, over, notes = self.tool.integration_side(self.c, base, head, self.repo, head)
+        self.assertEqual(touched, {"web.total.spec": "changes total in web/cart.ts, which web/total.spec.ts names "
+                                                     "(web/total.spec.ts line 1, by selection.callers/0)"})
+        self.assertEqual((over, len(notes)), ([], 1))
+        self.assertIn("web.prose.spec isn't in the catalogue", notes[0])
+
+    def test_acceptance_with_no_checks_chosen_proposes_what_a_mapping_finds_and_says_what_it_leaves_out(self) -> None:
+        from tests.test_run_delivery_supervisor import hand_off, stop_supervisors, supervised
+
+        release = installed_release()
+        fx = Fixture(release.generation, release.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        delivery = supervised(fx)
+        held = json.loads(delivery.read_text())
+        held["lanes"]["lane-1"]["owns"] += [".agents/orchestration.json", "specs/new.txt"]
+        delivery.write_text(json.dumps(held, indent=2))
+        path = fx.main / ".agents/orchestration.json"
+        binding = json.loads(path.read_text())
+        binding["selection"] = {"lead": True, "catalogue": [self.entry("specs.kept")], "callers": [{
+            "sources": ["src/*.txt"], "tests": ["specs/*.txt"], "reference": "{path}", "definition": "^(one)$",
+            "check": "specs.{testStem}"}]}
+        path.write_text(json.dumps(binding, indent=2) + "\n")
+        (fx.main / "specs").mkdir()
+        for name in ("kept", "gone"):
+            (fx.main / f"specs/{name}.txt").write_text("src/one.txt holds one\n")
+        commit(fx.main, "FX-1: a declared mapping")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        binding["selection"]["catalogue"].append(self.entry("specs.new"))
+        hand_off(fx, "FX-2", "lane-1", files={".agents/orchestration.json": json.dumps(binding, indent=2) + "\n",
+                                              "specs/new.txt": "src/one.txt holds one\n"})
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"proposed: lead-accept FX-2 --checks specs\.kept,specs\.new --reason")
+        self.assertNotIn("its check specs.new", out)
+        self.assertIn("    specs/gone.txt names one, which changes in src/one.txt, but its check specs.gone isn't in the "
+                      "catalogue (selection.callers/0)", out)
 
 
 class FactReaderTests(unittest.TestCase):
@@ -24566,17 +25148,21 @@ class IntegrationStepTests(unittest.TestCase):
         self.move_target(fx, "tests/test_theirs.py", "# the target's own\n")
         return self.merge_target(fx)
 
-    def caller_sides(self, fx: Fixture, callee_ours: bool) -> str:
+    def caller_sides(self, fx: Fixture, callee_ours: bool, mapped: bool = False) -> str:
         """A catalogue with a guard, on a target holding tools/app.py and tests/test_own.py; then a merge of the target,
         where one side changes app's run_setup and the other adds tests/test_caller.py, naming app and run_setup, and
         changes tests/test_own.py, which names neither. The integration is the callee's side when `callee_ours`.
-        Returns the merge."""
+        With `mapped`, the source is web/app.ts, which the binding maps to the test modules, and the caller's side adds
+        a second reader, tests/test_lost.py, that the catalogue lacks. Returns the merge."""
         m = fx.main
         entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}
         bound = m / ".agents/orchestration.json"
         binding = json.loads(bound.read_text())
         binding["selection"] = {"lead": True, "guards": ["tests.test_guard"],
                                 "catalogue": [entry(f"tests.test_{name}") for name in ("caller", "own", "guard")]}
+        if mapped:
+            binding["selection"]["callers"] = [{"sources": ["web/*.ts"], "tests": ["tests/test_*.py"], "reference": "{path}",
+                                                "definition": r"function (\w+)", "check": "tests.{testStem}"}]
         bound.write_text(json.dumps(binding, indent=2))
         commit(m, "FX-1: a catalogue with a guard")
         self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n\n\ndef other():\n    pass\n")
@@ -24585,6 +25171,11 @@ class IntegrationStepTests(unittest.TestCase):
         callee = lambda: ("tools/app.py", "def run_setup():\n    return 1\n\n\ndef other():\n    pass\n")
         caller = lambda: [("tests/test_caller.py", "from tools import app\n\napp.run_setup()\n"),
                           ("tests/test_own.py", "# changed, naming nothing of tools\n")]
+        if mapped:
+            self.move_target(fx, "web/app.ts", "function run_setup() {}\n")
+            self.merge_target(fx)
+            callee = lambda: ("web/app.ts", "function run_setup() { return 1 }\n")
+            caller = lambda: [(f"tests/test_{name}.py", "# web/app.ts\nrun_setup\n") for name in ("caller", "lost")]
         ours, theirs = ([callee()], caller()) if callee_ours else (caller(), [callee()])
         for name, text in ours:
             (m / name).parent.mkdir(parents=True, exist_ok=True)
@@ -24602,7 +25193,8 @@ class IntegrationStepTests(unittest.TestCase):
                 merge = self.caller_sides(fx, callee_ours)
                 code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
                 self.assertEqual(code, 0, out)
-                calls = "changes run_setup in tools/app.py, which tests.test_caller names"
+                calls = ("changes run_setup in tools/app.py, which tests.test_caller names "
+                         "(tests/test_caller.py line 3)")
                 adds = "changes tests/test_caller.py"
                 why = (f"feature/FX-1 {calls}; main {adds}" if callee_ours else f"feature/FX-1 {adds}; main {calls}")
                 # B's own module and the guard are on one side, or neither: only the caller is proposed.
@@ -24610,6 +25202,28 @@ class IntegrationStepTests(unittest.TestCase):
                                  [f"  tests.test_caller: {why}; not run at this tree"])
                 self.assertTrue(any(line.startswith("run the rest: ") and line.endswith(" check FX-1 tests.test_caller")
                                     for line in out.splitlines()), out)
+
+    def test_an_integration_merge_reads_a_declared_mapping_at_the_merged_head_and_prints_each_side_s_notes(self):
+        for callee_ours in (True, False):
+            with self.subTest(callee="feature/FX-1" if callee_ours else "main"):
+                fx = self.fixture()
+                self.landed(fx)
+                merge = self.caller_sides(fx, callee_ours, mapped=True)
+                code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.assertIn("changes run_setup in web/app.ts, which tests/test_caller.py names (tests/test_caller.py "
+                              "line 2, by selection.callers/0)", out)
+                self.assertIn("\ntests/test_lost.py names run_setup, which changes in web/app.ts, but its check "
+                              "tests.test_lost isn't in the catalogue (selection.callers/0)\n", out)
+
+    def test_an_integration_proposal_with_no_check_lists_its_names_over_the_limit_beside_its_notes(self):
+        tool = fresh_tool("run_delivery_for_integration_notes")
+        proposal = {"problem": None, "catalogue": True, "checks": [], "head": "a" * 40, "base": "b" * 40,
+                    "overMatched": [("total", 26)], "notes": ["a note"]}
+        with mock.patch.object(tool, "integration_proposal", return_value=proposal):
+            self.assertEqual(tool.integration_proposal_lines(None), [
+                f"proposed checks at {'a' * 10}: none for this diff", "a note",
+                "not proposed module by module: total, which 26 test modules name"])
 
     def test_the_modules_both_sides_of_an_integration_merge_touch_are_named_and_run_under_the_delivery_s_key(self):
         fx = self.fixture()

@@ -91,6 +91,37 @@ def _tree(directory: Path) -> dict[str, str]:
     }
 
 
+# A shim each wait of a Record starts under: once the wait's loop is entered, it counts every journal read the loop
+# makes, one byte per read, in the file READS_VARIABLE names. A row then journals once the wait has read, by the count,
+# where a sleep would guess how long a loaded machine takes to start it.
+# LATE_VARIABLE, when set, holds the loop's first read back by that many seconds, as a loaded machine starts a wait.
+READS_VARIABLE = "LEAD_WAIT_TEST_READS"
+LATE_VARIABLE = "LEAD_WAIT_TEST_FIRST_READ_LATE"
+READS_SHIM = (
+    "import os, sys, time\n"
+    f"_reads = os.environ.get({READS_VARIABLE!r})\n"
+    f"_late = float(os.environ.get({LATE_VARIABLE!r}) or 0)\n"
+    "def _counting(read):\n"
+    "    def counted(directory):\n"
+    "        global _late\n"
+    "        if _late:\n"
+    "            time.sleep(_late)\n"
+    "            _late = 0\n"
+    "        entries = read(directory)\n"
+    "        with open(_reads, 'ab') as out:\n"
+    "            out.write(b'.')\n"
+    "        return entries\n"
+    "    return counted\n"
+    "def _enter(frame, event, arg):\n"
+    "    if event == 'call' and frame.f_code.co_name == 'wait_for_lead':\n"
+    "        frame.f_globals['read_journal'] = _counting(frame.f_globals['read_journal'])\n"
+    "        sys.settrace(None)\n"
+    "    return None\n"
+    "if _reads:\n"
+    "    sys.settrace(_enter)\n"
+)
+
+
 class Record:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
@@ -126,11 +157,30 @@ class Record:
         return [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", *CALM_WAIT, *arguments, "--poll",
                 "0.05", "--timeout", timeout]
 
-    def start_wait(self, *arguments: str, timeout: str = "20") -> subprocess.Popen:
-        return subprocess.Popen(
+    def start_wait(self, *arguments: str, timeout: str = "300", first_read_late: float = 0) -> subprocess.Popen:
+        """Start a wait under the reads shim. Its default timeout outlasts any row's own bounds, so only the record or
+        a row's kill ends it: on a loaded machine it lasts until the event."""
+        shim = self.directory.parent / "wait-shim"  # beside the record, so the record stays the wait's alone
+        shim.mkdir(exist_ok=True)
+        (shim / "sitecustomize.py").write_text(READS_SHIM, encoding="utf-8")
+        self.started = getattr(self, "started", 0) + 1
+        reads = shim / f"wait-{self.started}.reads"
+        path = os.pathsep.join(part for part in (str(shim), os.environ.get("PYTHONPATH", "")) if part)
+        process = subprocess.Popen(
             self.wait_argv(*arguments, timeout=timeout),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env={**os.environ, "PYTHONPATH": path, READS_VARIABLE: str(reads),
+                 **({LATE_VARIABLE: repr(first_read_late)} if first_read_late else {})},
         )
+        process.reads = reads
+        return process
+
+    @staticmethod
+    def reads(process: subprocess.Popen) -> int:
+        """How many journal reads the wait's loop has finished."""
+        with contextlib.suppress(FileNotFoundError):
+            return process.reads.stat().st_size
+        return 0
 
     def wait(self, *arguments: str, timeout: str = "0.3") -> tuple[int, dict]:
         process = self.start_wait(*arguments, timeout=timeout)
@@ -161,10 +211,23 @@ class RecordCase(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.record = Record(Path(temporary.name) / "state")
 
-    def assert_running(self, process: subprocess.Popen) -> None:
-        time.sleep(0.25)
-        self.assertIsNone(process.poll(), "the wait ended before anything needed the lead")
+    def assert_running(self, process: subprocess.Popen, seconds: float = 120) -> None:
+        """Return once the wait has finished three journal reads since this call, and is still running.
+
+        Guards against journalling before the wait has read: a wait takes the journal's last entry at its first read as
+        seen, so an entry journalled before it is missed. The third read began after the second ended, which began
+        after this call, so its loop read whatever was journalled before this call and didn't end on it. ``seconds``
+        only bounds a wait that hangs."""
         self.addCleanup(process.kill)
+        target = self.record.reads(process) + 3
+        deadline = time.monotonic() + seconds
+        while self.record.reads(process) < target:
+            if process.poll() is not None:
+                self.fail(f"the wait ended before anything needed the lead, after {self.record.reads(process)} reads")
+            if time.monotonic() > deadline:
+                self.fail(f"the wait made {self.record.reads(process)} of {target} journal reads within {seconds}s")
+            time.sleep(0.02)
+        self.assertIsNone(process.poll(), "the wait ended before anything needed the lead")
 
 
 class EventTests(RecordCase):
@@ -236,8 +299,19 @@ class EventTests(RecordCase):
         self.assertEqual(result["events"][0]["kind"], "candidate.handed")
         self.assertEqual(result["events"][0]["subject"], "T-1")
 
+    def test_an_event_after_a_late_first_read_still_ends_it(self) -> None:
+        # Guards against journalling on a guess: the first read comes 1.5s late, as on a loaded machine, so a row that
+        # journals after a fixed sleep has its event taken as seen, and this wait expires instead of waking.
+        process = self.record.start_wait(first_read_late=1.5)
+        self.assert_running(process)
+        identifier = self.record.journal("candidate.merged")
+        code, result = _finish(process)
+        self.assertEqual((code, result["woke"]), (0, "event"))
+        self.assertEqual([event["id"] for event in result["events"]], [identifier])
+
     def test_an_entry_of_another_kind_does_not_end_it(self) -> None:
-        process = self.record.start_wait(timeout="1")
+        # Long enough for assert_running's three reads on a loaded machine, before the expiry the row asserts.
+        process = self.record.start_wait(timeout="3")
         self.assert_running(process)
         self.record.journal("decision.recorded")
         code, result = _finish(process)
@@ -337,8 +411,7 @@ class StandingBreakTests(RecordCase):
         process = self.record.start_wait(*woken["restart"])
         self.assert_running(process)
         self.record.journal("base.repaired", source="lead", head=HEAD)
-        time.sleep(0.25)
-        self.assertIsNone(process.poll())
+        self.assert_running(process)
         again = self.record.journal("base.broken", source="queue", detail="unit fails on the main line again.")
         code, result = _finish(process)
         self.assertEqual(code, 0)
@@ -651,8 +724,7 @@ class BlockedLaneTests(RecordCase):
         process = self.record.start_wait(*woken["restart"])
         self.assert_running(process)
         self.record.lane_state("lane-1", "working")
-        time.sleep(0.25)
-        self.assertIsNone(process.poll())
+        self.assert_running(process)
         self.record.lane_state("lane-1", "blocked")
         code, result = _finish(process)
         self.assertEqual(code, 0)
@@ -760,7 +832,7 @@ class QuietLaneTests(RecordCase):
         self.lane_saying()
         self.age()
         process = self.record.start_wait("--quiet-seconds", "1")
-        time.sleep(0.3)
+        self.assert_running(process)
         self.record.journal("candidate.merged")
         code, result = _finish(process)
         self.assertEqual((code, result["woke"]), (0, "event"))
