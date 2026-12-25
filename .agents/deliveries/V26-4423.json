@@ -431,6 +431,10 @@
         {
           "id": "v26-4460-1",
           "text": "A closed member whose record says it landed on the repository's default branch reads On main, whatever its branch was called and with no ship pull request."
+        },
+        {
+          "id": "v26-4460-2",
+          "text": "A landing on any other target doesn't read On main."
         }
       ],
       "after": [
