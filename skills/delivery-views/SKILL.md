@@ -721,7 +721,8 @@ no chapter, and a closed delivery's page has none.
   limits in `lead-wait.json`, as `limits: {loadMultiple, swapGrowthBytes,
   swapBaselineBytes}`. A figure over its limit, load over `loadMultiple` times
   the cores or swap over the baseline plus the growth, takes the stop colour and
-  names the limit. With no live wait the page calls neither over.
+  names the limit. With no live wait the page calls neither over. They are as old
+  as the last reading, so the line ends by saying how long ago that was.
 - **Waiting** lists the waiters in the ledger's order, and a wait past 15 minutes
   takes the wait colour. One sentence then says which runs free the room the
   first waiter needs and when, or that nobody knows when.
@@ -730,8 +731,8 @@ no chapter, and a closed delivery's page has none.
 
 The ledger's lock is tried once and never waited on: "The machine's ledger is
 unavailable." with the reason stands until a later reading gets it. The live server
-watches the claims, and one that starts or ends redraws an open page within ten
-seconds, at most once every five. On a page that may be out of date the panel says
+watches the claims, the capacity and the wait's limits. One that starts, ends or
+changes redraws an open page within ten seconds, at most once every five. On a page that may be out of date the panel says
 "when last updated", its times stop with the page's other clocks, and it foretells
 nothing. The hosted page never carries the machine: its claims name other
 repositories' and deliveries' work.

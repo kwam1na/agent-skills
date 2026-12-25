@@ -1608,6 +1608,7 @@ body.paged .chapter-now.is-fresh > .inner { margin-bottom: 0; }
 .mc-narrow { display: grid; gap: 4px; }
 .mc-narrow li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .mc-pressure { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; font-size: 13px; line-height: 18px; color: var(--soft); }
+.mc-read { color: var(--faint); }
 .mc-figure { font: 400 13px/18px var(--mono); color: var(--ink); }
 .mc-figure.is-held { color: var(--held); }
 /* With more slots than columns can be read in, each claim is its words over a bar as wide as its share of the slots. */

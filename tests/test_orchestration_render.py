@@ -3978,6 +3978,15 @@ class MachineSectionTests(unittest.TestCase):
         self.assertIsNotNone(markup)
         self.assertIn("lead-suite", markup)
 
+    def test_a_lock_that_can_t_be_opened_is_not_called_a_held_one(self) -> None:
+        self.claim(1, "suite")
+        lock = self.folder / machine.LEDGER_LOCK
+        lock.unlink(missing_ok=True)
+        lock.mkdir()
+        reading = render_state.machine_view()
+        self.assertEqual(set(reading), {"name", "unavailable"})
+        self.assertNotIn(render_state.LEDGER_BUSY, reading["unavailable"])
+
     def test_a_ledger_another_process_holds_is_unavailable_after_one_try(self) -> None:
         self.claim(2, "lead-suite", delivery="V26-3689")
         holder = subprocess.Popen(
@@ -4098,6 +4107,59 @@ class LedgerWatchTests(unittest.TestCase):
                 self.assertLessEqual(drawn[-1] - began, render_state.LEDGER_PACE_SECONDS + render_state.LIVE_POLL_SECONDS)
         # The record never moved, so no page was sent it again.
         self.assertEqual(view.generation, 1)
+
+    def test_a_changed_capacity_and_a_wait_that_goes_live_or_ends_redraw_too(self) -> None:
+        self.claim()
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        lease = self.state_dir / "lead-wait.json"
+
+        def write_lease(**changes) -> None:
+            lease.write_text(json.dumps({"pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "limits": {"loadMultiple": 2.0}, **changes}),
+                             encoding="utf-8")
+        for name, move, draws in (("capacity", lambda: self.ledger.set_capacity(3, "a test's own"), 1), ("live", write_lease, 1),
+                                  # The wait stamps its lease as it goes: with the same limits, nothing to draw moved.
+                                  ("stamped", lambda: write_lease(note="again"), 0),
+                                  ("other limits", lambda: write_lease(limits={"loadMultiple": 3.0}), 1),
+                                  ("ended", lease.unlink, 1)):
+            with self.subTest(name):
+                before = len(drawn)
+                move()
+                pass_time(10)
+                self.assertEqual(len(drawn) - before, draws)
+
+    def test_a_look_for_another_reason_keeps_the_ledger_s_pace(self) -> None:
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        pass_time(5)
+        self.claim()
+        pass_time(render_state.LIVE_POLL_SECONDS)
+        self.assertEqual(len(drawn), 2)
+        # The record's file is touched with nothing changed in it, as the ledger moves inside the pace.
+        self.claim("inside the pace")
+        os.utime(self.state_dir / "state.json", (1, 1))
+        with mock.patch.object(view, "refresh", wraps=view.refresh) as refreshed:
+            pass_time(1)
+            self.assertTrue(refreshed.called)
+        self.assertEqual(len(drawn), 2)
+        pass_time(5)
+        self.assertEqual(len(drawn), 3)
+
+    def test_a_record_that_quotes_a_busy_ledger_is_not_one(self) -> None:
+        said = render_state.machine_lines({"unavailable": render_state.LEDGER_BUSY})[0]
+        section = render_state.machine_markup({"unavailable": render_state.LEDGER_BUSY})
+        for text in (said, section, "\n".join(render_state.machine_markdown({"unavailable": render_state.LEDGER_BUSY})),
+                     f'id="delivery-machine">{{"name":"x","unavailable":"{render_state.LEDGER_BUSY}"}}</script>'):
+            state_tool(self.state_dir, "journal", "--kind", "decision.recorded", "--text", text, "--why", text)
+        self.claim()
+        view = render_state.LiveView(self.state_dir, None)
+        view.look(None)
+        self.assertIn(render_state.LEDGER_BUSY, (self.state_dir / "delivery.html").read_text(encoding="utf-8"))
+        self.assertIn(render_state.LEDGER_BUSY, (self.state_dir / "delivery.md").read_text(encoding="utf-8"))
+        self.assertFalse(view.drew_a_busy_ledger())
+        with self.ledger.locked():
+            render_state.LiveView(self.state_dir, None).look(None)
+        self.assertTrue(view.drew_a_busy_ledger())
 
     def test_a_burst_of_claims_redraws_at_most_once_every_five_seconds_and_a_record_s_change_at_once(self) -> None:
         self.assertEqual(render_state.LEDGER_PACE_SECONDS, 5.0)

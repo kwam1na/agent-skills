@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import os
@@ -1432,9 +1433,18 @@ class MachineBlockTests(unittest.TestCase):
     def filled(self) -> None:
         self.ledger.set_capacity(10, "a test's own ledger")
         for number in range(1, 8):
+            if number == 6:
+                continue
             self.claim(f"forced-{number}", 480 - 60 * number, 1, delivery="APP-10",
                        now_why=f"reason {number}").release()
-        self.claim("APP-14-load", 82, 6, delivery="APP-10")
+            if number == 5:
+                # One a person let in by hand, past a run that holds the line.
+                holding = self.claim("holding", 121, 10)
+                by_hand = self.claim("forced-6", 120, 1, delivery="APP-10")
+                self.ledger.admit(by_hand.id, "reason 6")
+                holding.release()
+                by_hand.release()
+        self.claim("APP-14-load", 82, 6, delivery="APP-10", story="APP-14b")
         self.claim("Merge APP-25", 40, 3, usual=60, delivery="APP-20")
         self.claim("14-ev", 39, 1, usual=45)
         self.claim("Checks for APP-21", 26, 2, delivery="APP-20")
@@ -1447,7 +1457,12 @@ class MachineBlockTests(unittest.TestCase):
     def read(self, pressure: dict | None = None) -> dict | None:
         with mock.patch.object(self.views, "machine_reading", return_value=pressure or self.PRESSURE), \
                 mock.patch.object(self.views, "_machine_name", return_value="Olorin"):
-            return render.read_machine_block(self.state)
+            block = render.read_machine_block(self.state)
+        if block is not None and "unavailable" not in block:
+            read_at = datetime.datetime.fromisoformat(block["readAt"].replace("Z", "+00:00")).timestamp()
+            self.assertLess(abs(time.time() - read_at), 60)
+            block["readAt"] = "2027-01-15T08:00:00Z"
+        return block
 
     def test_a_full_ledger_is_cut_to_what_the_page_draws(self) -> None:
         self.filled()
@@ -1457,6 +1472,7 @@ class MachineBlockTests(unittest.TestCase):
         read = self.read()
         self.assertEqual(read, json.loads(self.FIXTURE.read_text(encoding="utf-8")))
         self.assertEqual([entry["why"] for entry in read["overrides"]], [f"reason {n}" for n in range(3, 8)])
+        self.assertEqual([entry["how"] for entry in read["overrides"]], ["now", "now", "now", "admit", "now"])
         # No path, pid or id of the ledger's reaches the page.
         self.assertNotIn("/work", json.dumps(read))
         self.assertNotIn(str(os.getpid()), json.dumps(read))
@@ -1469,6 +1485,21 @@ class MachineBlockTests(unittest.TestCase):
         self.claim("held", 1, 1)
         with self.ledger.locked():
             self.assertEqual(self.read(), {"name": "Olorin", "unavailable": self.views.LEDGER_BUSY})
+
+    def test_a_line_map_drawn_while_the_ledger_was_held_is_known_for_one(self) -> None:
+        # The live view draws such a page again once its pace allows, so it must read the page this renderer writes.
+        self.claim("held", 1, 1)
+        with self.ledger.locked():
+            busy = self.read()
+        view = self.views.LiveView(self.state, {"renderers": [
+            {"id": "line-map", "argv": ["python3"], "output": "line-map.html"}]})
+        document = {"state": {}, "journal": [{"id": 1, "kind": "decision.recorded", "text": json.dumps(busy)}]}
+        config = views_common.validate_config({"spec": views_common.CONFIG_SPEC})
+        for machine, known in ((busy, True), (self.read(), False), (None, False)):
+            page = render.render_line_map(document, {}, config, theme_key="t", history=None, machine=machine)
+            self.assertIn(self.views.LEDGER_BUSY, page)
+            (self.state / "line-map.html").write_text(page, encoding="utf-8")
+            self.assertIs(view.drew_a_busy_ledger(), known)
 
     def test_what_a_claim_says_is_bounded_and_a_claim_that_can_t_be_read_is_still_drawn(self) -> None:
         self.claim("x" * 900, 1, 1, now_why="y" * 900)

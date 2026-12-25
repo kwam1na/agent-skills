@@ -36,7 +36,11 @@ const laid = (page: Page) => page.evaluate(() => {
   const chapter = document.querySelector("#machine")!;
   const past = [...chapter.querySelectorAll("*")].filter((node) => node.getBoundingClientRect().right > innerWidth + 0.5).length;
   return { grid: box(chapter.querySelector(".mc-grid")!), claims: [...chapter.querySelectorAll(".mc-claim")].map(box), past,
-    bars: [...chapter.querySelectorAll(".mc-claim")].map((claim) => getComputedStyle(claim, "::after").content !== "none"),
+    // The share of its row each claim's bar fills, in hundredths: null where it draws none, and 0 for one with no fill.
+    bars: [...chapter.querySelectorAll(".mc-claim")].map((claim) => {
+      const bar = getComputedStyle(claim, "::after");
+      return bar.content === "none" ? null : bar.backgroundImage === "none" ? 0 : Math.round(parseFloat(bar.backgroundSize));
+    }),
     narrow: getComputedStyle(chapter.querySelector(".mc-narrow") ?? chapter).display, scroll: document.documentElement.scrollWidth - innerWidth };
 });
 
@@ -45,14 +49,14 @@ test("each claim takes its share of the slots across one row on a desktop, and a
   await open(page, machine((block) => { block.running[2].label = LONG; block.waiting[0].label = LONG; }));
   const { grid, claims, bars, past, narrow, scroll } = await laid(page);
   expect([past, scroll]).toEqual([0, 0]);
-  expect(bars).toEqual([phone, phone, phone]);
+  expect(bars).toEqual(phone ? [60, 30, 10] : [null, null, null]);
   if (phone) {
     expect(page.viewportSize()!.width).toBe(390);
     for (const claim of claims) expect(Math.abs(claim.width - grid.width)).toBeLessThan(1);
     expect(new Set(claims.map((claim) => claim.top)).size).toBe(3);
     expect(narrow).toBe("none");
     // On a phone every claim says all its words in its own row.
-    await expect(page.locator(".mc-claim .mc-owner")).toHaveText(["APP-10 · shop · 6 slots", "APP-20 · shop · 3 slots", "no delivery · shop · 1 slot"]);
+    await expect(page.locator(".mc-claim .mc-owner")).toHaveText(["APP-10 · APP-14b · shop · 6 slots", "APP-20 · shop · 3 slots", "no delivery · shop · 1 slot"]);
     for (const time of await page.locator(".mc-claim .mc-time").all()) await expect(time).toBeVisible();
   } else {
     expect(new Set(claims.map((claim) => claim.top)).size).toBe(1);
@@ -68,7 +72,7 @@ test("a machine of twenty-four slots draws a bar a claim, each as wide as the pa
   await open(page, machine((block) => { block.capacity = 24; block.running[0].slots = 14; }));
   const { grid, claims, bars, past, scroll } = await laid(page);
   expect([past, scroll]).toEqual([0, 0]);
-  expect(bars).toEqual([true, true, true]);
+  expect(bars).toEqual([58, 13, 4]);
   expect(new Set(claims.map((claim) => claim.top)).size).toBe(3);
   for (const claim of claims) expect(Math.abs(claim.width - grid.width)).toBeLessThan(1);
 });
@@ -78,11 +82,15 @@ test("both themes give the panel their own wash, wait and held colours", async (
     await open(page, machine(), scheme);
     return page.evaluate(() => {
       const of = (selector: string) => getComputedStyle(document.querySelector(selector)!);
-      return { wash: of(".mc-claim.is-most").backgroundImage, wait: of(".mc-time.is-wait").color, held: of(".mc-figure.is-held").color, sheet: of(".mc-sheet").backgroundColor };
+      return { wash: of(".mc-claim.is-most").backgroundImage, wait: of(".mc-time.is-wait").color, waited: of(".mc-waited.is-wait").color,
+        held: of(".mc-figure.is-held").color, sheet: of(".mc-sheet").backgroundColor };
     });
   };
   const light = await colours("light"), dark = await colours("dark");
-  for (const each of ["wait", "held", "sheet"] as const) expect(light[each]).not.toBe(dark[each]);
+  expect([light.wait, dark.wait]).toEqual(["rgb(148, 100, 20)", "rgb(224, 173, 85)"]);
+  expect([light.held, dark.held]).toEqual(["rgb(185, 61, 34)", "rgb(242, 128, 95)"]);
+  expect([light.waited, dark.waited]).toEqual([light.wait, dark.wait]);
+  expect(light.sheet).not.toBe(dark.sheet);
   if (info.project.name !== "mobile") {
     expect(light.wash).toContain("rgb(235, 242, 255)");
     expect(dark.wash).toContain("rgb(28, 36, 51)");

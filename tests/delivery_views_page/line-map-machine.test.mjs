@@ -33,7 +33,7 @@ test("a full machine shows both kinds of claim, its waiters in order, the last f
   expect(words(at, ".mc-count")).toEqual(["10/10 slots", "10 slots wanted"]);
   const claims = [...at.querySelectorAll(".mc-claim")];
   expect(claims.map((claim) => [one(claim, ".mc-name"), one(claim, ".mc-owner"), one(claim, ".mc-time")])).toEqual([
-    ["APP-14-load", "APP-10 · shop · 6 slots", "for 1h 22m · no expected end"],
+    ["APP-14-load", "APP-10 · APP-14b · shop · 6 slots", "for 1h 22m · no expected end"],
     ["Merge APP-25", "APP-20 · shop · 3 slots", "for 40m · usually 1h"],
     ["14-ev", "no delivery · shop · 1 slot", "for 39m · usually 45m"]]);
   // Each claim spans the slots it holds, the one holding the most has the wash, and only the undated one the wait colour.
@@ -44,12 +44,13 @@ test("a full machine shows both kinds of claim, its waiters in order, the last f
   // The one too narrow for its words shows its slots, and has them all on a row under the grid.
   expect(claims.map((claim) => one(claim, ".mc-short"))).toEqual([null, null, "1"]);
   expect(words(at, ".mc-narrow li > *")).toEqual(["14-ev", "no delivery · shop · 1 slot", "for 39m · usually 45m"]);
+  expect(one(at, ".mc-read")).toBe("Read under 1m ago.");
   expect([...at.querySelectorAll(".mc-row:not(.is-override)")].map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
     ["", "Checks for APP-21APP-20 · shop", "2 slots", "waiting 26m"],
     ["", "Merge APP-15 and APP-16APP-10 · shop", "4 slots", "waiting 25m"],
     ["", "Base timing for APP-17APP-10 · shop · needs the whole machine", "4 slots", "waiting 6m"]]);
   expect(one(at, ".mc-room")).toBe("Checks for APP-21 can start once 14-ev and Merge APP-25 free their slots, expected in about 20m.");
-  expect(words(at, ".is-override .mc-note")).toEqual([3, 4, 5, 6, 7].map((n) => `started at once: reason ${n}`));
+  expect(words(at, ".is-override .mc-note")).toEqual([3, 4, 5, 6, 7].map((n) => `${n === 6 ? "admitted by hand" : "started at once"}: reason ${n}`));
   expect(one(at, ".is-override .mc-waited")).toBe("5 hours ago");
 });
 
@@ -64,7 +65,7 @@ test("a wait takes the wait colour past fifteen minutes, the lead's own limit, a
 test("load and swap are held only over a limit a live wait reports, and with none they are figures alone", async () => {
   const pressure = async (change) => {
     const at = await drawn(machine(change));
-    return [...at.querySelectorAll(".mc-pressure > span")].map((line) => [line.textContent, line.querySelector(".is-held") !== null]);
+    return [...at.querySelectorAll(".mc-pressure > span:not(.mc-read)")].map((line) => [line.textContent, line.querySelector(".is-held") !== null]);
   };
   expect(await pressure()).toEqual([["Load 26 on 10 cores, over its limit of 20.", true], ["Swap 21 GB, over its limit of 18 GB.", true]]);
   expect(await pressure((block) => { block.limits = null; })).toEqual([["Load 26 on 10 cores.", false], ["Swap 21 GB.", false]]);
@@ -74,6 +75,11 @@ test("load and swap are held only over a limit a live wait reports, and with non
   // What this system can't read is never a figure, nor called healthy.
   expect(await pressure((block) => { block.load = null; block.cores = null; block.swapUsedBytes = null; })).toEqual([["Load unknown.", false]]);
   expect(await pressure((block) => { block.load = 0; block.swapUsedBytes = 440 * 2 ** 20; })).toEqual([["Load 0 on 10 cores.", false], ["Swap 440 MB.", false]]);
+});
+
+test("the figures say how long ago they were read, as they are only as new as the last reading", async () => {
+  const at = await drawn(machine((block) => { block.readAt = ago(12); }));
+  expect(one(at, ".mc-pressure")).toBe("Load 26 on 10 cores, over its limit of 20.Swap 21 GB, over its limit of 18 GB.Read 12m ago.");
 });
 
 test("an unavailable ledger says so and why, naming its machine and nothing else", async () => {
@@ -93,6 +99,7 @@ test("the sentence says what is taken and who waits, whatever the ledger holds",
   expect(await said(keep(3, 0))).toBe("All 10 slots are free.");
   expect(await said((block) => { keep(2, 1)(block); block.running[0].exclusive = true; })).toBe("One run has the whole machine to itself, and 1 run is waiting for room.");
   expect(await said((block) => { keep(2, 0)(block); block.capacity = 1; })).toBe("The only slot is taken.");
+  expect(await said((block) => { keep(3, 0)(block); block.capacity = 1; })).toBe("The only slot is free.");
 });
 
 test("what frees the room is named with when, or that nobody knows when", async () => {
@@ -117,6 +124,20 @@ test("what frees the room is named with when, or that nobody knows when", async 
   expect(await room((block) => { block.running = [{ ...block.running[1], slots: 1, exclusive: true }]; }))
     .toBe("Checks for APP-21 can start once Merge APP-25 frees its one slot, expected in about 20m.");
   expect(await room((block) => { block.running = []; })).toBe("Checks for APP-21 can start now.");
+  // One run past its time leaves the room unknown, though a later one has its end ahead.
+  expect(await room((block) => { block.running[2].expectedEnd = ago(120); }))
+    .toBe("Checks for APP-21 can start once 14-ev and Merge APP-25 free their slots. 14-ev has run past its usual time, so when that happens is unknown.");
+  expect(await room((block) => { block.running[1].expectedEnd = ago(1); block.running[2].expectedEnd = ago(2); }))
+    .toBe("Checks for APP-21 can start once 14-ev and Merge APP-25 free their slots. 14-ev and Merge APP-25 have run past their usual time, so when that happens is unknown.");
+  // One that wants more than there is waits for all of it, and more than three runs are counted.
+  const four = (block) => {
+    block.running = [5, 10, 15, 20].map((minutes, at) => ({ ...block.running[2], label: `run-${at}`, slots: 2, expectedEnd: ago(-minutes) }));
+  };
+  expect(await room((block) => { four(block); block.waiting[0].slots = 12; }))
+    .toBe("Checks for APP-21 can start once four runs free their slots, expected in about 20m.");
+  // Beside another with no end, the run that has the machine to itself is the one in the way.
+  expect(await room((block) => { block.running[1].expectedEnd = null; block.running[1].exclusive = true; }))
+    .toBe("Checks for APP-21 can't start until Merge APP-25 frees its three slots. It gave no expected end, so when that happens is unknown.");
 });
 
 test("a claim the ledger couldn't read, one with a story and more runs than slots are each drawn", async () => {
@@ -126,6 +147,11 @@ test("a claim the ledger couldn't read, one with a story and more runs than slot
   }));
   expect(words(at, ".mc-claim .mc-owner")).toEqual(["no delivery · no repository · 3 slots", "APP-20 · APP-26 · shop · 14 slots", "APP-20 · shop · 3 slots"]);
   expect(words(at, ".mc-claim .mc-time")[0]).toBe("start unknown · no expected end");
+  // With no usual time of its own, a claim's expected end gives it; an override with no reason says only how.
+  const bare = await drawn(machine((block) => { block.running[1].usualSeconds = null; block.running[0].exclusive = true; block.overrides[0].why = null; }));
+  expect(words(bare, ".mc-claim .mc-time")[1]).toBe("for 40m · usually 1h");
+  expect(words(bare, ".mc-claim .mc-owner")[0]).toBe("APP-10 · APP-14b · shop · 6 slots · the whole machine to itself");
+  expect(one(bare, ".is-override .mc-note")).toBe("started at once");
   // A claim admitted past the capacity never makes a column of its own.
   expect([...at.querySelectorAll(".mc-claim")].map((claim) => claim.style.getPropertyValue("--mc-span"))).toEqual(["3", "10", "3"]);
   expect(one(at, ".mc-count")).toBe("20/10 slots");
@@ -173,7 +199,9 @@ test("a page that may be out of date shows the machine as it was, says so, and f
   expect(one(at, "h2")).toBe("All 10 slots were taken, and 3 runs were waiting for room, when last updated.");
   expect(words(at, ".mc-label").slice(0, 2)).toEqual(["Running when last updated", "Waiting when last updated, in the order they'd start"]);
   expect(one(at, ".mc-time")).toBe("for 1h 22m · no expected end");
-  expect(at.querySelector(".mc-room")).toBeNull();
+  expect(at.querySelector(".mc-room, .mc-read")).toBeNull();
+  const alone = await drawn(machine((block) => { block.running[0].exclusive = true; block.waiting = []; }), { now: later(3 * 86400) });
+  expect(one(alone, "h2")).toBe("One run had the whole machine to itself, when last updated.");
   // A claim that started after the last update has run no time by it, never less than none.
   const after = await drawn(machine((block) => { block.running[0].startedAt = later(600); }), { now: later(3 * 86400) });
   expect(one(after, ".mc-time")).toBe("for under 1m · no expected end");

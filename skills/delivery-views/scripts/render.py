@@ -1815,8 +1815,8 @@ def state_views():
 
 
 def read_machine_block(state_directory: Path) -> dict | None:
-    """The machine as the page draws it: its name, slots, running claims, waiters in order, last overrides, load, swap
-    and the limits the lead's live wait reports for them. ``{name, unavailable}`` when the ledger can't be read, and
+    """The machine as the page draws it: its name, slots, running claims, waiters in order, last overrides, load, swap,
+    the limits the lead's live wait reports for them, and when it was read. ``{name, unavailable}`` when the ledger can't be read, and
     None when it holds no claim, waiter or override."""
     views = state_views()
     reading = views.machine_view(state_directory)
@@ -1843,7 +1843,8 @@ def read_machine_block(state_directory: Path) -> dict | None:
             "overrides": [{"label": said(entry.get("label")), "how": said(entry.get("admittedBy")), "at": said(entry.get("at")),
                            "why": said(entry.get("why"))} for entry in reading["overrides"]],
             "load": amount(pressure.get("load5")), "cores": amount(pressure.get("cores")),
-            "swapUsedBytes": amount(pressure.get("swapUsedBytes")), "limits": reading.get("limits")}
+            "swapUsedBytes": amount(pressure.get("swapUsedBytes")), "limits": reading.get("limits"),
+            "readAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,

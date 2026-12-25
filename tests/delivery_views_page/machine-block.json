@@ -6,7 +6,7 @@
     {
       "label": "APP-14-load",
       "delivery": "APP-10",
-      "story": null,
+      "story": "APP-14b",
       "repository": "shop",
       "slots": 6,
       "exclusive": false,
@@ -99,7 +99,7 @@
     },
     {
       "label": "forced-6",
-      "how": "now",
+      "how": "admit",
       "at": "2027-01-15T06:00:00.000000Z",
       "why": "reason 6"
     },
@@ -116,5 +116,6 @@
   "limits": {
     "load": 20.0,
     "swapBytes": 19327352832
-  }
+  },
+  "readAt": "2027-01-15T08:00:00Z"
 }

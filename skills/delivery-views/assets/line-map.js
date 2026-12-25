@@ -6347,8 +6347,11 @@
       var names = waitsOn.length > 3 ? numberWord(waitsOn.length) : null;
       var room = waitsOn.length === 1 ? labelOf(last.claim) + " frees its " + countedSlots(last.claim)
         : (names ? names + " runs" : spokenList(waitsOn.map(function (one) { return labelOf(one.claim); }))) + " free their slots";
-      return name + " can start once " + room + (left > 0 ? ", expected in about " + minutesOf(Math.max(60, left)) + "."
-        : ". " + (waitsOn.length === 1 ? "It has" : labelOf(last.claim) + " has") + " run past its usual time, so when that happens is unknown.");
+      // One of them past its time already can end at any moment or none, so a later one's end says nothing.
+      var late = waitsOn.filter(function (one) { return one.end <= pageNow(); });
+      var past = waitsOn.length === 1 ? "It has run past its usual time" : late.length > 3 ? "Some of them have run past their usual time"
+        : spokenList(late.map(function (one) { return labelOf(one.claim); })) + (late.length === 1 ? " has run past its usual time" : " have run past their usual time");
+      return name + " can start once " + room + (late.length ? ". " + past + ", so when that happens is unknown." : ", expected in about " + minutesOf(Math.max(60, left)) + ".");
     }
     var blockers = holds.length ? holds : undated;
     if (blockers.length === 1) {
@@ -6395,6 +6398,9 @@
       add(figures, pressureLine("Load", machine.load, limits.load, tenths, typeof machine.cores === "number" ? " on " + machine.cores + (machine.cores === 1 ? " core" : " cores") : ""));
     } else { add(figures, el("span", null, "Load unknown.")); }
     if (typeof machine.swapUsedBytes === "number") { add(figures, pressureLine("Swap", machine.swapUsedBytes, limits.swapBytes, bytesWords, "")); }
+    // The claims redraw the page as they move, and these don't: they are as old as the reading.
+    var read = claimAge(machine.readAt);
+    if (read !== null && !clockStopped) { add(figures, el("span", "mc-read", "Read " + minutesOf(read) + " ago.")); }
     return add(sheet, figures);
   }
   function waitingSheet(waiting) {

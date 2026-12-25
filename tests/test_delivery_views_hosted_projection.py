@@ -896,7 +896,6 @@ class ProjectionTests(unittest.TestCase):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'machine'
         self.enterContext(mock.patch.dict(os.environ, {'AGENT_SKILLS_MACHINE_DIR': str(folder)}))
         self.enterContext(mock.patch.object(views, '_machine_name', return_value='planted-host'))
-        # A lead whose wait reports its limits, beside the record the cut is of.
         ledger = views._machine_module().Ledger(folder)
         claim = ledger.request('run', 'planted-subject', label='planted-label', slots=1,
                                repository='/planted/path/planted-repository/.git', delivery='PLANTED-1',

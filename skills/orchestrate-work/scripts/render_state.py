@@ -2524,20 +2524,26 @@ class LiveView:
         return tuple(keys)
 
     def paced_key(self) -> tuple:
-        """Everything that moves without the record and redraws the views at most once every `LEDGER_PACE_SECONDS`: a
-        further such source joins this tuple, and nothing else."""
-        return (self.ledger_key(),)
+        """Everything that moves without the record and redraws the views at most once every `LEDGER_PACE_SECONDS`: the
+        ledger's claims, and the limits a live wait reports, for one core as only their moving matters. A further such
+        source joins this tuple, and nothing else."""
+        return self.ledger_key(), wait_limits(self.directory, 1)
 
     def paced_due(self) -> bool:
         return self.clock() - self.paced_at >= LEDGER_PACE_SECONDS and self.paced_key() != self.paced_seen
 
     def drew_a_busy_ledger(self) -> bool:
-        """Whether a view just drawn says another process held the ledger, which no claim's file shows the end of."""
-        said = (f"unavailable: {LEDGER_BUSY}".encode(), f'"unavailable":"{LEDGER_BUSY}"'.encode())
+        """Whether a view just drawn says another process held the ledger, which no claim's file shows the end of. Read
+        from what draws the machine alone, the built-in views' section and the line map's block, whose own marks no
+        text of the record's can hold: each view escapes them."""
+        busy = {"unavailable": LEDGER_BUSY}
+        said = (machine_markup(busy).encode(), "\n".join(["", *machine_markdown(busy)]).encode())
+        block = re.compile(rb'<script type="application/json" id="delivery-machine">[^<]*"unavailable":"'
+                           + re.escape(LEDGER_BUSY.encode()) + rb'"[^<]*</script>')
         for renderer in _live_renderers(_views_only(self.config)):
             with contextlib.suppress(OSError):
                 drawn = _view_target(self.directory, renderer["output"]).read_bytes()
-                if any(words in drawn for words in said):
+                if block.search(drawn) or any(words in drawn for words in said):
                     return True
         return False
 
