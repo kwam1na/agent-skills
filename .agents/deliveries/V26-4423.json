@@ -374,6 +374,10 @@
         {
           "id": "v26-4459-1",
           "text": "A program whose own planning card claims it draws only its table's rows and its real members, and counts only those."
+        },
+        {
+          "id": "v26-4459-2",
+          "text": "With nothing else unplaced, that program's membership reads complete."
         }
       ],
       "after": [
