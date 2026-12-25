@@ -378,6 +378,10 @@
         {
           "id": "v26-4459-2",
           "text": "With nothing else unplaced, that program's membership reads complete."
+        },
+        {
+          "id": "v26-4459-3",
+          "text": "A member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table."
         }
       ],
       "after": [
