@@ -396,6 +396,10 @@
         {
           "id": "v26-4447-1",
           "text": "A superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number."
+        },
+        {
+          "id": "v26-4447-2",
+          "text": "Every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced."
         }
       ],
       "after": [
