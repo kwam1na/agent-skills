@@ -404,6 +404,10 @@
         {
           "id": "v26-4447-3",
           "text": "A call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story."
+        },
+        {
+          "id": "v26-4447-4",
+          "text": "A call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title."
         }
       ],
       "after": [
