@@ -94,12 +94,19 @@ def _tree(directory: Path) -> dict[str, str]:
 # A shim each wait of a Record starts under: once the wait's loop is entered, it counts every journal read the loop
 # makes, one byte per read, in the file READS_VARIABLE names. A row then journals once the wait has read, by the count,
 # where a sleep would guess how long a loaded machine takes to start it.
+# LATE_VARIABLE, when set, holds the loop's first read back by that many seconds, as a loaded machine starts a wait.
 READS_VARIABLE = "LEAD_WAIT_TEST_READS"
+LATE_VARIABLE = "LEAD_WAIT_TEST_FIRST_READ_LATE"
 READS_SHIM = (
-    "import os, sys\n"
+    "import os, sys, time\n"
     f"_reads = os.environ.get({READS_VARIABLE!r})\n"
+    f"_late = float(os.environ.get({LATE_VARIABLE!r}) or 0)\n"
     "def _counting(read):\n"
     "    def counted(directory):\n"
+    "        global _late\n"
+    "        if _late:\n"
+    "            time.sleep(_late)\n"
+    "            _late = 0\n"
     "        entries = read(directory)\n"
     "        with open(_reads, 'ab') as out:\n"
     "            out.write(b'.')\n"
@@ -150,7 +157,7 @@ class Record:
         return [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", *CALM_WAIT, *arguments, "--poll",
                 "0.05", "--timeout", timeout]
 
-    def start_wait(self, *arguments: str, timeout: str = "300") -> subprocess.Popen:
+    def start_wait(self, *arguments: str, timeout: str = "300", first_read_late: float = 0) -> subprocess.Popen:
         """Start a wait under the reads shim. Its default timeout outlasts any row's own bounds, so only the record or
         a row's kill ends it: on a loaded machine it lasts until the event."""
         shim = self.directory.parent / "wait-shim"  # beside the record, so the record stays the wait's alone
@@ -162,7 +169,8 @@ class Record:
         process = subprocess.Popen(
             self.wait_argv(*arguments, timeout=timeout),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            env={**os.environ, "PYTHONPATH": path, READS_VARIABLE: str(reads)},
+            env={**os.environ, "PYTHONPATH": path, READS_VARIABLE: str(reads),
+                 **({LATE_VARIABLE: repr(first_read_late)} if first_read_late else {})},
         )
         process.reads = reads
         return process
@@ -291,8 +299,19 @@ class EventTests(RecordCase):
         self.assertEqual(result["events"][0]["kind"], "candidate.handed")
         self.assertEqual(result["events"][0]["subject"], "T-1")
 
+    def test_an_event_after_a_late_first_read_still_ends_it(self) -> None:
+        # Guards against journalling on a guess: the first read comes 1.5s late, as on a loaded machine, so a row that
+        # journals after a fixed sleep has its event taken as seen, and this wait expires instead of waking.
+        process = self.record.start_wait(first_read_late=1.5)
+        self.assert_running(process)
+        identifier = self.record.journal("candidate.merged")
+        code, result = _finish(process)
+        self.assertEqual((code, result["woke"]), (0, "event"))
+        self.assertEqual([event["id"] for event in result["events"]], [identifier])
+
     def test_an_entry_of_another_kind_does_not_end_it(self) -> None:
-        process = self.record.start_wait(timeout="1")
+        # Long enough for assert_running's three reads on a loaded machine, before the expiry the row asserts.
+        process = self.record.start_wait(timeout="3")
         self.assert_running(process)
         self.record.journal("decision.recorded")
         code, result = _finish(process)
