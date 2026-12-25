@@ -1,0 +1,42 @@
+{
+  "version": "lane-run/1",
+  "run": "4f1d0c6a7b2e4b7c9a3d5e6f70819203",
+  "startedAt": "2026-10-30T11:00:00Z",
+  "total": 5,
+  "done": 3,
+  "results": [
+    {
+      "check": "validate-registry",
+      "result": "passed",
+      "seconds": 4.2
+    },
+    {
+      "check": "tests.test_pay",
+      "result": "failed",
+      "seconds": 61.5,
+      "failing": [
+        "tests.test_pay.CardTests.test_a_declined_card_says_so",
+        "tests.test_pay.CardTests.test_a_retry_is_charged_once"
+      ],
+      "more": 3
+    },
+    {
+      "check": "tests.test_cart",
+      "result": "passed",
+      "seconds": 12
+    }
+  ],
+  "preparing": false,
+  "check": {
+    "id": "tests.test_run_delivery_supervisor",
+    "startedAt": "2026-10-30T11:50:00Z",
+    "usualSeconds": 300
+  },
+  "waiting": null,
+  "advancedAt": "2026-10-30T11:50:00Z",
+  "story": "E1",
+  "kind": "check",
+  "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b",
+  "pid": 41712,
+  "pidStarted": "Fri Oct 30 11:00:00 2026"
+}

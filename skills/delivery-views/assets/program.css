@@ -160,6 +160,8 @@
 .line-key { font-family: var(--mono); font-size: 11.5px; color: var(--faint); overflow-wrap: anywhere; }
 /* A running line's health marks, faint words after its key: they never change its state. */
 .line-health { margin-left: 8px; }
+.line-run { display: block; margin-top: 2px; color: var(--soft); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.line-run.failing { color: var(--held); }
 .line-health::before { content: "· "; }
 .mark-follow-up { margin-left: 8px; }
 .mark-follow-up::before { content: "· "; }

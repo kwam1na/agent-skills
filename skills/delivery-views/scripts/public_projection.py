@@ -258,6 +258,8 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                       **({'followUp': dict(line['followUp'])} if isinstance(line.get('followUp'), dict) else {}),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
+                      # The lanes' runs going now, left out when none goes, so a cut with none is an older service's too.
+                      **({'runs': copy.deepcopy(going)} if (going := (drawn.get(str(line['row'])) or {}).get('runs')) else {}),
                       'href': (hosted.get(line['key']) or card_page(line) or line.get('hosted')) if line['key']
                       else None})
     program = doc['program']
@@ -570,6 +572,38 @@ def _public_needs(needs):
     return safe
 
 
+def _public_results(results):
+    """A lane run's results less each failing test's id that names a place on this machine, counted under `more`."""
+    kept = []
+    for result in results if isinstance(results, list) else []:
+        if isinstance(result, dict) and isinstance(result.get('failing'), list):
+            names = [name for name in result['failing'] if not _local_detail(name)]
+            hidden = len(result['failing']) - len(names)
+            result = {key: value for key, value in result.items() if key != 'failing' or names}
+            if names:
+                result['failing'] = names
+            if hidden:
+                result['more'] = (result['more'] if type(result.get('more')) is int else 0) + hidden
+        kept.append(result)
+    return kept
+
+
+def _public_lane_runs(runs):
+    """The lanes' runs going now, as `render.read_lane_runs_block` cut them, with their public results."""
+    return None if runs is None else {story: {**run, 'results': _public_results(run.get('results'))} for story, run in runs.items()}
+
+
+def _with_public_runs(document):
+    """The document with each ended lane run's entry carrying its public results alone."""
+    journal = document.get('journal')
+    if not isinstance(journal, list):
+        return document
+    return {**document, 'journal': [
+        {**entry, 'data': {**entry['data'], 'results': _public_results(entry['data'].get('results'))}}
+        if isinstance(entry, dict) and entry.get('kind') == 'lane.run.finished' and isinstance(entry.get('data'), dict)
+        else entry for entry in journal]}
+
+
 def _public_ready(program):
     """A failed build's or suite's last line is free text: one naming a local address keeps its item, without the line."""
     ready = program.get('ready')
@@ -633,11 +667,11 @@ def _public_program_attention(program, lines):
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
-            secret_values=(), program: dict | None = None) -> dict:
+            secret_values=(), program: dict | None = None, lane_runs: dict | None = None) -> dict:
     """The cut the local live view renders from, for one current delivery, less the credentials. It never carries
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
-    document = _without_merge_nonces(document)
+    document = _with_public_runs(_without_merge_nonces(document))
     needs = _public_needs(needs)
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
@@ -654,7 +688,7 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
-                   program=program)
+                   program=program, lane_runs=_public_lane_runs(lane_runs))
     _without_capabilities(sources)
     program = sources.pop('program')
     data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)

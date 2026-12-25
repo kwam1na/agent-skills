@@ -10,9 +10,11 @@ import { test } from "node:test";
 
 import { ROOT, expect, openPage, pageWithRuns } from "./support.mjs";
 import { minute } from "./plan-fixtures.mjs";
-import { NOW as HUB_CUT, line, program, renderProgram } from "./program-fixtures.mjs";
+import { NOW as HUB_CUT, crossLine, line, program, recordFor, renderProgram } from "./program-fixtures.mjs";
+import { runFile } from "./lane-run-fixtures.mjs";
 import { CLOCKS, CUT, PAGES, READERS, lengthIn, readerOf, suiteDelivery, landingDelivery } from "./stale-fixtures.mjs";
 
+const realNow = Date.now;
 const open = (page, now, steps = [], more = {}) => openPage(page, { now, store: false, steps, ...more });
 /** A step that moves the reader's clock to a time, then runs the page's timers. */
 const at = (time) => ({ run: (window) => { window.Date.now = () => Date.parse(time); } });
@@ -215,10 +217,10 @@ test("a stale batch was being checked together when last updated", async () => {
   const page = drawnPage(doc);
   const [current] = await open(page, CUT);
   expect([current.app.querySelector(".ck-h-words").textContent, sentence(current)])
-    .toEqual(["Being checked together · 2 pieces", "0 of 4 stories are in. B1 and B2 are being checked together."]);
+    .toEqual(["Being checked together · 2 pieces", "0 of 5 stories are in. B1 and B2 are being checked together."]);
   const [stale] = await open(page, readerOf("landing", 72));
   expect([stale.app.querySelector(".ck-h-words").textContent, sentence(stale)])
-    .toEqual(["Was being checked together · 2 pieces", "0 of 4 stories are in. B1 and B2 were being checked together when last updated."]);
+    .toEqual(["Was being checked together · 2 pieces", "0 of 5 stories are in. B1 and B2 were being checked together when last updated."]);
 });
 
 test("nothing on a stopped page says now or streams along the line: the marks, the suite's step, the run line and the lanes", async () => {
@@ -312,4 +314,46 @@ test("a hub built hours ago is current while a member is heard from, on opening 
     { rendered: () => answers.shift() ?? newer, address, fetchAt: address, scroll: { y: 0 } });
   expect(said(seen[3])).toEqual(["quiet 6 h", "45 h", true]);
   expect(said(seen[5])).toEqual(["quiet 9 h", "2 d", false]);
+});
+
+test("a hub stays current through a re-read, and through one whose lines changed though its document's own time stayed old", async () => {
+  // Rebuilt two hours before; the second line's list is the latest word of any member.
+  const lines = (stops) => [line(1, "Building", { stops: [1, 3], marks: [{ kind: "stale" }] }), line(2, "Building", { stops })];
+  const built = (stops) => ({ ...program(lines(stops), { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." }), updated: later(HUB_CUT, -7200) });
+  const drawn = renderProgram(built([0, 2]));
+  const heardAt = (page, value) => page.replace(/(id="program-heard">)[^<]*/, `$1${JSON.stringify(value)}`);
+  const stale = (shot) => shot.app.querySelector(".program-membership span").textContent.includes("may be out of date");
+  const address = "http://localhost/program/program";
+  // A minute past the first word's ninety minutes, each re-read brings a later one: alone first, then with new lines.
+  const answers = [heardAt(drawn, later(HUB_CUT, 5000)), heardAt(renderProgram(built([1, 2])), later(HUB_CUT, 12000))];
+  const seen = await open(drawn, HUB_CUT, [at(later(HUB_CUT, 5400)), tick, { asked: 1 }, at(later(HUB_CUT, 12100)), tick, { asked: 2 }],
+    { rendered: () => answers.shift() ?? null, address, fetchAt: address, scroll: { y: 0 } });
+  expect([stale(seen[0]), stale(seen[3]), stale(seen[6])]).toEqual([false, false, false]);
+  expect([seen[3], seen[6]].map((shot) => shot.app.querySelector('.program-line[data-row="2"] .line-count').textContent)).toEqual(["0 of 2", "1 of 2"]);
+});
+
+test("the hub's last word is the latest of its members': a list, a journal entry, a hosted copy's read, or a run's advance", async () => {
+  const heard = (rows, records = {}) => JSON.parse(/id="program-heard">([^<]*)</.exec(renderProgram(program(rows, { state: "Underway", headline: "Line 1 is running." }), { records }))[1]);
+  const [first, second] = [line(1, "Building", { stops: [0, 1], marks: [{ kind: "stale" }] }), line(2, "Building", { stops: [0, 1] })];
+  const before = (seconds) => later(HUB_CUT, -seconds).replace(".000Z", "Z");
+  // The first line's list is two hours old and its journal ten minutes; the second's list is two minutes old.
+  expect(heard([first, second])).toBe(before(120));
+  expect(heard([second, { ...first, row: 3 }])).toBe(before(120));
+  expect(heard([first])).toBe(before(600));
+  const run = recordFor(first);
+  run.journal.push({ id: 9, at: before(3600), kind: "lane.run.started", lane: "lane-1", subject: "PH-1-1", data: { run: runFile().run, kind: "check", head: runFile().head, total: 5 } });
+  run.files = { "lane-runs/PH-1-1.json": runFile({ advancedAt: before(60) }) };
+  expect(heard([first], { 1: run })).toBe(before(60));
+  // A hosted copy was last heard from when the hub last read it, whatever its list says.
+  const read = Date.parse(heard([crossLine(1, "Building", "billing", { stops: [0, 1], hosted: `https://views.example/d/${"a".repeat(64)}` })]));
+  expect(Math.abs(read - realNow()) < 120000).toBe(true);
+});
+
+test("on a stale page a queued story and a no-change hand-off still say when they were handed over, by the reader's clock", async () => {
+  const doc = landingDelivery();
+  doc.state.queue.push({ ...doc.state.queue[0], subject: "D1", title: "Work D1", stage: "queued", order: 2, head: "d".repeat(40) });
+  doc.journal.push({ ...doc.journal.find((entry) => entry.kind === "candidate.handed"), id: 90, at: minute(300), subject: "D1" });
+  doc.state.planned.push({ subject: "H1", title: "Work H1", lane: "lane-2", stage: "review", noChange: { handedAt: minute(300) } });
+  const [, queued, unchanged] = await open(drawnPage(doc), readerOf("landing", 3), [{ click: '[data-subject="D1"]' }, { click: '[data-subject="H1"]' }]);
+  expect([queued, unchanged].map((shot) => shot.app.querySelector("#detail .d-stage-time").textContent)).toEqual([" · Handed over 4 hours ago", " · Handed over 4 hours ago"]);
 });

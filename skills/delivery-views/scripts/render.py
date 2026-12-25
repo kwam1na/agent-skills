@@ -55,6 +55,7 @@ sys.dont_write_bytecode = True
 import argparse
 import base64
 import binascii
+import contextlib
 import copy
 import fnmatch
 import hashlib
@@ -72,6 +73,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import program_state  # noqa: E402
 import review_projection  # noqa: E402
 import views_common  # noqa: E402
 from views_common import ConfigError, RunUnavailable, programs_folder  # noqa: E402
@@ -1791,6 +1793,17 @@ def read_suite_block(state_directory: Path, document: object) -> dict | None:
     return block
 
 
+def read_lane_runs_block(state_directory: Path, document: object) -> dict | None:
+    """Where each lane's `gate` or `check` still going on this machine is, by story, from the files beside the record
+    (`program_state.lane_runs`): its counts, results, check in hand and last advance, never its process or a path of
+    the machine's. None when no run goes here, or once the delivery closed."""
+    journal = document.get("journal") if _is_object(document) else None
+    journal = journal if isinstance(journal, list) else []
+    if any(_is_object(entry) and entry.get("kind") == "delivery.closed" for entry in journal):
+        return None
+    return program_state.lane_runs(state_directory, journal) or None
+
+
 # The machine: its ledger of claims, for the local page alone, since claims name other repositories' and deliveries' work.
 # orchestrate-work's `machine_view` is the one function that reads the ledger; this cuts its reading to what is drawn.
 
@@ -1849,7 +1862,7 @@ def read_machine_block(state_directory: Path) -> dict | None:
 
 def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                   plan: dict | None = None, needs: dict | None = None, story: bool = True,
-                  files: dict | None = None, repository: Path | None = None) -> dict:
+                  files: dict | None = None, repository: Path | None = None, lane_runs: dict | None = None) -> dict:
     """The shared bounded view data; the local page and the hosted snapshot consume the same cut. Without ``story``,
     the record is not narrated."""
     reviews = native_review_summaries(document)
@@ -1877,6 +1890,8 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
     if story:
         # The waits go with the story: a cut without one says nothing the lead wrote about a hold either.
         document = with_waits(with_story(document, plan.get("plan") if isinstance(plan, dict) else None))
+        # Each lane's line comes from the entries the story tells.
+        document = state_views().with_lane_lines(document)
     view = {
         "title": config["title"],
         "themeKey": theme_key,
@@ -1896,6 +1911,9 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
     if files is not None:
         # The lanes' branches, as the supervisor's pass read them beside the record: a cut made without them has none.
         data["files"] = files
+    if lane_runs is not None:
+        # The lanes' runs going now: a cut with none has no such block.
+        data["laneRuns"] = lane_runs
     if story:
         # What a closed delivery left open goes with the story too.
         data["leftOpen"] = left_open(document)
@@ -1906,12 +1924,12 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
                     operator: str | None = None, repository: Path | None = None,
                     viewer: str | None = None, program: dict | None = None, suite: dict | None = None,
-                    machine: dict | None = None) -> str:
+                    machine: dict | None = None, lane_runs: dict | None = None) -> str:
     """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
     ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
     cut takes its `view.program` from the hub's link instead."""
     data = line_map_data(document, runs, config, theme_key=theme_key, history=history, plan=plan, needs=needs,
-                         files=files, repository=repository)
+                         files=files, repository=repository, lane_runs=lane_runs)
     document, runs, reviews, view = (data[key] for key in ("document", "runs", "reviews", "view"))
     if program is not None:
         view = {**view, "program": program}
@@ -1940,6 +1958,8 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
         *([f'<script type="application/json" id="delivery-viewer">{embed({"seat": viewer})}</script>']
           if viewer is not None else []),
         *([f'<script type="application/json" id="delivery-files">{embed(files)}</script>'] if files is not None else []),
+        *([f'<script type="application/json" id="delivery-lane-runs">{embed(lane_runs)}</script>']
+          if lane_runs is not None else []),
         *([f'<script type="application/json" id="delivery-left-open">{embed(data["leftOpen"])}</script>']
           if data.get("leftOpen") is not None else []),
         # The running suite's progress is the local page's alone: its logs are paths on the lead's machine.
@@ -2030,6 +2050,7 @@ def line_map(arguments: argparse.Namespace) -> int:
                            files=read_lane_changes_block(inputs.state_directory),
                            suite=read_suite_block(inputs.state_directory, document),
                            machine=read_machine_block(inputs.state_directory),
+                           lane_runs=read_lane_runs_block(inputs.state_directory, document),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document),
                            program=program_crumb(inputs.state_directory, inputs.root, inputs.binding,
@@ -2089,6 +2110,8 @@ LIVE_SERVERS_FLAG = "DELIVERY_LIVE_SERVERS"
 PROGRAM_RECORD_BYTES = 8 * 1024 * 1024
 PROGRAM_JOURNAL_BYTES = 32 * 1024 * 1024
 PROGRAM_STORIES = 200
+# The most lane runs a line on the hub names.
+PROGRAM_RUNS = 20
 PROGRAM_TEXT = 200
 
 
@@ -2160,6 +2183,23 @@ def member_stories(folder: Path) -> list[dict]:
     return stories
 
 
+def member_runs(folder: Path) -> list[dict]:
+    """A member's lane runs going now, as the hub draws them (`program_state.runs_going`), from the record at `folder`.
+    None once it closed."""
+    journal = _bounded_text(folder / "journal.jsonl", PROGRAM_JOURNAL_BYTES) or ""
+    if f'"{program_state.RUN_STARTED}"' not in journal:
+        return []
+    entries = []
+    for line in journal.splitlines():
+        try:
+            entries.append(json.loads(line))
+        except (ValueError, RecursionError):
+            continue
+    if any(_is_object(entry) and entry.get("kind") == "delivery.closed" for entry in entries):
+        return []
+    return program_state.runs_going(folder, entries)[:PROGRAM_RUNS]
+
+
 def live_servers(given: str | None) -> dict[str, str]:
     """{resolved state directory: address} from the live servers the server says serve; empty when it says none."""
     try:
@@ -2176,7 +2216,7 @@ def live_servers(given: str | None) -> dict[str, str]:
 
 def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
     """What the hub draws for each line beyond program.json: its stories, from its record, archive or hosted copy, or a
-    card's copy of its page, and where it opens: the live server showing it (its live view, or its plan preview), when
+    card's copy of its page, the lane runs going now on a record (`runs`, left out when none goes), and where it opens: the live server showing it (its live view, or its plan preview), when
     one serves it, else the page its card names, which is newer than its row's link, else the hosted page a member from
     another repository links."""
     lines = {}
@@ -2188,7 +2228,9 @@ def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
         live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and found["source"] in (
             "record", "preview") else None
         page = (found.get("page") if carded else None) or line.get("hosted")
+        going = member_runs(Path(path)) if found["source"] == "record" and isinstance(path, str) else []
         lines[str(line["row"])] = {"stories": member_stories(Path(path)) if delivered and isinstance(path, str) else [],
+                                   **({"runs": going} if going else {}),
                                    "live": f"http://{live}/" if live else page,
                                    "opens": ("live" if found["source"] == "record" else "preview") if live
                                    else "hosted" if page else None}
@@ -2308,7 +2350,8 @@ def refreshed_program(doc: dict, now: datetime, heard: list | None = None) -> di
     as program-view last read it, and a card line from the copy of its page or its card kept beside the hub. A line
     whose folder can't be read now keeps the line program-view built, with the `stale` mark unless it closed. What an
     earlier build wrote beside a state (its flags and asks) goes. `heard`, when given, gains the times each member read
-    was heard from: a live record's list, when a copy was last read, and its last journal entry."""
+    was heard from: a live record's list, when a copy was last read, its last journal entry, and when a lane's run on it
+    last got further."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
@@ -2332,7 +2375,8 @@ def refreshed_program(doc: dict, now: datetime, heard: list | None = None) -> di
             read.append(drawn)
             continue
         if heard is not None:
-            heard.extend((facts.get("listAt") if facts.get("live") else facts.get("readAt"), facts.get("lastEntry")))
+            heard.extend((facts.get("listAt") if facts.get("live") else facts.get("readAt"), facts.get("lastEntry"),
+                          facts.get("advancedAt")))
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
         again = model.sheet_line(drawn, True)
         lines.append({**line, **again, "marks": model.keep_unlisted(line, again["marks"])})
@@ -2349,7 +2393,7 @@ PROGRAM_CARD_FILE = "card.json"
 
 def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
     """What the hub's page is drawn from, as one tag: program.json's and each record, archive and hosted line's files,
-    by size and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the
+    a record's lane-run files among them, by size and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the
     clock. The live server answers a page's check with 304 while it stands."""
     def seen(file: Path) -> list:
         try:
@@ -2364,6 +2408,9 @@ def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) 
                 and isinstance(found.get("path"), str):
             parts.extend(seen(Path(found["path"]) / name) for name in (
                 *PROGRAM_MEMBER_FILES, *((PROGRAM_CARD_FILE,) if found["source"] == "card" else ())))
+            if found["source"] == "record":
+                with contextlib.suppress(OSError):
+                    parts.extend(seen(file) for file in sorted((Path(found["path"]) / program_state.LANE_RUNS).glob("*.json")))
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:32]
 
 

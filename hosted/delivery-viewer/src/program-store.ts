@@ -28,6 +28,8 @@ export interface ProgramLine {
   followUp?: ProgramFollowUp;
   href: string | null;
   stories: unknown[];
+  /** The line's lane runs going now; absent when none goes. */
+  runs?: unknown[];
   [field: string]: unknown;
 }
 /** A closed member's follow-up: its key, how many of its pull requests merged of how many, and its state. */

@@ -620,6 +620,55 @@
               }
             }
           },
+          "runs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The line's lane runs going now: absent when none goes. A run on another machine has its story and kind alone.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "story",
+                "kind"
+              ],
+              "properties": {
+                "story": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "kind": {
+                  "enum": [
+                    "gate",
+                    "check"
+                  ]
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "done": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "check": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                },
+                "waiting": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                }
+              }
+            }
+          },
           "href": {
             "type": [
               "string",
