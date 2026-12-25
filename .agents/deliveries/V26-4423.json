@@ -355,6 +355,10 @@
         {
           "id": "v26-4458-1",
           "text": "A program with keyed and keyless member lines gets a forge snapshot that covers each keyed one."
+        },
+        {
+          "id": "v26-4458-2",
+          "text": "A program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them."
         }
       ]
     }
