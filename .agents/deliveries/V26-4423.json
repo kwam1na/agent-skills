@@ -333,6 +333,10 @@
         {
           "id": "v26-4457-2",
           "text": "The client name is the same on every machine and holds no user, host or repository name."
+        },
+        {
+          "id": "v26-4457-3",
+          "text": "A read refused with a status names that status in `program-view`'s warning."
         }
       ],
       "after": [
