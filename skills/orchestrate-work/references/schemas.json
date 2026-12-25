@@ -3816,7 +3816,7 @@
         }
       },
       "selection": {
-        "description": "Optional. lead: true lets the lead choose a candidate's checks from its diff with the state tool's select command; the runner then runs the lead's selection and alwaysRun instead of the provider's answer and fallback, while the selection is for the candidate's reviewed head. A candidate without one is checked as before. Off when absent. refusalStops: true, which needs lead: true, makes a provider that exits non-zero stop the candidate as provider_refused instead of widening to fallback: no check runs, and the candidate is held, never merged, until the lead's selection for its reviewed head lets it be checked. Off when absent. catalogue, guards and readers make the lead's selections cheaper to write: select --checks takes catalogue ids, comma-separated, as well as a JSON list of full entries; every guard is added to each lead selection; and a candidate changing a file a readers entry names gets that entry's checks. Each is optional and changes nothing when absent. readers and unread also let a base move carry a selected check's run to the new base, with no run again, when the move changed nothing the check reads (see readers and unread).",
+        "description": "Optional. lead: true lets the lead choose a candidate's checks from its diff with the state tool's select command; the runner then runs the lead's selection and alwaysRun instead of the provider's answer and fallback, while the selection is for the candidate's reviewed head. A candidate without one is checked as before. Off when absent. refusalStops: true, which needs lead: true, makes a provider that exits non-zero stop the candidate as provider_refused instead of widening to fallback: no check runs, and the candidate is held, never merged, until the lead's selection for its reviewed head lets it be checked. Off when absent. catalogue, guards and readers make the lead's selections cheaper to write: select --checks takes catalogue ids, comma-separated, as well as a JSON list of full entries; every guard is added to each lead selection; and a candidate changing a file a readers entry names gets that entry's checks. callers says how a change maps to the tests that read it, for a proposal only. Each is optional and changes nothing when absent. readers and unread also let a base move carry a selected check's run to the new base, with no run again, when the move changed nothing the check reads (see readers and unread).",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -3870,6 +3870,52 @@
                 "complete": {
                   "description": "true: paths are everything these checks read. Absent or false: a plain entry.",
                   "type": "boolean"
+                }
+              }
+            }
+          },
+          "callers": {
+            "description": "How a change in a file maps to the tests that read it, for a proposal of a candidate's checks; the runner and select never add these. A changed file that matches an entry's sources and not its tests is read by each entry it matches, and by no default rule. reference and definition are Python regular expressions matched with ^ and $ at each line. A mapping matches text, so a name in a matched file's prose or comments counts as a reference. Refused: a pattern that doesn't compile, a definition without exactly one group, and an unknown placeholder. Absent: only the default rule applies.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sources",
+                "tests",
+                "reference",
+                "definition",
+                "check"
+              ],
+              "properties": {
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/path"
+                  },
+                  "description": "Patterns for the files this entry reads changes in. At least one; checked beyond this shape."
+                },
+                "tests": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/path"
+                  },
+                  "description": "Patterns for the tests that may read them. At least one; checked beyond this shape."
+                },
+                "reference": {
+                  "description": "How a test refers to a source. {stem} stands for the changed file's name without its last extension and {path} for its path, each as written.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "definition": {
+                  "description": "How a definition is found, with one group for its name. A definition runs to the next match, and changed when its text differs.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "check": {
+                  "description": "The catalogue id of a test's check. {testStem} stands for the test file's name without its last extension and {testPath} for its path. An id the catalogue lacks is reported in the proposal.",
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             }

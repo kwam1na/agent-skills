@@ -62,6 +62,7 @@ import difflib
 import fcntl
 import collections
 import fnmatch
+import gc
 import glob
 import hashlib
 import importlib.util
@@ -84,6 +85,7 @@ import threading
 import time
 import traceback
 import types
+import typing
 import urllib.parse
 import urllib.request
 import warnings
@@ -7653,7 +7655,7 @@ def fallback_ids(c) -> list[str]:
 def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None,
                     callers=()) -> list[str]:
     """What lead-accept proposes when the lead chose nothing: the catalogue ids of the test modules the diff changes,
-    then `callers`, the modules that name what it changes (`caller_modules`), then the checks the lane named at
+    then `callers`, the tests that read what it changes (`change_readers`), then the checks the lane named at
     hand-off, each once, from the base's catalogue and the entries the candidate adds. select adds the guards and the
     readers' checks."""
     known = set(catalogue_ids(c)) | set(added or {})
@@ -7666,32 +7668,228 @@ def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, di
 CALLERS_AT_MOST = 25  # a name more test modules match is named with its count, not proposed module by module
 
 
-def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None) -> tuple[dict[str, str], list]:
-    """Decision 9: the test modules that name what the diff from `base` to `head` changes in a Python source outside
-    the test folders, as catalogue ids with why, for the lane's and the lead's proposal only; the queue's select never
-    adds them. What changes: each top-level function or class and each method whose source differs, or that was added
-    or removed; each module-level name whose value differs; each definition in the same file whose body names one of
-    those (a direct caller); and the sub-commands a changed parser line or a changed handler (`lead_assign` for
-    `lead-assign`) belongs to. A test module at `read_at` (`head` by default) reads a change when it names the changed
-    file, by its module stem as a whole word (its path holds that too), and names a changed definition as a whole word
-    or holds a changed command quoted. Returns ({id: why}, [(name, count)] for each name more than CALLERS_AT_MOST
-    modules match, which proposes none)."""
-    read_at = read_at or head
+class Caller(typing.NamedTuple):
+    """Why a test module reads a change: the changed name, or the command when `command`; the file it changes in; and
+    the module's reference to it, by its kind and line, or kind "text" for a module that doesn't parse. `entry` is the
+    selection.callers entry that found it, for a test the binding maps to the file."""
+    name: str
+    path: str
+    module: str
+    kind: str
+    line: int
+    command: bool
+    entry: str = ""
+
+    def at(self) -> str:
+        return "names" if self.kind == "text" else f"{READS_BY[self.kind]}"
+
+    def where(self) -> str:
+        return (f"{self.module} doesn't parse, so it was read as text" if self.kind == "text"
+                else f"{self.module} line {self.line}" + (f", by {self.entry}" if self.entry else ""))
+
+    def why(self) -> str:
+        what = f"the {self.name} command" if self.command else self.name
+        return f"{self.at()} {what}, which the story changes in {self.path} ({self.where()})"
+
+    def why_side(self) -> str:
+        """The reason as an integration side's, after the side's own name."""
+        what = f"the command {self.name}" if self.command else self.name
+        reader = self.module if self.entry else f"tests.{Path(self.module).stem}"
+        return f"changes {what} in {self.path}, which {reader} {self.at()} ({self.where()})"
+
+
+# How a test module refers to what a story changes, as the proposal says it.
+READS_BY = {"import": "imports", "name": "names", "patch": "patches", "command": "runs", "program": "names in a program it runs",
+            "source": "reads the source for"}
+
+
+CALLERS_SECONDS = 10  # what the patterns of one selection.callers entry may take over one set of texts
+# Matches each [pattern, text, every] job in an interpreter of its own, since a pattern that never finishes can only be
+# stopped with its process: each match's [start, end, its first group], every one or the first alone.
+TEXT_MATCHER = """import itertools, json, re, sys
+print(json.dumps([[[m.start(), m.end(), m.group(1) if m.re.groups else None]
+                   for m in itertools.islice(re.finditer(pattern, text, re.MULTILINE), None if every else 1)]
+                  for pattern, text, every in json.load(sys.stdin)]))"""
+
+
+def text_matches(jobs: list[tuple[str, str, bool]]) -> list[list] | str:
+    """What TEXT_MATCHER finds for each job, or why it found nothing for any: it was stopped, or it failed."""
+    if not jobs:
+        return []
+    try:
+        done = run([sys.executable, "-I", "-c", TEXT_MATCHER], check=False, input=json.dumps(jobs), timeout=CALLERS_SECONDS)
+    except subprocess.TimeoutExpired:
+        return f"its patterns didn't finish in {CALLERS_SECONDS} s"
+    if done.returncode != 0:
+        return f"matching its patterns failed ({(done.stderr.strip().splitlines() or ['no output'])[-1]})"
+    return json.loads(done.stdout)
+
+
+def declared_definitions(text: str, matches: list) -> dict[str, list[str]]:
+    """The text of each definition a mapping's pattern found, by name, in order; under "" what belongs to none: the text
+    above the first, and that of a match with no name. A definition starts with the line its match does, or at the match
+    itself when an earlier one starts on that line, and runs to the next one."""
+    starts: list[tuple[int, str]] = []
+    for at, end, name in matches:
+        held = text[at:end]
+        at += len(held) - len(held.lstrip())  # a pattern may begin by matching the blank lines above
+        line = text.rfind("\n", 0, at) + 1
+        starts.append((line if not starts or line > starts[-1][0] else at, name or ""))
+    found: dict[str, list[str]] = {"": [text[:starts[0][0]] if starts else text]}
+    for index, (at, name) in enumerate(starts):
+        found.setdefault(name, []).append(text[at:starts[index + 1][0] if index + 1 < len(starts) else len(text)])
+    return found
+
+
+def change_readers(c, base: str, head: str, root: Path, read_at: str | None = None,
+                   added=()) -> tuple[dict[str, Caller], list, list[str]]:
+    """The checks that read what the diff from `base` to `head` changes: `caller_modules`' for every Python source no
+    selection.callers entry matches, then what each entry finds for the sources it does (`mapped_readers`). Returns
+    ({id: Caller}, caller_modules' over-matched names, what the proposal says of the entries). `added` holds the
+    catalogue ids the candidate adds."""
+    entries = selection_of(c).get("callers") or []
+    if not entries:
+        return (*caller_modules(c, base, head, root, read_at), [])
+    tool = _validator()
+    changed = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0") if path]
+    mapped: set[str] = set()
+    found: dict[str, Caller] = {}
+    notes: list[str] = []
+    for index, entry in enumerate(entries if isinstance(entries, list) else [entries]):
+        where = f"selection.callers/{index}"
+        problems = tool.caller_entry_problems(entry)
+        if problems:
+            notes.append(f"{where} wasn't read: {'; '.join(problem.lstrip('/:') for problem in problems)}")
+            continue
+        matching = {member: [tool._binding_pattern(pattern) for pattern in entry[member]] for member in ("sources", "tests")}
+        matches = lambda member, path: any(pattern.match(path) for pattern in matching[member])
+        sources = [path for path in changed if matches("sources", path) and not matches("tests", path)]
+        if not sources:
+            continue
+        mapped |= set(sources)
+        files = git("ls-tree", "-r", "--name-only", "-z", read_at or head, cwd=root).split("\0")
+        tests = blobs_at(root, read_at or head, [path for path in files if path and matches("tests", path)])
+        callers, said = mapped_readers(tool, entry, where, sources, tests, blobs_at(root, base, sources),
+                                       blobs_at(root, head, sources), {*catalogue_ids(c), *added})
+        for name, caller in callers.items():
+            found.setdefault(name, caller)
+        notes += said
+    default, over = caller_modules(c, base, head, root, read_at, leave=frozenset(mapped))
+    return {**default, **{name: caller for name, caller in found.items() if name not in default}}, over, notes
+
+
+def mapped_readers(tool, entry: dict, where: str, sources: list[str], tests: dict[str, str], before: dict[str, str],
+                   after: dict[str, str], known: set[str]) -> tuple[dict[str, Caller], list[str]]:
+    """What one selection.callers entry finds for the changed `sources`: each test whose text the entry's `reference`
+    matches for the source and that holds, as a whole word, the name of a definition whose text differs. Returns ({its
+    check: Caller}, what the proposal says: text no definition holds, a name too many checks' tests hold, a check
+    outside `known`, or the entry unread)."""
+    notes: list[str] = []
+    unread = lambda why: ({}, [*notes, f"{where} wasn't read for {', '.join(sources)}: {why}, so it brings no test"])
+    sides = [(path, side.get(path, "")) for path in sources for side in (before, after)]
+    matched = text_matches([(tool.caller_pattern(entry["definition"]), text, True) for _, text in sides])
+    if isinstance(matched, str):
+        return unread(matched)
+    held = [declared_definitions(text, matches) for (_, text), matches in zip(sides, matched)]
+    hits: list[tuple[str, str, dict[str, int]]] = []  # a source, a test, and the changed names it holds, each where
+    for index, path in enumerate(sources):
+        old, new = held[2 * index], held[2 * index + 1]
+        names = [name for name in {**new, **old} if old.get(name) != new.get(name)]
+        if "" in names:
+            names.remove("")
+            notes.append(f"{path} changes text outside every definition {where} finds, which brings no test")
+        if not names:
+            continue
+        words = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")(?!\w)")
+        for test, text in tests.items():
+            at: dict[str, int] = {}
+            for match in words.finditer(text):
+                at.setdefault(match[0], match.start())
+            if at:
+                hits.append((path, test, {name: at[name] for name in names if name in at}))
+    matched = text_matches([(tool.caller_pattern(entry["reference"], {"stem": Path(path).stem, "path": path}), tests[test],
+                             False) for path, test, _ in hits])
+    if isinstance(matched, str):
+        return unread(matched)
+    readers: dict[tuple[str, str], list[tuple[str, str, int]]] = {}  # (source, name): each test, its check and line
+    for (path, test, at), refers in zip(hits, matched):
+        for name, start in at.items() if refers else ():
+            check = tool.caller_check(entry["check"], {"testStem": Path(test).stem, "testPath": test})
+            readers.setdefault((path, name), []).append((test, check, tests[test].count("\n", 0, start) + 1))
+    found: dict[str, Caller] = {}
+    missing: dict[str, str] = {}
+    for (path, name), reading in readers.items():
+        if len({check for _, check, _ in reading}) > CALLERS_AT_MOST:
+            notes.append(f"not proposed one by one: {name} in {path}, which {len(reading)} tests name ({where})")
+            continue
+        for test, check, line in reading:
+            if check in known:
+                found.setdefault(check, Caller(name, path, test, "name", line, False, where))
+            else:
+                missing.setdefault(check, f"{test} names {name}, which changes in {path}, but its check {check} isn't in "
+                                          f"the catalogue ({where})")
+    return found, [*notes, *missing.values()]
+
+
+def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None, *, off: frozenset = frozenset(),
+                   leave: frozenset = frozenset()) -> tuple[dict[str, Caller], list]:
+    """Decision 9: the test modules that read, through code, what the diff from `base` to `head` changes in a Python
+    source outside the test folders, as catalogue ids with why, for the lane's and the lead's proposal only; the
+    queue's select never adds them. What changes: each top-level function or class and each method whose source
+    differs, or that was added or removed; each module-level name whose value differs; each definition in the same file
+    whose body names one of those (a direct caller); and the sub-commands a changed parser line or a changed handler
+    (`lead_assign` for `lead-assign`) belongs to.
+
+    A test module at `read_at` (`head` by default) can read a change only when its text holds the changed file's stem
+    and a changed name as whole words, or a changed command quoted. Of those, it reads it when its code names the file,
+    itself or through a test helper it imports, and refers to a changed definition or runs a changed command
+    (`TestCode.reference`). A docstring, a comment or an unrelated string never counts. A module that doesn't parse is
+    read by its text alone. Returns ({id: Caller}, [(name, count)] for each name more than CALLERS_AT_MOST modules hold
+    as text, which proposes none).
+
+    `off` leaves a kind of READS_BY out, or a tightening: "reach" (any quoted command counts, run or not); and
+    "callers" (a direct caller no longer counts). The replay in docs/plans/delivery-cost/replay measures each with it.
+    `leave` holds the changed sources a selection.callers entry reads instead (`change_readers`)."""
+    with collector_paused():
+        return _caller_modules(base, head, root, read_at or head, off, leave)
+
+
+@contextlib.contextmanager
+def collector_paused():
+    """The garbage collector off for a stretch that builds many syntax trees, none of them garbage: each pass over them
+    costs more than the reading does."""
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was:
+            gc.enable()
+
+
+def _caller_modules(base: str, head: str, root: Path, read_at: str, off: frozenset,
+                    leave: frozenset) -> tuple[dict[str, Caller], list]:
     paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
              if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
-    found: dict[str, str] = {}
+    found: dict[str, Caller] = {}
     over: list[tuple[str, int]] = []
     texts: dict[str, str] | None = None
+    code: TestCode | None = None
     for path in paths:
+        if path in leave:
+            continue
         names, commands = changed_names(git("show", f"{base}:{path}", cwd=root, check=False),
-                                        git("show", f"{head}:{path}", cwd=root, check=False))
+                                        git("show", f"{head}:{path}", cwd=root, check=False),
+                                        callers="callers" not in off)
         names = [name for name in names if name != "main" and not (name.startswith("__") and name.endswith("__"))]
         if not (names or commands):
             continue
         if texts is None:  # every test module, read once: a fixed-string grep for many names is slow on large files
-            texts = blobs_at(root, read_at, [module for module in git("ls-tree", "-r", "--name-only", read_at, "--",
-                                                                     "tests", cwd=root).splitlines()
-                                             if re.fullmatch(r"tests/test_\w+\.py", module)])
+            files = [file for file in git("ls-tree", "-r", "--name-only", read_at, cwd=root).splitlines()
+                     if file.endswith(".py")]
+            helpers = blobs_at(root, read_at, [file for file in files if file.startswith("tests/")])
+            texts = {file: text for file, text in helpers.items() if re.fullmatch(r"tests/test_\w+\.py", file)}
+            code = TestCode(helpers, files, paths, lambda file: blobs_at(root, read_at, [file]).get(file, ""))
         stem = re.compile(rf"\b{re.escape(Path(path).stem)}\b")
         words = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")\b"
                            if names else r"(?!)")
@@ -7708,11 +7906,862 @@ def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = No
             if len(hits) > CALLERS_AT_MOST:
                 over.append((name, len(hits)))
                 continue
-            why = (f"holds {name}, a command the story changes in {path}" if name.startswith('"')
-                   else f"names {name}, which the story changes in {path}")
             for module in hits:
-                found.setdefault(f"tests.{Path(module).stem}", why)
+                check = f"tests.{Path(module).stem}"
+                if check in found:
+                    continue
+                read = code.reference(module, path, name.strip('"'), name.startswith('"'), off)
+                if read:
+                    found[check] = Caller(name, path, module, *read, name.startswith('"'))
     return found, over
+
+
+def walked(node, parent: dict | None = None) -> list:
+    """Every node of a syntax tree from `node`, as ast.walk gives them, at a fraction of its time on a large file; with
+    each one's parent put in `parent` when it is given."""
+    found = [node]
+    for at in found:
+        for field in at._fields:
+            held = getattr(at, field, None)
+            children = [child for child in held if isinstance(child, ast.AST)] if type(held) is list else (
+                [held] if isinstance(held, ast.AST) else ())
+            found += children
+            if parent is not None:
+                for child in children:
+                    parent[child] = at
+    return found
+
+
+def names_read(node) -> set[str]:
+    """Every name in an expression."""
+    if type(node) is ast.Name:
+        return {node.id}
+    return set() if type(node) is ast.Constant else {held.id for held in walked(node) if type(held) is ast.Name}
+
+
+class TestFile:
+    """One test file's code, walked once: what each reference, call and binding needs to be found by name. `tree` is
+    None when it doesn't parse. A scope is the outermost function a node sits in, or None at module level."""
+
+    def __init__(self, path: str, text: str) -> None:
+        self.path = path
+        self.parent: dict = {}
+        self.scope: dict = {}
+        self.strings: dict[str, list] = {}  # by value; docstrings left out
+        self.attributes: dict[str, list] = {}
+        self.loads: dict[tuple, list] = {}  # (name, scope): where it is read
+        self.keywords: dict[str, list] = {}
+        self.calls: dict[str, list] = {}  # by the last name of what is called
+        self.within: dict = {}  # a call or a return: the functions it sits in, outermost first
+        self.values: dict = {}  # a value: the keys it is bound to
+        self.binds: list[tuple[tuple, object, object]] = []  # (("name", id, scope) or ("attr", name), value, scope)
+        self.own: set[tuple] = set()  # (name, scope) of what a function is given or binds, which hides a module's name
+        self.defs: dict[str, list] = {}
+        self.imports: dict[tuple, tuple[str, str | None]] = {}  # (name bound, scope): (module, name imported)
+        self.imported: list[tuple[str, str | None, int]] = []
+        self.stars: list[str] = []
+        self.programs: set[str] = set()  # the names of the programs that look a definition up by its name
+        self.scopes: dict[str, list] = {}  # a name: the scopes that read it
+        self.given: dict = {}  # a function: the names that hold what it was given, once asked
+        self.returned: dict = {}  # a function: whether it gives back what it was given, once asked
+        self.asks: set = set()  # the calls handed one of those programs
+        self.aliases: dict[str, list] = {}  # a name bound to a function: the functions, as written
+        self.bound_as: dict[str, set[str]] = {}  # a function's name: the names bound to it
+        self.handed: dict = {}  # a call: the names it hands on, once asked
+        self.around: dict = {}  # a node: the values, calls and return it is part of, once asked
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                self.tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            self.tree = None
+            return
+        functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+        docs, added = set(), []
+        stack = [(self.tree, None, ())]
+        while stack:
+            node, scope, within = stack.pop()
+            kind = type(node)
+            if kind is ast.Constant:
+                if isinstance(node.value, str) and node not in docs:
+                    self.strings.setdefault(node.value, []).append(node)
+                    self.scope[node] = scope
+                continue
+            if kind is ast.Name:
+                if type(node.ctx) is ast.Load:
+                    self.loads.setdefault((node.id, scope), []).append(node)
+                elif scope is not None:
+                    self.own.add((node.id, scope))
+                self.scope[node] = scope
+                continue
+            if kind is ast.Attribute:
+                self.attributes.setdefault(node.attr, []).append(node)
+                self.scope[node] = scope
+            elif kind is ast.Call:
+                self.calls.setdefault(last_name(node.func), []).append(node)
+                self.within[node] = within
+                if type(node.func) is ast.Attribute and node.func.attr in ADDS:
+                    added.append((node, scope))
+            elif kind is ast.Lambda:
+                within = (*within, node)
+            elif kind is ast.Return:
+                self.within[node] = within
+            elif kind is ast.keyword:
+                if node.arg:
+                    self.keywords.setdefault(node.arg, []).append(node)
+            elif kind in (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module):
+                first = node.body[0] if node.body else None
+                if type(first) is ast.Expr and type(first.value) is ast.Constant:
+                    docs.add(first.value)
+                if kind is not ast.Module:
+                    self.defs.setdefault(node.name, []).append(node)
+                if kind in functions:
+                    scope, within = scope or node, (*within, node)
+                    spec = node.args
+                    given = [*spec.posonlyargs, *spec.args]
+                    self.own |= {(arg.arg, scope) for arg in [*given, *spec.kwonlyargs,
+                                                              *filter(None, (spec.vararg, spec.kwarg))]}
+                    for arg, value in [*zip(given[len(given) - len(spec.defaults):], spec.defaults),
+                                       *((a, v) for a, v in zip(spec.kwonlyargs, spec.kw_defaults) if v)]:
+                        self.binds.append((("name", arg.arg, scope), value, scope))
+            elif kind is ast.Assign:
+                for target in node.targets:
+                    self._bind(target, node.value, scope, node)
+            elif kind in (ast.AnnAssign, ast.AugAssign, ast.NamedExpr):
+                if node.value is not None:
+                    self._bind(node.target, node.value, scope, node)
+            elif kind in (ast.For, ast.AsyncFor, ast.comprehension):
+                self._bind(node.target, node.iter, scope, node)
+            elif kind is ast.withitem:
+                if node.optional_vars is not None:
+                    self._bind(node.optional_vars, node.context_expr, scope, node)
+            elif kind is ast.Import:
+                for alias in node.names:
+                    self.imports[(alias.asname or alias.name.partition(".")[0], scope)] = (alias.name, None)
+                    self.imported.append((alias.name, None, node.lineno))
+            elif kind is ast.ImportFrom:
+                module = "." * node.level + (node.module or "")
+                for alias in node.names:
+                    if alias.name == "*":
+                        self.stars.append(module)
+                    self.imports[(alias.asname or alias.name, scope)] = (module, alias.name)
+                    self.imported.append((module, alias.name, node.lineno))
+            for field in node._fields:
+                held = getattr(node, field, None)
+                for child in held if type(held) is list else (held,):
+                    if isinstance(child, ast.AST) and child._fields:  # a context or an operator holds nothing
+                        self.parent[child] = node
+                        stack.append((child, scope, within))
+        for node, scope in added:
+            for target in bound_in(node.func.value):
+                if type(target) is ast.Name and (target.id, scope) not in self.own:
+                    scope = None
+                for value in node.args:
+                    self.binds.append((("name", target.id, scope) if type(target) is ast.Name else ("attr", target.attr),
+                                       value, scope))
+        for name, scope in self.loads:
+            self.scopes.setdefault(name, []).append(scope)
+        for key, value, _ in self.binds:
+            self.values.setdefault(value, []).append(key)
+            if type(value) in (ast.Name, ast.Attribute, ast.Lambda) and type(self.parent.get(value)) in (
+                    ast.Assign, ast.AnnAssign, ast.NamedExpr):
+                self.aliases.setdefault(key[1], []).append(value)
+                if type(value) is not ast.Lambda:
+                    self.bound_as.setdefault(last_name(value), set()).add(key[1])
+            if type(value) is ast.Constant and isinstance(value.value, str) and "getattr(" in value.value:
+                self.programs.add(key[1])
+        for (name, _), nodes in self.loads.items() if self.programs else ():
+            for node in nodes if name in self.programs else ():
+                while node is not None:
+                    above = self.parent.get(node)
+                    if type(above) is ast.Call and node is not above.func:
+                        self.asks.add(above)
+                    node = above
+
+    def _bind(self, target, value, scope, statement) -> None:
+        for node in bound_in(target):
+            if type(node) is ast.Name:
+                self.binds.append((("name", node.id, scope), value, scope))
+                if scope is None and type(self.parent.get(statement)) is ast.ClassDef:
+                    self.binds.append((("attr", node.id), value, scope))
+            elif type(node) is ast.Attribute:
+                self.binds.append((("attr", node.attr), value, scope))
+
+
+def bound_in(target) -> list:
+    """What an assignment target binds: its names and attributes, and what an item is put in."""
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [held for child in target.elts for held in bound_in(child)]
+    if isinstance(target, (ast.Starred, ast.Subscript)):
+        return bound_in(target.value)
+    return [target] if isinstance(target, (ast.Name, ast.Attribute)) else []
+
+
+# A call that puts what it is given in the object it is called on.
+ADDS = {"append", "extend", "insert", "add", "update", "appendleft", "setdefault"}
+
+
+def last_name(func) -> str:
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def root_of(node):
+    """The name an expression starts from: `a` in `a.b(c).d[0]`, or None."""
+    while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node if isinstance(node, ast.Name) else None
+
+
+class TestCode:
+    """The code of the test folder at one commit, for `caller_modules`: whether a test module's code names a source,
+    itself or through the test helpers it imports, and how it refers to a definition or runs a command.
+
+    Nothing here runs the tests, so a doubt is settled for the reference: an object this can't place may be the tool.
+    An attribute is another object's only when the object is known to be: the module's own, a library's, or another
+    source's that defines the name itself."""
+
+    # A call that hands its arguments on unchanged, for following a path or a command through it.
+    HANDS_ON = {"str", "Path", "fspath", "join", "joinpath", "resolve", "absolute", "with_name", "list", "tuple", "set",
+                "sorted", "reversed", "iter", "enumerate", "zip", "chain", "product", "dict", "items", "keys", "values",
+                "copy", "deepcopy", "cycle", "partial", "param"}
+    LOADS = {"module_from_spec", "spec_from_file_location", "import_module", "__import__", "SourceFileLoader",
+             "load_module", "run_path", "reload"}
+    PATCHES = {"object", "multiple", "patch", "getattr", "setattr", "hasattr", "delattr", "attrgetter", "methodcaller",
+               "dict"}
+    ARGUMENTS = {None, "args", "argv", "command", "name", "names", "input"}  # the keywords that carry what is handed on
+    # A call given the tool's path that doesn't run it.
+    NOT_RUN = HANDS_ON | LOADS | PATCHES | {"open", "isinstance", "print", "len", "replace", "write_text", "read_text",
+                                            "index", "count", "startswith", "endswith", "exists", "subTest", "dumps",
+                                            "loads", "relative_to", "copy2", "copytree", "symlink_to"}
+
+    def __init__(self, texts: dict[str, str], files: list[str], changed: list[str], read: Callable[[str], str]) -> None:
+        self.texts, self.read = texts, read
+        self.sources: dict[str, list[str]] = {}  # the repository's own modules outside the tests, by stem
+        for file in dict.fromkeys([*changed, *files]):  # what changes is one wherever it is, moved or deleted included
+            if file not in texts and (file in changed or not file.startswith(".")):  # an installed copy is none
+                self.sources.setdefault(Path(file).stem, []).append(file)
+        self.files: dict[str, TestFile] = {}
+        self.helpers: dict[tuple, str | None] = {}
+        self.closures: dict[str, list[str]] = {}
+        self.named: dict[str, set[str]] = {}
+        self.programs: dict[str, list[tuple[int, str]]] = {}
+        self.names: dict[str, dict] = {}
+        self.attrs: dict[str, dict] = {}
+        self.facts: dict[str, dict[str, set]] = {}
+        self.settled: set[str] = set()
+        self.holders: dict[tuple, list] = {}  # (a test file, a name): the functions it may be there, as (file, name)
+        self.seen_by: dict[str, list[str]] = {}  # a test file: the files that import it, to any depth, and itself
+        self.read_in: dict[str, list] = {}  # a test file: each source whose text it reads, with the function it does in
+        self.passed_on: dict[str, set[str]] = {}  # a source: every name it imports from another
+
+    # -- files ------------------------------------------------------------------------------------------
+
+    def file(self, path: str) -> TestFile:
+        if path not in self.files:
+            self.files[path] = TestFile(path, self.texts[path])
+        return self.files[path]
+
+    def helper(self, path: str, module: str, name: str | None) -> str | None:
+        """The test file `path` imports as `module`, or as `name` from it; None for anything else."""
+        key = path.rpartition("/")[0], module, name
+        if key not in self.helpers:
+            self.helpers[key] = self._helper(*key)
+        return self.helpers[key]
+
+    def _helper(self, held: str, module: str, name: str | None) -> str | None:
+        folder = tuple(filter(None, held.split("/")))
+        level = len(module) - len(module.lstrip("."))
+        parts = tuple(filter(None, module.strip(".").split(".")))
+        starts = [folder[:len(folder) - level + 1]] if level else [(), ("tests",), folder]
+        for start in starts:
+            for tail in ([(*parts, name)] if name else []) + [parts]:
+                for at in ("/".join((*start, *tail)) + ".py", "/".join((*start, *tail, "__init__.py"))):
+                    if tail and at in self.texts:
+                        return at
+        return None
+
+    def closure(self, path: str) -> list[str]:
+        """The file and every test helper it imports, to any depth."""
+        if path not in self.closures:
+            found, waiting = [], [path]
+            while waiting:
+                at = waiting.pop()
+                if at in found:
+                    continue
+                found.append(at)
+                waiting += [held for module, name, _ in self.file(at).imported if (held := self.helper(at, module, name))]
+            self.closures[path] = found
+        return self.closures[path]
+
+    def names_in(self, path: str) -> set[str]:
+        """Every module name the file's own code can name a source by: its imports, its strings that are a path or a
+        dotted name, and its identifiers."""
+        if path not in self.named:
+            file, found, programs = self.file(path), set(), []
+            for module, name, _ in file.imported:
+                found |= {*module.split("."), name or ""}
+            for value, nodes in file.strings.items():
+                if len(value) < 300 and re.fullmatch(r"[\w./{}*-]+", value):
+                    found |= set(re.split(r"[./]", value))
+                else:
+                    for held in re.finditer(r"\b\w+\.py\b|\bimport \w+|\bfrom [\w.]+ import [\w, ]+", value):
+                        found |= set(re.findall(r"\w+", held[0]))
+                    if "import " in value:
+                        programs += [(node.lineno, value) for node in nodes]
+            found |= {name for name, _ in file.loads} | set(file.attributes)
+            self.named[path], self.programs[path] = found, programs
+        return self.named[path]
+
+    # -- where an object comes from ---------------------------------------------------------------------
+
+    def origin(self, path: str, node, depth: int = 0) -> set[tuple[str, str]]:
+        """Which sources an expression comes from, as (how, stem): a "path" naming the file, its "module" loaded or
+        imported, or a "part" of the module."""
+        if node is None or depth > 40:
+            return set()
+        file, kind = self.files[path], type(node)
+        again = lambda child: self.origin(path, child, depth + 1)
+        if kind is ast.Constant:
+            found = (re.search(r"(?:^|[/\s])([\w-]+)\.py$", node.value)
+                     if isinstance(node.value, str) and node.value.rstrip().endswith(".py") else None)
+            return {("path", found[1])} if found and found[1] in self.sources else set()
+        if kind is ast.Name:
+            scope, held = file.scope.get(node), self.names[path]
+            found = held.get((node.id, scope), set())
+            bound = file.imports.get((node.id, scope))
+            if not bound and (node.id, scope) not in file.own:
+                found = found | held.get((node.id, None), set())
+                bound = file.imports.get((node.id, None))
+            return found | (self.import_origin(path, *bound) if bound else set())
+        if kind is ast.Attribute:
+            held = self.alias(path, node.value)
+            if held:
+                return self.held_by(held, node.attr)
+            base = again(node.value)
+            if any(how != "path" for how, _ in base):
+                return {("module", node.attr)} if node.attr in self.sources else {("part", stem) for how, stem in base}
+            found = set()
+            for at in self.closures[path]:
+                found |= self.attrs[at].get(node.attr, set())
+            return found or ({("path", stem) for _, stem in base} if node.attr in self.HANDS_ON | {"parent"} else set())
+        if kind is ast.Call:
+            last = last_name(node.func)
+            given = [*node.args, *(keyword.value for keyword in node.keywords)]
+            if last in self.LOADS or last in self.HANDS_ON:
+                found = set().union(*map(again, given)) if given else set()
+                if isinstance(node.func, ast.Attribute) and last in self.HANDS_ON:
+                    found |= again(node.func.value)
+                if last in self.LOADS:
+                    found = {("module", stem) for _, stem in found} | {
+                        ("module", arg.value.rpartition(".")[2]) for arg in given if isinstance(arg, ast.Constant)
+                        and isinstance(arg.value, str) and arg.value.rpartition(".")[2] in self.sources}
+                return found
+            base = again(node.func)
+            if any(how != "path" for how, _ in base):
+                return {("part", stem) for _, stem in base}
+            found, loads = set(), False
+            for at, name in self.functions(path, node.func):
+                facts = self.facts[at].get(name, set())
+                found |= {fact[1] for fact in facts if fact[0] == "returns"}
+                loads |= ("loads",) in facts
+                if given and any(self.returns_given(at, node) for node in self.files[at].defs.get(name, ())):
+                    found |= {(how, stem) for arg in given for how, stem in again(arg) if how == "path"}
+            if loads:
+                found |= {("module", stem) for arg in given for _, stem in again(arg)} | {
+                    ("module", arg.value) for arg in given if isinstance(arg, ast.Constant) and arg.value in self.sources}
+            return found
+        module = ({("path", held) for held in self.run_as_module(node.elts)}
+                  if kind in (ast.List, ast.Tuple) and "-m" in file.strings else set())
+        if kind in (ast.BinOp, ast.JoinedStr, ast.FormattedValue, ast.List, ast.Tuple, ast.Set, ast.Starred, ast.IfExp,
+                    ast.BoolOp, ast.Subscript, ast.Dict, ast.NamedExpr, ast.Await):
+            return set().union(*map(again, (child for child in ast.iter_child_nodes(node)
+                                            if isinstance(child, ast.expr))), module)
+        return set()
+
+    def run_as_module(self, given: list) -> set[str]:
+        """The source some arguments run by its dotted name, as `python -m tools.app` does."""
+        said = [held.value if type(held) is ast.Constant else None for held in given]
+        return {name.rpartition(".")[2] for option, name in zip(said, said[1:])
+                if option == "-m" and isinstance(name, str)} & set(self.sources)
+
+    def import_origin(self, path: str, module: str, name: str | None) -> set[tuple[str, str]]:
+        held = self.helper(path, module, name)
+        if held is not None:
+            if name is None or self.helper(path, module, None) != held:
+                return set()  # the helper itself
+            return self.held_by(held, name)
+        if name is not None and name in self.sources:
+            return {("module", name)}
+        last = module.rpartition(".")[2]
+        return {("module" if name is None else "part", last)} if last in self.sources else set()
+
+    def held_by(self, helper: str, name: str) -> set[tuple[str, str]]:
+        """Where a test helper's module-level name comes from."""
+        if helper not in self.names:
+            return set()
+        bound = self.files[helper].imports.get((name, None))
+        return self.names[helper].get((name, None), set()) | (self.import_origin(helper, *bound) if bound else set())
+
+    def alias(self, path: str, node) -> str | None:
+        """The test helper a name is, when it is imported as a module; None for anything else."""
+        if type(node) is not ast.Name:
+            return None
+        file = self.files[path]
+        module, name = file.imports.get((node.id, file.scope.get(node))) or file.imports.get((node.id, None)) or ("", None)
+        held = self.helper(path, module, name) if module else None
+        return held if held and (name is None or self.helper(path, module, None) != held) else None
+
+    def functions(self, path: str, func) -> list[tuple[str, str]]:
+        """The test functions a call may reach, as (file, name): its own or an imported one by its name, and any the
+        file or its helpers define for an attribute."""
+        file = self.files[path]
+        if isinstance(func, ast.Name):
+            bound = file.imports.get((func.id, file.scope.get(func))) or file.imports.get((func.id, None))
+            if bound:
+                held = self.helper(path, *bound)
+                return [(held, bound[1] or func.id)] if held and held in self.facts else []
+            return [(path, func.id)] if func.id in file.defs or func.id in file.aliases else []
+        root = root_of(func)
+        if isinstance(func, ast.Attribute) and not (root is func.value and self.library(path, root)):
+            held = self.holders.get((path, func.attr))
+            if held is None:
+                held = self.holders[path, func.attr] = [
+                    (at, func.attr) for at in self.closures[path]
+                    if func.attr in self.files[at].defs or func.attr in self.files[at].aliases]
+            return held
+        return []
+
+    def entries(self, path: str, func) -> list[tuple[str, object]]:
+        """Each `main` a call may reach, as (file, the object it is on or the name it was imported as): called by that
+        name, imported as another, or bound to one."""
+        if last_name(func) == "main":
+            return [(path, func if isinstance(func, ast.Name) else func.value)]
+        file, last = self.files[path], last_name(func)
+        if isinstance(func, ast.Name):
+            bound = file.imports.get((func.id, file.scope.get(func))) or file.imports.get((func.id, None))
+            if bound:
+                return [(path, func)] if bound[1] == "main" else []
+        elif not isinstance(func, ast.Attribute):
+            return []
+        return [(at, value if isinstance(value, ast.Name) else value.value)
+                for at in (self.closures[path] if isinstance(func, ast.Attribute) else (path,))
+                if last in self.files[at].bound_as.get("main", ()) for value in self.files[at].aliases[last]
+                if not isinstance(value, ast.Lambda) and last_name(value) == "main"]
+
+    def settle(self, path: str) -> None:
+        """Work out, for the file and its helpers together, where each name comes from and which test functions run a
+        source, patch or look up a definition. It starts at what names a source, and follows each finding to what
+        reads it until nothing changes, so code that touches no source costs nothing."""
+        wanted = [at for at in self.closure(path) if at not in self.settled]
+        for at in wanted:
+            self.closure(at)
+            self.names_in(at)
+            self.names[at], self.attrs[at], self.facts[at] = {}, {}, {}
+            for held in self.closures[at]:
+                self.seen_by.setdefault(held, []).append(at)
+        waiting: dict[tuple[str, object], None] = {}  # what to look at, each once however many findings reach it
+        for at in wanted:
+            file = self.files[at]
+            for value, nodes in file.strings.items():
+                if value.endswith(".py") or value == "-m":
+                    self.look(at, nodes, waiting)
+            for name in file.programs:
+                self.look(at, self.read_as(at, name, None), waiting)
+            for (name, scope), bound in file.imports.items():
+                if self.helper(at, *bound) or self.import_origin(at, *bound):  # a helper settled earlier says nothing more
+                    self.look(at, self.read_as(at, name, scope), waiting)
+            mains = {name for held in self.closures[at] for name in self.files[held].bound_as.get("main", ())}
+            mains |= {name for (name, _), (_, imported) in file.imports.items() if imported == "main"}
+            for name in {"main", *mains, *self.PATCHES, *self.LOADS}:
+                self.look(at, [call for call in file.calls.get(name, ()) if name not in self.PATCHES
+                               or self.patching(call)], waiting)
+            for held in self.closures[at]:  # what an earlier module's helpers were found to be
+                if held in self.settled:
+                    for name, facts in list(self.facts[held].items()):
+                        self.look(at, file.calls.get(name, ()), waiting)
+                        for other in file.bound_as.get(name, ()):
+                            self.note(at, other, set(facts), waiting)
+                    for name in self.attrs[held]:
+                        self.look(at, file.attributes.get(name, ()), waiting)
+        later: dict[tuple[str, object], None] = {}  # the calls and returns, read once the bindings are settled
+        while waiting or later:
+            if not waiting:
+                for at, node in later:
+                    within = self.files[at].within[node]
+                    if type(node) is ast.Call:
+                        self.learn(at, node, within, waiting)
+                    elif type(within[-1]) is not ast.Lambda:
+                        self.note(at, within[-1].name,
+                                  {("returns", origin) for origin in self.origin(at, node.value)}, waiting)
+                later = {}
+            now, waiting = waiting, {}
+            for at, node in now:
+                file = self.files[at]
+                if file.within.get(node) and (type(node) is ast.Call or node.value is not None):
+                    later[at, node] = None
+                for key in file.values.get(node, ()):
+                    held = (self.attrs[at].setdefault(key[1], set()) if key[0] == "attr"
+                            else self.names[at].setdefault(key[1:], set()))
+                    found = self.origin(at, node)
+                    if found <= held:
+                        continue
+                    held |= found
+                    if key[0] == "attr":
+                        for to in self.seen_by[at]:
+                            self.look(to, self.files[to].attributes.get(key[1], ()), waiting)
+                        continue
+                    self.look(at, self.read_as(at, *key[1:]), waiting)
+                    for to in self.seen_by[at] if key[2] is None else ():
+                        for (name, scope), (_, imported) in self.files[to].imports.items() if to != at else ():
+                            if imported == key[1]:
+                                self.look(to, self.read_as(to, name, scope), waiting)
+                        if to != at:
+                            self.look(to, [read for read in self.files[to].attributes.get(key[1], ())
+                                           if self.alias(to, read.value) == at], waiting)
+        self.settled |= set(wanted)
+
+    def look(self, path: str, nodes, waiting: dict) -> None:
+        """Put what each node is part of on the list to look at: each value bound to a name, each call and the return
+        it sits in, up to its statement."""
+        file = self.files[path]
+        for node in nodes:
+            if node not in file.around:
+                held, at = [], node
+                while at is not None:
+                    if at in file.values or type(at) in (ast.Call, ast.Return):
+                        held.append((path, at))
+                    if isinstance(at, ast.stmt):
+                        break
+                    at = file.parent.get(at)
+                file.around[node] = held
+            for at in file.around[node]:
+                waiting[at] = None
+
+    def read_as(self, path: str, name: str, scope) -> list:
+        """Where a file reads a name bound in `scope`: everywhere it isn't hidden, for a module-level one."""
+        file = self.files[path]
+        if scope is not None:
+            return file.loads.get((name, scope), [])
+        return [node for held in file.scopes.get(name, ()) if held is None or (name, held) not in file.own
+                for node in file.loads[(name, held)]]
+
+    def note(self, path: str, name: str, found: set, waiting: dict) -> None:
+        """Keep what a test function is found to do, and look again at every call that may reach it."""
+        held = self.facts[path].setdefault(name, set())
+        if not found <= held:
+            held |= found
+            for at in self.seen_by[path]:
+                self.look(at, self.files[at].calls.get(name, ()), waiting)
+                for other in self.files[at].bound_as.get(name, ()):  # a name bound to the function does what it does
+                    self.note(at, other, found, waiting)
+
+    def learn(self, path: str, call, functions: tuple, waiting: dict) -> None:
+        """What a call says of the functions it sits in: one that hands on what it was given does what the call does."""
+        file = self.files[path]
+        if call not in file.handed:
+            values = [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg in self.ARGUMENTS)]
+            file.handed[call] = set().union(*map(names_read, values)) if values else set()
+        handed, program = file.handed[call], call in file.asks
+        loads = {("loads",)} if last_name(call.func) in self.LOADS else set()
+        carry = {function for function in functions if handed & self.given(path, function)} if handed else set()
+        found = self.does(path, call) | loads if carry or loads else set()
+        for function in functions if found or program else ():
+            does = {("looks up",)} if program else set()
+            if loads or function in carry:
+                does |= found
+            names = [key[1] for key in file.values.get(function, ())] if type(function) is ast.Lambda else [function.name]
+            for name in names if does else ():
+                self.note(path, name, does, waiting)
+
+    def returns_given(self, path: str, function) -> bool:
+        """Whether a test function gives back something built from what it was given."""
+        file = self.files[path]
+        if function not in file.returned:
+            file.returned[function] = not isinstance(function, ast.ClassDef) and any(
+                type(node) is ast.Name and node.id in self.given(path, function) for held in walked(function)
+                if type(held) is ast.Return and held.value is not None for node in walked(held.value))
+        return file.returned[function]
+
+    def given(self, path: str, function) -> set[str]:
+        """The names in a function that hold something it was given, itself or in a value built from it."""
+        file = self.files[path]
+        if function not in file.given:
+            spec = function.args
+            given = {arg.arg for arg in [*spec.posonlyargs, *spec.args, *spec.kwonlyargs,
+                                         *filter(None, (spec.vararg, spec.kwarg))]} - {"self", "cls"}
+            nodes = walked(function) if given else ()
+            held = [(node.targets, node.value) for node in nodes if type(node) is ast.Assign]
+            held += [([node.target], node.iter) for node in nodes if type(node) in (ast.For, ast.comprehension)]
+            held += [([node.target], node.value) for node in nodes
+                     if type(node) in (ast.AnnAssign, ast.AugAssign, ast.NamedExpr) and node.value is not None]
+            held += [([node.func.value], value) for node in nodes if type(node) is ast.Call
+                     and type(node.func) is ast.Attribute and node.func.attr in ADDS for value in node.args]
+            built = [(set().union(*map(names_read, targets)), names_read(value)) for targets, value in held]
+            for _ in range(3):
+                for bound, read in built:
+                    if read & given:
+                        given |= bound
+            file.given[function] = given
+        return file.given[function]
+
+    def does(self, path: str, call) -> set[tuple]:
+        """What a call does with what it is given: ("runs", stem) a source, ("patches",) or ("looks up",) a
+        definition by its name."""
+        last = last_name(call.func)
+        # A source's `main` handed over with its arguments, to a thread or an assertion, runs as a call of it does. One
+        # this can't place doesn't count here: it is most often a folder.
+        handed = [value for value in [*call.args, *(keyword.value for keyword in call.keywords)]
+                  if type(value) in (ast.Name, ast.Attribute)]
+        found = {fact for value in handed for fact in self.enters(path, value) if fact[1] != "*"}
+        if last.startswith("assert"):
+            return found
+        if last in self.PATCHES and self.patching(call):
+            return {("patches",)}
+        found |= self.enters(path, call.func)
+        if last == "main":
+            return found
+        for at, name in self.functions(path, call.func):
+            found |= {fact for fact in self.facts[at].get(name, ()) if fact[0] in ("runs", "patches", "looks up")}
+        if last not in self.NOT_RUN:
+            if "-m" in self.files[path].strings:
+                found |= {("runs", stem) for stem in self.run_as_module(call.args)}
+            for value in [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg in (None, "args", "argv"))]:
+                found |= {("runs", stem) for how, stem in self.origin(path, value) if how == "path"}
+        return found
+
+    def enters(self, path: str, func) -> set[tuple]:
+        """The sources whose `main` an expression is, as ("runs", stem): "*" for one this can't place."""
+        found = set()
+        for at, node in self.entries(path, func):
+            ran, root = self.origin(at, node), root_of(node)
+            if ran:
+                found |= {("runs", stem) for _, stem in ran}
+            elif root is None or not self.library(at, root):
+                found.add(("runs", "*"))
+        return found
+
+    @staticmethod
+    def patching(call) -> bool:
+        last, func = last_name(call.func), call.func
+        if last in ("object", "multiple", "dict"):
+            return isinstance(func, ast.Attribute) and last_name(func.value) == "patch"
+        return True
+
+    def library(self, path: str, root) -> bool:
+        """Whether a name is imported from outside the repository."""
+        file = self.files[path]
+        bound = file.imports.get((root.id, file.scope.get(root))) or file.imports.get((root.id, None))
+        return bool(bound) and self.helper(path, *bound) is None and not self.import_origin(path, *bound)
+
+    # -- references -------------------------------------------------------------------------------------
+
+    def reference(self, module: str, source: str, name: str, command: bool, off: frozenset) -> tuple[str, int] | None:
+        """How `module` refers to `name`, a definition or a command that changes in `source`, as (kind, line): its
+        first reference, or None when its code has none. ("text", 0) when it doesn't parse."""
+        if self.file(module).tree is None:
+            return "text", 0
+        stem = Path(source).stem
+        if not any(stem in self.names_in(at) for at in self.closure(module) if self.file(at).tree is not None):
+            return None
+        self.settle(module)
+        found = self.commands(module, stem, name, off) if command else self.definitions(module, stem, name)
+        if "program" not in off:
+            found += self.in_programs(module, stem, name, command, off)
+        if "source" not in off:
+            found += self.in_source(module, stem, name, command)
+        return min(((kind, line) for kind, line in found if kind not in off), key=lambda at: at[1], default=None)
+
+    def definitions(self, path: str, stem: str, name: str) -> list[tuple[str, int]]:
+        file, found = self.files[path], []
+        for module, imported, line in file.imported:
+            if imported == name and ("part", stem) in self.import_origin(path, module, name) or (
+                    imported in (name, "*") and module.rpartition(".")[2] == stem):
+                found.append(("import", line))
+        if any(module.rpartition(".")[2] == stem for module in file.stars):
+            found += [("name", node.lineno) for (held, _), nodes in file.loads.items() if held == name for node in nodes]
+        found += [("name", node.lineno) for node in file.attributes.get(name, ())
+                  if not self.elsewhere(path, node.value, stem, name)]
+        for node in file.keywords.get(name, ()):
+            call = file.parent.get(node)
+            if isinstance(call, ast.Call) and self.patches(path, call, stem, name):
+                found.append(("patch", node.value.lineno))
+        for value, nodes in file.strings.items():
+            if value == name:
+                for node in nodes:
+                    held = file.parent.get(node)
+                    if type(held) is ast.Subscript and node is held.slice and any(
+                            how == "module" and at == stem for how, at in self.origin(path, held.value)):
+                        found.append(("name", node.lineno))
+                    for call in self.reached(path, node):
+                        did = self.does(path, call)
+                        if ("patches",) in did and (last_name(call.func) not in self.PATCHES
+                                                    or self.patches(path, call, stem, name)):
+                            found.append(("patch", node.lineno))
+                        elif ("looks up",) in did and node in call.args:
+                            found.append(("name", node.lineno))
+            elif value == f".{name}" or value.endswith(f".{name}") and stem in value.split("."):  # or its last part
+                found += [("patch", node.lineno) for node in nodes for call in self.reached(path, node)
+                          if ("patches",) in self.does(path, call)]
+        return found
+
+    def patches(self, path: str, call, stem: str, name: str) -> bool:
+        """Whether a patching call's object can be the source's."""
+        return (last_name(call.func) in self.PATCHES and self.patching(call)
+                and (not call.args or isinstance(call.args[0], ast.Constant)
+                     or not self.elsewhere(path, call.args[0], stem, name)))
+
+    def commands(self, path: str, stem: str, name: str, off: frozenset) -> list[tuple[str, int]]:
+        found = []
+        for node in self.files[path].strings.get(name, ()):
+            held: list = []
+            if "reach" in off or any({("runs", stem), ("runs", "*")} & self.does(path, call) or self.sets_argv(call)
+                                     for call in self.reached(path, node, held)) or any(
+                    isinstance(target, ast.Attribute) and target.attr == "argv" and last_name(target.value) == "sys"
+                    for target in held):
+                found.append(("command", node.lineno))
+        return found
+
+    @staticmethod
+    def sets_argv(call) -> bool:
+        """Whether a call puts another list in `sys.argv`."""
+        return last_name(call.func) in ("object", "patch", "setattr") and any(
+            isinstance(arg, ast.Constant) and arg.value in ("argv", "sys.argv") for arg in call.args)
+
+    def in_programs(self, path: str, stem: str, name: str, command: bool, off: frozenset) -> list[tuple[str, int]]:
+        """The references of the programs the file holds in strings, each at its string's line: a program run by a test
+        refers to a source as the test's own code does. It names the source, or loads the file an argument gives it."""
+        found = []
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        for line, text in self.programs[path]:
+            if not word.search(text) or not (re.search(rf"\b{re.escape(stem)}\b", text) or "argv" in text):
+                continue
+            at = f"{path}#{line}"
+            if at not in self.texts:
+                self.texts[at] = text
+            if self.file(at).tree is None:
+                continue
+            self.settle(at)
+            if self.commands(at, stem, name, off) if command else self.definitions(at, stem, name):
+                found.append(("program", line))
+        return found
+
+    def in_source(self, path: str, stem: str, name: str, command: bool) -> list[tuple[str, int]]:
+        """Where a test that reads the source's own text names what it looks for: the strings holding the name, beside
+        the read in one function or at module level."""
+        file = self.files[path]
+        if path not in self.read_in:
+            self.read_in[path] = [(held, [at for at in file.within[call] if type(at) is not ast.Lambda][:1]) for last in ("read_text", "read_bytes", "open")
+                                  for call in file.calls.get(last, ())
+                                  for how, held in self.origin(path, call.func.value if isinstance(call.func, ast.Attribute)
+                                                               else call.args[0] if call.args else None) if how == "path"]
+        scopes = {within[0] if within else None for held, within in self.read_in[path] if held == stem}
+        word = re.compile(rf"^{re.escape(name)}$|[\"']{re.escape(name)}[\"']" if command else rf"\b{re.escape(name)}\b")
+        return [("source", node.lineno) for value, nodes in file.strings.items() if scopes and word.search(value)
+                for node in nodes if file.scope[node] in scopes | {None}]
+
+    def elsewhere(self, path: str, node, stem: str, name: str) -> bool:
+        """Whether the object `name` is read from is known not to be the source's."""
+        file = self.files[path]
+        if isinstance(node, ast.Attribute) and node.attr == stem:
+            return False
+        found = self.origin(path, node)
+        if found:
+            if any(held == stem for _, held in found):
+                return False
+            # What a source's own function gives back can be anything, another source it loads included.
+            return all(how == "module" and self.keeps(held, name) for how, held in found if how != "path") and any(
+                how == "module" for how, _ in found)
+        if isinstance(node, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple, ast.JoinedStr)):
+            return True
+        if type(node) is ast.Subscript and type(node.slice) is ast.Constant and str(node.slice.value).split(".")[-1] == stem:
+            return False  # as sys.modules["tools.app"] is
+        root = root_of(node)
+        if root is None:
+            return False
+        if node is root and root.id in ("self", "cls"):
+            return any(name in self.files[at].defs or any(key == ("attr", name) for key, _, _ in self.files[at].binds)
+                       for at in self.closures[path])
+        return self.library(path, root)
+
+    def keeps(self, stem: str, name: str) -> bool:
+        """Whether the source `stem` can't pass on another source's `name`: it imports neither that nor everything."""
+        for source in self.sources[stem]:
+            if source not in self.passed_on:
+                self.passed_on[source] = {word for held in re.findall(
+                    r"^[ \t]*from [\w.]+ import (\([^)]*\)|[^\n]*)", self.read(source), re.M)
+                    for word in re.findall(r"\w+|\*", held)}
+            if self.passed_on[source] & {name, "*"}:
+                return False
+        return True
+
+    def reached(self, path: str, node, onto: list | None = None) -> list:
+        """Every call a value is handed to, directly, inside a list or another value, or through the names and the
+        functions that carry it. What it is assigned to is put in `onto` when it is given."""
+        file, calls, seen, waiting = self.files[path], [], set(), [node]
+        while waiting and len(seen) < 4000:
+            node = waiting.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            parent = file.parent.get(node)
+            kind = type(parent)
+            if kind in (ast.List, ast.Tuple, ast.Set, ast.Starred, ast.BinOp, ast.BoolOp, ast.Dict, ast.JoinedStr,
+                        ast.FormattedValue, ast.NamedExpr, ast.Await) or (
+                    kind is ast.IfExp and node is not parent.test) or (kind is ast.Subscript and node is parent.value):
+                waiting.append(parent)
+                if kind is not ast.NamedExpr:
+                    continue
+            if kind is ast.keyword:
+                node, parent = parent, file.parent.get(parent)
+                kind = type(parent)
+            carried = []
+            if kind is ast.Call and node is not parent.func:
+                calls.append(parent)
+                last = last_name(parent.func)
+                if last in self.HANDS_ON or any(self.returns_given(at, held) for at, name in self.functions(path, parent.func)
+                                                for held in self.files[at].defs.get(name, ())):
+                    waiting.append(parent)
+                elif last == "parametrize":
+                    waiting += self.parametrized(path, parent)
+                elif last in ADDS and isinstance(parent.func, ast.Attribute):
+                    carried = [parent.func.value]
+            elif kind is ast.Attribute and parent.attr in self.HANDS_ON and type(file.parent.get(parent)) is ast.Call:
+                waiting.append(file.parent[parent])
+            elif kind is ast.Assign:
+                carried = parent.targets
+            elif kind in (ast.AnnAssign, ast.AugAssign, ast.NamedExpr):
+                carried = [parent.target]
+            elif kind in (ast.For, ast.AsyncFor, ast.comprehension) and node is parent.iter:
+                carried = [parent.target]
+            elif kind in (ast.Return, ast.Yield, ast.YieldFrom, ast.Lambda):
+                at = parent
+                while at in file.parent and not isinstance(at, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    at = file.parent[at]
+                if isinstance(at, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    waiting += file.calls.get(at.name, ())
+            for target in carried:
+                if onto is not None:
+                    onto.append(target)
+                for held in bound_in(target):
+                    if type(held) is ast.Name:
+                        scope = file.scope.get(held)
+                        waiting += self.read_as(path, held.id, scope)
+                        if scope is None and type(file.parent.get(file.parent.get(target))) is ast.ClassDef:
+                            waiting += file.attributes.get(held.id, ())
+                    elif type(held) is ast.Attribute:
+                        waiting += [node for node in file.attributes.get(held.attr, ()) if type(node.ctx) is ast.Load]
+        return calls
+
+
+    def parametrized(self, path: str, call) -> list:
+        """Where a test reads the arguments its `parametrize` decorator gives it."""
+        file = self.files[path]
+        function = file.parent.get(call)
+        if not call.args or type(function) not in (ast.FunctionDef, ast.AsyncFunctionDef):
+            return []
+        names = {name for node in walked(call.args[0]) if type(node) is ast.Constant and isinstance(node.value, str)
+                 for name in re.findall(r"\w+", node.value)}
+        return [node for node in walked(function) if type(node) is ast.Name and node.id in names]
 
 
 def blobs_at(root: Path, ref: str, paths: list[str]) -> dict[str, str]:
@@ -7733,10 +8782,10 @@ def blobs_at(root: Path, ref: str, paths: list[str]) -> dict[str, str]:
     return texts
 
 
-def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
+def changed_names(before: str, after: str, callers: bool = True) -> tuple[list[str], list[str]]:
     """What a Python source's change touches: the names of its changed definitions, module-level names and direct
     callers, in the order they come at `after`, and the sub-commands its changed parser lines or handlers belong to.
-    A side that doesn't parse, or is missing, holds nothing."""
+    Without `callers`, a direct caller doesn't count. A side that doesn't parse, or is missing, holds nothing."""
     def parsed(text: str):
         try:
             return ast.parse(text) if text else None
@@ -7750,11 +8799,11 @@ def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
     sources = lambda defs, key: [source for source, _ in defs.get(key, [])]
     changed = {key for key in {*old_defs, *new_defs} if sources(old_defs, key) != sources(new_defs, key)}
     names = {key.rpartition(".")[2].lstrip("=") for key in changed}
-    for key, held in new_defs.items():
+    for key, held in new_defs.items() if callers else ():
         if key.startswith("=") or key in changed:
             continue
-        if any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names)
-               for _, node in held for n in ast.walk(node) if n is not node):
+        if any(names & {n.id if type(n) is ast.Name else n.attr for n in walked(node)
+                        if type(n) in (ast.Name, ast.Attribute)} for _, node in held):
             changed.add(key)
     order = {key: index for index, key in enumerate(new_defs)}
     keys = sorted(changed, key=lambda key: (order.get(key, len(order)), key))
@@ -7824,7 +8873,7 @@ def definitions(tree, text: str) -> dict[str, list[tuple[str, object]]]:
         elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:  # by whole lines: ast.get_source_segment splits the whole text for each one
-                for name in ast.walk(target):
+                for name in walked(target):
                     if isinstance(name, ast.Name):
                         add(f"={name.id}", node)
     return found
@@ -7837,11 +8886,11 @@ def command_points(tree) -> set[tuple[int, str]]:
         return set()
     parent: dict = {}
     calls = []
-    for node in ast.walk(tree):
-        for child in ast.iter_child_nodes(node):
-            parent[child] = node
-        if isinstance(node, ast.Call):
-            calls.append(node)
+    for statement in tree.body:
+        nodes = walked(statement)
+        calls += [node for node in nodes if type(node) is ast.Call]
+        if any(type(node) is ast.Attribute and node.attr == "add_parser" for node in nodes):
+            walked(statement, parent)
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     wrappers = set()
     for call in calls:
@@ -7923,15 +8972,15 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
                       if path})
     added = catalogue_additions(c, head, cwd=root)
-    callers, over = caller_modules(c, base, head, root)
+    callers, over, notes = change_readers(c, base, head, root, added=added)
     named = proposed_checks(c, changed, list(added), added, callers=list(callers))
     why: dict[str, str] = {}
     for path in changed:
         match = re.fullmatch(r"tests/(test_\w+)\.py", path)
         if match:
             why.setdefault(f"tests.{match.group(1)}", f"the story changes {path}")
-    for name, reason in callers.items():
-        why.setdefault(name, reason)
+    for name, caller in callers.items():
+        why.setdefault(name, caller.why())
     for name in added:
         why.setdefault(name, "added by this story")
     resolved, adds, problem = selection_resolution(c.binding or {}, named, changed, added)
@@ -7948,7 +8997,8 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     latest, partial = tree_records(kept_records(root / c.work / "review" / key), tree)
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
-            "overMatched": over, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "overMatched": over, "notes": notes, "checks": checks,
+            "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
             "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
 
@@ -8010,13 +9060,14 @@ def proposal_lines(proposal: dict) -> list[str]:
     if not proposal["catalogue"]:
         return [f"proposed checks at {at}: none (the binding declares no selection.catalogue)"]
     if not proposal["checks"]:
-        return [f"proposed checks at {at}: none for this diff"]
+        return [f"proposed checks at {at}: none for this diff", *proposal.get("notes", ())]
     lines = [f"proposed checks at {at} (the diff from {proposal['base'][:10]}):"]
     lines += [f"  {name}: {proposal['why'][name]}; {proposal_state(proposal, name)}"
               for name in (check["id"] for check in proposal["checks"])]
     if proposal.get("overMatched"):
         lines.append("not proposed module by module: " + "; ".join(
             f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
+    lines += proposal.get("notes", ())
     rest = proposal_rest(proposal)
     lines.append(f"run the rest: {flow_command()} check {proposal['key']} {','.join(rest)}" if rest
                  else "every proposed check has passed at this tree")
@@ -18474,11 +19525,11 @@ def accept_named(c, args) -> None:
             verify_shared(c, key, tip, [named[name] for name in item.get("leadInputs") or [] if name in named])
     if outside:
         problems.append(f"the branch changes files outside {lane}'s: {outside}")
-    proposal = None
+    proposal, reader_notes = None, []
     if lead_selects(c) and not merged and chosen is None and not args.full_suite:
         # Under lead selection, a candidate accepted with no choice would check on the fallback: the lead says which.
-        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added,
-                                   callers=list(caller_modules(c, base, head, repo())[0]))
+        callers, _, reader_notes = change_readers(c, base, head, repo(), added=added)
+        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added, callers=list(callers))
         if provider_selects(c):
             problems.append(f"choose {key}'s checks: the binding enables lead selection, and a candidate accepted with "
                             "none checks on the provider's selection, widened to the fallback "
@@ -18602,6 +19653,8 @@ def accept_named(c, args) -> None:
             adds = selection_adds(c, proposal, changed, added)
             if adds:
                 print(f"    {adds}")
+            for note in reader_notes:
+                print(f"    {note}")
         sys.exit(1)
     if args.full_suite and not merged and before:
         # A selection still standing would be what the runner runs: the fallback the lead chose wouldn't.
@@ -26117,10 +27170,11 @@ def integration_dir(c) -> Path:
     return path
 
 
-def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list]:
-    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names):
+def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list, list[str]]:
+    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names, what
+    the binding's declared mappings leave out):
     each test module it changes, each check the binding's readers name for a path it changes, guards left out, and each
-    test module at the merged head that names what it changes (`caller_modules`), so a module the other side added
+    test at the merged head that reads what it changes (`change_readers`), so a module the other side added
     counts; a name more than CALLERS_AT_MOST modules match is returned with its count instead."""
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, side, cwd=root).split("\0")
                       if path})
@@ -26134,12 +27188,10 @@ def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[
     for entry in adds or []:
         if entry["id"] not in guards:
             touched.setdefault(entry["id"], entry["why"])
-    callers, over = caller_modules(c, base, side, root, read_at=merged)
-    for name, why in callers.items():  # the reason as the side's: "names X, which the story changes in F"
-        said = re.fullmatch(r"(?:names (\S+), which|holds (\S+), a command) the story changes in (.+)", why)
-        touched.setdefault(name, f"changes {said[1] or 'the command ' + said[2]} in {said[3]}, which {name} "
-                                 f"{'names' if said[1] else 'holds'}" if said else why)
-    return touched, over
+    callers, over, notes = change_readers(c, base, side, root, read_at=merged)
+    for name, caller in callers.items():
+        touched.setdefault(name, caller.why_side())
+    return touched, over, notes
 
 
 def integration_proposal(c, root: Path | None = None) -> dict | None:
@@ -26154,8 +27206,8 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
     ours, theirs = git("rev-list", "--parents", "-n", "1", merge["head"], cwd=root).split()[1:3]
     base = git("merge-base", ours, theirs, cwd=root)
     _, _, problem = selection_resolution(c.binding or {}, [], [])
-    (ours_touch, ours_over), (theirs_touch, theirs_over) = [integration_side(c, base, side, root, merge["head"])
-                                                            for side in (ours, theirs)]
+    (ours_touch, ours_over, ours_notes), (theirs_touch, theirs_over, theirs_notes) = [
+        integration_side(c, base, side, root, merge["head"]) for side in (ours, theirs)]
     sides = [ours_touch, theirs_touch]
     catalogue = {entry["id"]: entry for entry in selection_of(c).get("catalogue") or []
                  if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
@@ -26177,6 +27229,7 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
     return {"key": c.delivery, "base": base, "head": head, "tree": tree, "problem": problem,
             "catalogue": bool(catalogue), "checks": checks,
             "overMatched": ours_over + [item for item in theirs_over if item not in ours_over],
+            "notes": list(dict.fromkeys([*ours_notes, *theirs_notes])),
             "why": {check["id"]: why[check["id"]] for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
             "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
@@ -26190,7 +27243,7 @@ def integration_proposal_lines(c) -> list[str]:
         return [f"proposed checks: none yet: {flow_command()} lead-integrate merged records the merge of the target, "
                 "and names the modules both sides of it touch"]
     lines = [line.replace("(the diff from", "(both sides of the merge, from", 1) for line in proposal_lines(proposal)]
-    if proposal["overMatched"] and lines == [f"proposed checks at {proposal['head'][:10]}: none for this diff"]:
+    if proposal["overMatched"] and lines[0] == f"proposed checks at {proposal['head'][:10]}: none for this diff":
         lines.append("not proposed module by module: " + "; ".join(
             f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
     return lines

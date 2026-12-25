@@ -1,0 +1,271 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4422",
+  "headline": "Propose the checks that read a change",
+  "outcome": {
+    "summary": "Propose the checks that read a change",
+    "text": "A story's proposed checks are the ones that read what it changed, through code, and none that would have caught a defect is dropped:"
+  },
+  "baseBranch": "integrate/code-readers",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-cost/check-selection.md",
+  "laneBrief": "docs/plans/delivery-cost/check-selection.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/delivery-cost/check-selection.lane-notes.md"
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery.py",
+        "docs/plans/delivery-cost/replay/*",
+        "docs/solutions/*",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        ".agents/orchestration.json",
+        "tests/test_own_deliveries.py",
+        "docs/own-deliveries.md"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4416": {
+      "title": "Count a test as a reader only through code, proved by a replay",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4416-1",
+          "text": "A module that mentions a changed name only in a docstring, comment or unrelated string isn't proposed, and one that imports, names, patches or runs it is, or the operator has decided on what couldn't be met."
+        },
+        {
+          "id": "v26-4416-2",
+          "text": "The replay is committed: its stories, how many recorded failures it holds, its planted faults, and each step's proposals and losses. The adopted rule loses no reader, or each lost one is declared as the plan's decision 5 allows."
+        },
+        {
+          "id": "v26-4416-3",
+          "text": "V26-4245's proposal is 30 checks or fewer, or the operator has decided on the measured number."
+        },
+        {
+          "id": "v26-4416-4",
+          "text": "A binding that declares nothing never gets a check today's rule wouldn't propose. A name 26 modules hold as text and 20 as code proposes none and is listed."
+        },
+        {
+          "id": "v26-4416-5",
+          "text": "The proposal shows each check's reason and each over-matched name with its count, and so does the integration merge's proposal."
+        },
+        {
+          "id": "v26-4416-6",
+          "text": "A module that names the file through one helper, or a helper's helper, keeps its proposal. One that reaches the tool only through a helper, with no mention of its own, isn't proposed."
+        },
+        {
+          "id": "v26-4416-7",
+          "text": "Each existing negative caller fixture holds a real code reference, so only the rule it tests keeps it out. Removing the dunder filter, or the need to name the file, turns a test red."
+        },
+        {
+          "id": "v26-4416-8",
+          "text": "A test file that doesn't parse is read by today's rule, and the proposal says so."
+        },
+        {
+          "id": "v26-4416-9",
+          "text": "Proposing for the largest replayed story takes no longer than twice what it takes today."
+        }
+      ]
+    },
+    "V26-4418": {
+      "title": "Declare the tests that police text and git use as readers",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4418-1",
+          "text": "A change to any repository file the core boundary test reads by path proposes it: what core_outputs lists, its two named lists, its inline list of six tests/scenarios/core/*.json files, skills/run-delivery/references/config.md, and the catalog, profile and lock files."
+        },
+        {
+          "id": "v26-4418-2",
+          "text": "A coverage test collects the path literals from the parsed source of tests/test_core_boundary.py and adds core_outputs. A file added to the test's lists, or named in a new inline path, fails it until the entry covers it."
+        },
+        {
+          "id": "v26-4418-3",
+          "text": "A change to run_delivery.py alone, and one to references/config.md alone, each propose the tool-commit test. An unrelated path proposes neither test."
+        },
+        {
+          "id": "v26-4418-4",
+          "text": "No test reads the readers list by position. Moving an entry breaks no test, and removing one still does."
+        },
+        {
+          "id": "v26-4418-5",
+          "text": "The hosted recipe still refuses every mode it refuses today."
+        },
+        {
+          "id": "v26-4418-6",
+          "text": "docs/own-deliveries.md names both tests and what brings them."
+        }
+      ]
+    },
+    "V26-4426": {
+      "title": "Let a binding declare how a change maps to the tests that read it",
+      "lane": "lane-1",
+      "after": [
+        "V26-4416"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4426-1",
+          "text": "A fixture binding whose sources aren't Python proposes its readers through selection.callers."
+        },
+        {
+          "id": "v26-4426-2",
+          "text": "Each refusal is covered, and a pattern that never finishes is stopped and reported."
+        },
+        {
+          "id": "v26-4426-3",
+          "text": "With a mapping declared, a changed Python source it doesn't match still brings its default readers, and one it matches is read by that entry alone."
+        },
+        {
+          "id": "v26-4426-4",
+          "text": "In the non-Python fixture, a test that names only an unchanged definition isn't proposed, nor is one that names a changed definition without referring to the source."
+        },
+        {
+          "id": "v26-4426-5",
+          "text": "A change on the last line before the next definition match counts for the earlier definition only. A change above the first match belongs to no definition, and the proposal says so."
+        },
+        {
+          "id": "v26-4426-6",
+          "text": "A check id the catalogue doesn't hold is reported, not dropped silently."
+        },
+        {
+          "id": "v26-4426-7",
+          "text": "A binding without the key validates and proposes as before this story."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "A module that mentions a changed name only in a docstring, comment or unrelated string isn't proposed, and one that imports, names, patches or runs it is, or the operator has decided on what decision 4 couldn't meet.",
+      "covers": {
+        "criteria": [
+          "v26-4416-1",
+          "v26-4416-6"
+        ],
+        "proofs": []
+      },
+      "label": "A module that mentions a changed name only in a docstring",
+      "generatedLabel": "A module that mentions a changed name only in a docstring"
+    },
+    {
+      "id": "finish-2",
+      "text": "The replay is committed: its stories, how many recorded failures it holds, its planted faults, and each step's proposals and losses. The adopted rule loses no reader, or each lost one is declared under decision 5.",
+      "covers": {
+        "criteria": [
+          "v26-4416-2"
+        ],
+        "proofs": []
+      },
+      "label": "The replay is committed",
+      "generatedLabel": "The replay is committed"
+    },
+    {
+      "id": "finish-3",
+      "text": "The 61-check story's proposal is 30 checks or fewer, or the operator has decided on the measured number.",
+      "covers": {
+        "criteria": [
+          "v26-4416-3"
+        ],
+        "proofs": []
+      },
+      "label": "The 61-check story's proposal is 30 checks or fewer",
+      "generatedLabel": "The 61-check story's proposal is 30 checks or fewer"
+    },
+    {
+      "id": "finish-4",
+      "text": "A fixture binding whose sources aren't Python proposes its readers through `selection.callers`.",
+      "covers": {
+        "criteria": [
+          "v26-4426-1"
+        ],
+        "proofs": []
+      },
+      "label": "A fixture binding whose sources aren't Python proposes its readers through…",
+      "generatedLabel": "A fixture binding whose sources aren't Python proposes its readers through…"
+    },
+    {
+      "id": "finish-5",
+      "text": "A binding that declares nothing gets the adopted default, never a check today's rule wouldn't propose.",
+      "covers": {
+        "criteria": [
+          "v26-4416-4",
+          "v26-4426-7"
+        ],
+        "proofs": []
+      },
+      "label": "A binding that declares nothing gets the adopted default",
+      "generatedLabel": "A binding that declares nothing gets the adopted default"
+    },
+    {
+      "id": "finish-6",
+      "text": "A change to any file decisions 11 and 12 list proposes the test that reads it.",
+      "covers": {
+        "criteria": [
+          "v26-4418-1",
+          "v26-4418-3"
+        ],
+        "proofs": []
+      },
+      "label": "A change to any file decisions 11 and 12 list proposes the test that reads it",
+      "generatedLabel": "A change to any file decisions 11 and 12 list proposes the test that reads it"
+    },
+    {
+      "id": "finish-7",
+      "text": "No test reads the readers list by position.",
+      "covers": {
+        "criteria": [
+          "v26-4418-4"
+        ],
+        "proofs": []
+      },
+      "label": "No test reads the readers list by position",
+      "generatedLabel": "No test reads the readers list by position"
+    },
+    {
+      "id": "finish-8",
+      "text": "The proposal shows each check's reason and each over-matched name with its count.",
+      "covers": {
+        "criteria": [
+          "v26-4416-5"
+        ],
+        "proofs": []
+      },
+      "label": "The proposal shows each check's reason and each over-matched name with its count",
+      "generatedLabel": "The proposal shows each check's reason and each over-matched name with its count"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Kwamina",
+    "grantedOn": "2026-12-24"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/code-readers, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Kwamina"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

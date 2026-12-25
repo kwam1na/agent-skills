@@ -11790,6 +11790,58 @@ class CheckCatalogueQueueTests(MergeQueueTestCase):
                 self.assertTrue(errors)
                 self.assertTrue(all(error.startswith(where) for error in errors), errors)
 
+    def test_the_binding_checks_each_declared_mapping_and_takes_one_without(self) -> None:
+        binding = self.catalogue_adopter().binding
+        entry = {"sources": ["web/**/*.ts"], "tests": ["web/**/*.spec.ts"], "reference": r"from '[^']*/{stem}'",
+                 "definition": r"function (\w+)", "check": "web.{testStem}"}
+
+        def errors(*entries: dict) -> list[str]:
+            return queue.binding_errors({**binding, "selection": {**binding["selection"], "callers": list(entries)}})
+        good = {"every placeholder": {"reference": "{stem}|{path}", "check": "{testStem}:{testPath}"},
+                "a named group": {"definition": r"function (?P<name>\w+)"},
+                "braces that are no placeholder": {"reference": r"x{2}y{1,3}\{stem\}\{other}\N{BULLET}",
+                                                   "definition": r"(\w{2,})\{name\}"},
+                "a check the catalogue lacks, which the proposal reports": {"check": "nowhere"}}
+        self.assertEqual(errors(), [])
+        for name, changes in good.items():
+            with self.subTest(name):
+                self.assertEqual(errors({**entry, **changes}), [])
+        bad = {"reference doesn't compile": ({"reference": "({stem}"}, "/reference: doesn't compile"),
+               "definition doesn't compile": ({"definition": "(\\w+"}, "/definition: doesn't compile"),
+               "a repeat too large to compile": ({"reference": "a{99999999999999999999}"}, "/reference: doesn't compile"),
+               "no group": ({"definition": r"function \w+"}, "/definition: needs exactly one group"),
+               "two groups": ({"definition": r"(function) (\w+)"}, "/definition: needs exactly one group"),
+               "a test's placeholder in reference": ({"reference": "{testStem}"}, "/reference: unknown placeholder {testStem}"),
+               "a placeholder in definition": ({"definition": r"{stem} (\w+)"}, "/definition: unknown placeholder {stem}"),
+               "a source's placeholder in check": ({"check": "web.{stem}"}, "/check: unknown placeholder {stem}"),
+               "no source": ({"sources": []}, "/sources: name at least one pattern"),
+               "no test": ({"tests": []}, "/tests: name at least one pattern")}
+        for name, (changes, where) in bad.items():
+            with self.subTest(name):
+                found = errors(entry, {**entry, **changes})
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith(f"/selection/callers/1{where}"), found)
+        for name, wrong in {"a missing member": {key: entry[key] for key in entry if key != "check"},
+                            "an unknown member": {**entry, "language": "ts"}, "a list": {**entry, "check": ["a"]}}.items():
+            with self.subTest(name):
+                self.assertTrue(errors(wrong), "the schema refuses it")
+        # select reads a binding with no schema check, so the state tool's own check refuses a wrong shape too.
+        for wrong in ({"callers": {"sources": ["web/**"]}}, {"callers": ["x"]}, {"callers": 3}, {"callers": [{**entry, "reference": 3}]},
+                      {"callers": [{**entry, "tests": "web"}]}):
+            with self.subTest(wrong=wrong):
+                self.assertTrue(state_tool.catalogue_problems({"selection": wrong}))
+
+    def test_the_guide_says_what_a_declared_mapping_matches(self) -> None:
+        guide = " ".join((SKILL / "references/orchestration-guide.md").read_text(encoding="utf-8").split())
+        described = schema("orchestration-binding")["properties"]["selection"]["properties"]["callers"]["description"]
+        self.assertIn("A mapping matches text, so a name in a matched file's prose or comments counts as a reference.", guide)
+        self.assertIn("so a name in a matched file's prose or comments counts as a reference", described)
+        tool = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")
+        for constant, said in (("CALLERS_SECONDS", "didn't finish within {} seconds"), ("CALLERS_AT_MOST", "more than {} checks")):
+            value = re.search(rf"^{constant} = (\d+)", tool, re.MULTILINE)[1]
+            self.assertIn(said.format(value), guide)
+
+
 
 # What a refused step's stop ends with: its reason, then the log that keeps its whole output.
 KEPT_AFTER = r"{}; its whole output is in logs/\S+\.log under the state directory\Z"
