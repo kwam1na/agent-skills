@@ -22322,6 +22322,24 @@ class LaneRunTests(unittest.TestCase):
         self.assertEqual(self.ran("check"), 0)
         self.assertNotIn("displaced", self.file(), "a run the record has ended is kept no longer")
 
+    def test_a_run_whose_start_is_not_journaled_yet_when_a_later_run_takes_its_file_is_still_closed(self) -> None:
+        append, later = self.records.append_journal, []
+
+        def held(directory, *, kind, **fields):
+            if kind == "lane.run.started" and not later:
+                later.append(None)  # the first run's start waits while a second run of the story begins
+                later[0] = self.tool.LaneRun(self.c, "APP-1", "check", self.HEAD, 1)
+            return append(directory, kind=kind, **fields)
+
+        with mock.patch.object(self.records, "append_journal", held), contextlib.redirect_stderr(io.StringIO()):
+            first = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        run = first.progress.document["run"]
+        self.assertEqual([said["run"] for said in self.file()["displaced"]], [run])
+        later[0].finish()
+        with mock.patch.object(self.tool, "lane_run_alive", lambda said: said["run"] != run):
+            self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+        self.assertEqual((self.runs()[-1]["answers"], self.runs()[-1]["data"]["stopped"]), ([first.start["id"]], True))
+
     def test_only_a_process_that_is_gone_or_another_that_took_its_pid_is_closed(self) -> None:
         for name, facts, closed in (("running", {"pid": os.getpid()}, 0),
                                     ("its pid is another process's", {"pid": os.getpid(), "pidStarted": "long ago"}, 1),
