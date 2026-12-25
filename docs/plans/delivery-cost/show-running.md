@@ -165,8 +165,8 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4300, V26-4415, V26-4446 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
-| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py` |
+| 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
+| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
 
@@ -338,11 +338,37 @@ Done when:
 
 ### V26-4457. Read a member's hosted page under a client name of its own, and say on its row when the read is refused
 
-Lane 1, tier 1, after V26-4446. Added mid-delivery: The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.
+Lane 1, tier 1, after V26-4446. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/delivery-views/`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`tests/delivery_views_page/`, `tests/test_program_state.py`, `tests/test_program_view.py` and
+`tests/test_delivery_views_page.py`.
+
+Added on 2026-12-25 by the operator. The program page showed epic 1, which runs on another machine, at 0 of 18 and
+stale since its start, while its own page said 5 of 18. `hosted_read` sends Python's default client name, which the
+service in front of the hosted page answers with 403, so the row stood on the card written at the start.
+
+Done when:
+
+- a member's page is read from a server that refuses Python's default client name, and its row shows the page's own
+  count and state;
+- the client name is the same on every machine and holds no user, host or repository name;
+- a read refused with a status names that status in `program-view`'s warning;
+- a row standing on its member's card, or on an earlier copy, because the page couldn't be read says so on the hub, with
+  the reason and the time its facts are from.
 
 ### V26-4458. Take a program's forge snapshot while some of its rows have no key
 
-Lane 2, tier 1, not blocked. Added mid-delivery: The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.
+Lane 2, tier 1, not blocked. Test-first. Files: `skills/delivery-views/scripts/snapshot.py`,
+`tests/test_delivery_views_snapshots.py` and `tests/test_program_view.py`.
+
+Added on 2026-12-25 by the operator. The snapshot sorts its members' keys, and a Proposed line has none, so a program with
+one stops with a `TypeError` and its lines' release states never change.
+
+Done when:
+
+- a program with keyed and keyless member lines gets a forge snapshot that covers each keyed one;
+- a program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them;
+- a keyed member that has reached the default branch reads so on the hub while other lines have no key.
 
 ## Shared resources
 
@@ -369,6 +395,8 @@ older service refuses them. The release notes give adopters with their own hoste
   the `hosted.*` checks.
 - V26-4299 and V26-4270 also: `tests.test_program_state` and `tests.test_program_view`. V26-3685 and V26-4270 also:
   `tests.test_orchestration_render`.
+- V26-4457: `tests.test_program_view`, `tests.test_program_state` and `tests.test_delivery_views_page`.
+- V26-4458: `tests.test_delivery_views_snapshots` and `tests.test_program_view`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 
