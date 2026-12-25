@@ -11178,6 +11178,7 @@ class SealedRunTests(MergeQueueTestCase):
         # Sealed folders of this case's own, so it sees no other's.
         self.sealed = Path(tempfile.mkdtemp(prefix="sealed-parent-")).resolve()
         self.addCleanup(shutil.rmtree, self.sealed, True)
+        self.patched = None
 
     def folders(self) -> list[str]:
         return sorted(folder.name.removeprefix(queue.SEALED_PREFIX) for folder in self.sealed.glob(f"{queue.SEALED_PREFIX}*"))
@@ -11186,6 +11187,9 @@ class SealedRunTests(MergeQueueTestCase):
                 selection: dict | None = None, **changes: object) -> Adopter:
         """An adopter whose base holds ``files`` and whose catalogue is ``catalogue``, in a delivery with an integration
         step unless told otherwise."""
+        if self.patched is not None:
+            # A kept adopter outlives this case, so it is never built in the folder this case removes.
+            self.patched.stop()
         adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue, **(selection or {})}, "alwaysRun": [],
                                 "postSync": [], **changes})
         adopter.advance_base({**self.DOCS, **(files or {})})
@@ -11194,9 +11198,9 @@ class SealedRunTests(MergeQueueTestCase):
             state_tool.patch(adopter.state, writer="lead", version=state["version"], assignments={
                 "/meta/integration": {"base": "main", "target": "trunk", "remote": "origin"}})
         # Only from here on: the class keeps the adopters it builds past this case.
-        patched = mock.patch.object(queue.tempfile, "gettempdir", lambda: str(self.sealed))
-        patched.start()
-        self.addCleanup(patched.stop)
+        self.patched = mock.patch.object(queue.tempfile, "gettempdir", lambda: str(self.sealed))
+        self.patched.start()
+        self.addCleanup(self.patched.stop)
         return adopter
 
     def run_here(self, adopter: Adopter, head: str, *checks: str, sealed: bool = True) -> dict[str, dict]:
@@ -11361,6 +11365,14 @@ class SealedRunTests(MergeQueueTestCase):
         with self.assertRaises(queue.Stop) as stopped:
             self.run_here(adopter, adopter.tip("main"), "a")
         self.assertEqual((stopped.exception.reason, stopped.exception.paths), ("dirty_checkout", ["reports/a.json"]))
+        # Nor when a prepare step fails, so the check never starts.
+        self.fresh()
+        adopter = self.listing([check], files={"reports/a.json": stale, "docs/setup.txt": "setup\n"},
+                               prepare=[[PY, "tools/probe.py", "prep", "open", "docs/setup.txt"]])
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        record = self.run_here(adopter, adopter.tip("main"), "a")["a"]
+        self.assertEqual(record["result"], "failed")
+        self.assertNotIn("suite.stale", json.dumps(record))
 
     def test_a_sealed_run_of_named_tests_runs_only_those(self) -> None:
         argv = [PY, "tools/check.py", "suite", "--named", "reports/suite.json", "test_one", "pass"]
@@ -11505,6 +11517,17 @@ class SealedRunTests(MergeQueueTestCase):
         completed = runner.run_one(runner.catalogue()["a"], checkout, queue.Context({}))
         self.assertEqual((completed.returncode, completed.timed_out), (127, False))
         self.assertIn("Its output names tools/probe.py, which its list leaves out.", completed.stderr)
+        # Found from the check's own folder, and for a prepare step too. A bare name is looked for on PATH alone, so one a
+        # file at the root shares could not start.
+        for name, argv, cwd, prepare, code in (("cwd", ["../tools/probe.py"], "docs", [], 127),
+                                               ("prepare", [PY, "-c", "pass"], ".", [["./tools/probe.py"]], 127),
+                                               ("bare", ["no-such-tool-xyz"], ".", [], None)):
+            with self.subTest(name):
+                runner._held[runner.commits[checkout]] = [*runner.held(runner.commits[checkout]),
+                                                          ("100755", "0" * 40, "no-such-tool-xyz")]
+                runner.binding = {**runner.binding, "prepare": prepare}
+                ran = runner.run_one({**program, "argv": argv, "cwd": cwd}, checkout, queue.Context({}))
+                self.assertEqual((ran.returncode, ran.timed_out), (code, False))
 
     def test_a_listed_check_whose_program_the_machine_lacks_says_nothing_of_the_base(self) -> None:
         for name, argv, prepare in (("the check", ["no-such-tool-xyz"], []), ("prepare", [PY, "-c", "pass"], [["tools/absent"]])):
@@ -11705,6 +11728,8 @@ class SealedRunTests(MergeQueueTestCase):
         self.assertEqual(self.runs(adopter), {"sealed": 1, "reads": 2, "whole": 2})
         [carried] = self.carried(adopter)
         self.assertEqual(carried["data"]["checks"], ["sealed"])
+        [note] = [note for result in results for note in result.document()["notes"] if note.startswith("Carried sealed")]
+        self.assertIn("changed nothing it reads; ran again: ", note)
 
     def test_a_row_is_carried_by_its_list_only_when_it_says_it_ran_sealed_and_under_which_definition(self) -> None:
         catalogue = [listed_entry(name, "open", "docs/needed.txt", "docs/needed.txt") for name in ("sealed", "undefined", "whole")]

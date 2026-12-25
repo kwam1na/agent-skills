@@ -3594,7 +3594,9 @@ class Runner:
             again = [check["id"] for check in checks if check["id"] not in carry]
             words = (f"Carried {', '.join(carry)} to {self.base} at {carried['to']}: {len(commits)} base "
                      f"commit{'' if len(commits) == 1 else 's'} ({', '.join(commits)}) changed nothing "
-                     f"{'it reads' if len(carry) == 1 else 'they read'} or {subject} changes; "
+                     f"{'it reads' if len(carry) == 1 else 'they read'}"
+                     # A sealed pass carries though they changed a file the candidate changes too.
+                     + ("; " if any(row.get("sealed") for row in carry.values()) else f" or {subject} changes; ")
                      + (f"ran again: {', '.join(again)}" if again else "nothing ran again"))
             self.journal("check.carried", subject, data={
                 "checks": list(carry), "ranAgain": again, "base": {"ref": self.base, "head": carried["to"]},
@@ -4895,7 +4897,8 @@ class Runner:
 
     def run_sealed(self, check: dict, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
         """Run ``check`` in a repository of its own that holds only the files it lists, as ``checkout``'s commit has
-        them, prepared by the binding's steps there. Its report is copied to ``checkout``, where every reader looks.
+        them, prepared by the binding's steps there. The check's report is copied to ``checkout``, where every reader
+        looks.
 
         A failing prepare step fails the check: its inputs are the list's to name. A failed run's output says that it
         held only the listed files, and which others it may have wanted. A run that changed a tracked file stops as
@@ -4905,8 +4908,6 @@ class Runner:
             completed = self.run_prepared(check, root, checkout, context, ids)
             if failed_run(completed) and not stopped_run(completed):
                 self.say_sealed(check, checkout, context, root, completed)
-            if check.get("report"):
-                self.copy_report(check, root, checkout)
             if not stopped_run(completed):
                 status = self.git("status", "--porcelain=v1", "-z", "--untracked-files=no", cwd=root, check=False)
                 changed = sorted(entry[3:] for entry in status.stdout.split("\0") if entry)
@@ -4944,6 +4945,9 @@ class Runner:
             check_failures.clear(root, check["cwd"], check["report"])
         completed = self.run_in(check, root, context, ids)
         assert completed is not None
+        if check.get("report"):
+            # Only here, once the check itself ran: a run that ended before it has no report.
+            self.copy_report(check, root, checkout)
         left_out(completed, (check["argv"] if ids is None else check["namedTests"])[0], check["cwd"])
         return completed
 
