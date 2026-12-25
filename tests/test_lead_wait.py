@@ -1024,6 +1024,25 @@ class CalmWaitTests(MachineCase):
         self.assertEqual(again["restart"], first["restart"])
 
 
+class UnsetAfterTests(MachineCase):
+    """A wait given no `--after` starts at the entry it first reads and hears every one after it."""
+
+    def test_it_wakes_for_an_entry_journaled_after_its_first_read_and_for_none_before(self) -> None:
+        self.record.journal("blocker.recorded")
+        journaled: list[int] = []
+
+        def read_machine(_directory: Path) -> dict:
+            # Each poll reads the journal first, so this entry lands after the wait has taken its start.
+            if not journaled:
+                journaled.append(self.record.journal("blocker.recorded"))
+            return _reading()
+
+        clock = Clock()
+        code, result = state_tool.wait_for_lead(self.record.directory, after=None, timeout=100, poll=10,
+                                                read_machine=read_machine, clock=clock, sleep=clock.sleep)
+        self.assertEqual((code, [event["id"] for event in result["events"]]), (0, journaled))
+
+
 class PressureTests(MachineCase):
     def test_sustained_load_ends_it_and_names_the_value(self) -> None:
         code, result = self.run_wait([_reading(), _reading(load5=37.0)])
