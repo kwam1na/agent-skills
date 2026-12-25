@@ -365,6 +365,20 @@
           "text": "A keyed member that has reached the default branch reads so on the hub while other lines have no key."
         }
       ]
+    },
+    "V26-4459": {
+      "title": "Don't list a program plan as one of its own epics",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.",
+      "criteria": [
+        {
+          "id": "v26-4459-1",
+          "text": "A program whose own planning card claims it draws only its table's rows and its real members, and counts only those."
+        }
+      ],
+      "after": [
+        "V26-4458"
+      ]
     }
   },
   "finish": [

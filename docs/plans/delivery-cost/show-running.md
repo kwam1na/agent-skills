@@ -370,6 +370,10 @@ Done when:
 - a program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them;
 - a keyed member that has reached the default branch reads so on the hub while other lines have no key.
 
+### V26-4459. Don't list a program plan as one of its own epics
+
+Lane 2, tier 1, after V26-4458. Added mid-delivery: The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.
+
 ## Shared resources
 
 - **With epic 4, in the same wave.** Epic 4 owns what a check's record says it read, and this epic owns what a run says
