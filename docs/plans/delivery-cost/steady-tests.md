@@ -361,6 +361,10 @@ Done when:
 - the peers row fails under load at `aaf58f99^` and passes in a row at the base;
 - the solution note holds the patterns the Docs response names.
 
+### V26-4448. Make the removed-install supervisor row steady under machine load
+
+Lane 1, tier 2, after V26-4303. Added mid-delivery: The removed-install row failed the supervisor module under load three times while V26-4388 and V26-4389 ran (children outlived it), at heads that don't touch it, and it now holds a known-failure declaration on every supervisor candidate. V26-4389's ticket asked for it to be covered, and it fits lane 1's file.
+
 ## Tracker changes before setup
 
 Done on 2026-12-24:

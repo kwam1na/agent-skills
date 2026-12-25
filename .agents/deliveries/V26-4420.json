@@ -403,6 +403,20 @@
           "text": "The solution note holds the patterns the Docs response names."
         }
       ]
+    },
+    "V26-4448": {
+      "title": "Make the removed-install supervisor row steady under machine load",
+      "lane": "lane-1",
+      "why": "The removed-install row failed the supervisor module under load three times while V26-4388 and V26-4389 ran (children outlived it), at heads that don't touch it, and it now holds a known-failure declaration on every supervisor candidate. V26-4389's ticket asked for it to be covered, and it fits lane 1's file.",
+      "criteria": [
+        {
+          "id": "v26-4448-1",
+          "text": "the row waits on the supervisor's exit and its children's exit within bounds before it asserts; a child that truly outlives its supervisor still fails it; decision 1 judges the ticket"
+        }
+      ],
+      "after": [
+        "V26-4303"
+      ]
     }
   },
   "finish": [
@@ -428,8 +442,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "The operator has confirmed or changed the 3,000s target and the 3,300s budget…",
-      "generatedLabel": "The operator has confirmed or changed the 3,000s target and the 3,300s budget…"
+      "label": "The operator has confirmed or changed the 3,000s target and the 3,300s budget\u2026",
+      "generatedLabel": "The operator has confirmed or changed the 3,000s target and the 3,300s budget\u2026"
     },
     {
       "id": "finish-3",
@@ -504,8 +518,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A second full suite passes on Olorin at the integration candidate while a load…",
-      "generatedLabel": "A second full suite passes on Olorin at the integration candidate while a load…"
+      "label": "A second full suite passes on Olorin at the integration candidate while a load\u2026",
+      "generatedLabel": "A second full suite passes on Olorin at the integration candidate while a load\u2026"
     },
     {
       "id": "finish-9",
