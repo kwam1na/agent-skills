@@ -400,6 +400,10 @@
         {
           "id": "v26-4447-2",
           "text": "Every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced."
+        },
+        {
+          "id": "v26-4447-3",
+          "text": "A call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story."
         }
       ],
       "after": [
