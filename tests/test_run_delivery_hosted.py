@@ -837,14 +837,18 @@ class OwnedProcessTests(unittest.TestCase):
     def test_terminal_deadline_cancels_hanging_collection_and_upload_processes(self):
         custom=self.root/'sitecustomize.py';original=custom.read_text()
         marker=self.root/'hanging-pid'
+        # Guards against reading the hanging child's pid before it is written: the marker appears only once whole,
+        # by rename, so a wait for it to exist never reads an empty or partial file.
+        mark=(f'def mark():\n part={str(marker)+".part"!r}\n with open(part,"w") as out:out.write(str(os.getpid()))\n'
+              f' os.replace(part,{str(marker)!r})\n')
         for operation in ('collect','snapshots'):
             with self.subTest(operation=operation):
                 custom.write_text(original+
-                    'import time\n'+
-                    (f'if "collect" in sys.argv:\n open({str(marker)!r},"w").write(str(os.getpid()))\n time.sleep(60)\n'
+                    'import time\n'+mark+
+                    ('if "collect" in sys.argv:\n mark()\n time.sleep(60)\n'
                      if operation=='collect' else
                      'request=Real.request\n'+
-                     f'def hanging(self,method,url,*args,**kw):\n if url.endswith("/snapshots"):\n  open({str(marker)!r},"w").write(str(os.getpid()))\n  time.sleep(60)\n return request(self,method,url,*args,**kw)\nReal.request=hanging\n'))
+                     'def hanging(self,method,url,*args,**kw):\n if url.endswith("/snapshots"):\n  mark()\n  time.sleep(60)\n return request(self,method,url,*args,**kw)\nReal.request=hanging\n'))
                 self.command('start');self.finished()
                 self.wait_for(marker.exists)
                 pid=int(marker.read_text());intent=hosted.read_json(self.state/hosted.TERMINAL)
