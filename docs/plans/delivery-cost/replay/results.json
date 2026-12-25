@@ -1,0 +1,358 @@
+{
+  "baselines": {
+    "V26-4412": {
+      "modules": [
+        "tests.test_program_view",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 119,
+      "failing": {}
+    },
+    "V26-3821": {
+      "modules": [
+        "tests.test_journal_shape",
+        "tests.test_planning_record",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 118,
+      "failing": {}
+    },
+    "V26-4113": {
+      "modules": [
+        "tests.test_cut_release",
+        "tests.test_delivery_provider",
+        "tests.test_delivery_views",
+        "tests.test_jira_profile",
+        "tests.test_lifecycle",
+        "tests.test_linear_profile",
+        "tests.test_linear_qualification",
+        "tests.test_product_release",
+        "tests.test_profile_inventory",
+        "tests.test_provenance",
+        "tests.test_provider_qualification",
+        "tests.test_qualification",
+        "tests.test_release_archive",
+        "tests.test_release_integration",
+        "tests.test_run_delivery"
+      ],
+      "seconds": 527,
+      "failing": {}
+    },
+    "V26-3861": {
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_supervisor",
+        "tests.test_waits"
+      ],
+      "seconds": 537,
+      "failing": {}
+    }
+  },
+  "faults": {
+    "name-1": {
+      "story": "V26-4412",
+      "modules": [
+        "tests.test_program_view",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 119,
+      "red": {
+        "tests.test_run_delivery_plan_preview": [
+          "tests.test_run_delivery_plan_preview.MemberCardTests.test_a_deliverys_card_says_its_page_and_phase_and_once_closed_when_and_where",
+          "tests.test_run_delivery_plan_preview.ProgramViewTests.test_a_claim_on_a_program_plan_no_longer_there_is_a_problem_and_each_slug_follows_one_rule",
+          "tests.test_run_delivery_plan_preview.ProgramViewTests.test_current_members_reads_the_program_afresh_and_leaves_the_hub_as_it_is",
+          "tests.test_run_delivery_plan_preview.ProgramViewTests.test_with_plans_home_set_a_members_slug_and_plan_revision_are_read_where_the_hub_read_its_plan"
+        ]
+      }
+    },
+    "program-1": {
+      "story": "V26-3821",
+      "modules": [
+        "tests.test_journal_shape",
+        "tests.test_planning_record",
+        "tests.test_run_delivery_hosted",
+        "tests.test_run_delivery_plan_preview"
+      ],
+      "seconds": 97,
+      "red": {
+        "tests.test_planning_record": [
+          "tests.test_planning_record.PlanViewTests.test_a_preview_until_plan_open_then_the_planning_record_with_its_endorsements",
+          "tests.test_planning_record.PlanViewTests.test_plan_sync_leaves_a_preview_handed_to_a_delivery_alone"
+        ],
+        "tests.test_run_delivery_plan_preview": [
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_delivery_layout_plan_shows_its_stories_criteria_and_sections",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_long_title_and_lists_past_the_caps_are_cut_and_said",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_plan_outside_the_delivery_layout_still_previews",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_preview_an_older_release_built_moves_to_the_applied_release_and_never_to_a_previous_one",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_preview_the_contract_refuses_is_not_written",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_program_plan_previews_as_any_plan_does_and_builds_no_program",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_rebuild_writes_only_what_changed_into_the_same_folder",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_a_refused_journal_puts_the_plan_back_so_the_next_build_journals_it",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_four_unnamed_outcomes_keep_their_distinguishing_words_and_complete_text",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_it_reads_the_plan_at_head_and_refuses_one_head_does_not_hold",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_rebuilds_wait_for_the_preview_lock_and_run_one_after_the_other",
+          "tests.test_run_delivery_plan_preview.PlanPreviewTests.test_the_review_store_s_rounds_are_the_plan_review",
+          "tests.test_run_delivery_plan_preview.RehearsalInputsTests.test_plan_order_and_each_independent_host_decision",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_a_preview_is_served_published_and_followed_through_a_review_round",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_a_preview_that_fails_never_changes_a_plan_review_command_or_an_adoption",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_adoption_hands_the_preview_over_and_its_processes_stop",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_plan_open_takes_the_preview_over_and_only_the_planning_record_is_rebuilt",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_the_live_view_is_reused_from_its_generation_restarted_from_another_and_asks_for_its_derived_port",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_what_runs_follows_what_the_repository_configures",
+          "tests.test_run_delivery_plan_preview.ServedPreviewTests.test_with_the_origin_silent_the_handed_finish_waits_its_bound_then_stops"
+        ]
+      }
+    },
+    "import-1": {
+      "story": "V26-4113",
+      "modules": [
+        "tests.test_cut_release",
+        "tests.test_delivery_provider",
+        "tests.test_delivery_views",
+        "tests.test_jira_profile",
+        "tests.test_lifecycle",
+        "tests.test_linear_profile",
+        "tests.test_linear_qualification",
+        "tests.test_product_release",
+        "tests.test_profile_inventory",
+        "tests.test_provenance",
+        "tests.test_provider_qualification",
+        "tests.test_qualification",
+        "tests.test_release_archive",
+        "tests.test_release_integration",
+        "tests.test_run_delivery"
+      ],
+      "seconds": 75,
+      "red": {
+        "tests.test_cut_release": [
+          "tests.test_cut_release.BuildTests.test_each_product_verifies_and_binds_its_own_workflows",
+          "tests.test_cut_release.RealRunTests.test_a_copy_with_other_mtimes_a_mode_bit_and_stray_files_gives_identical_bundle_bytes",
+          "tests.test_cut_release.RealRunTests.test_every_product_verifies_and_every_record_passes",
+          "tests.test_cut_release.RealRunTests.test_the_bundle_digest_is_its_written_bytes",
+          "tests.test_cut_release.RealRunTests.test_the_bundle_holds_the_tracked_service_files_with_fixed_entries",
+          "tests.test_cut_release.RealRunTests.test_the_run_succeeds_with_exactly_the_named_outputs",
+          "tests.test_cut_release.SetTests.test_a_bundle_changed_after_its_digest_was_written_refuses_the_cut_by_name",
+          "tests.test_cut_release.SetTests.test_a_failed_build_leaves_no_set_over_an_earlier_run",
+          "tests.test_cut_release.SetTests.test_a_failed_check_of_the_staged_set_leaves_no_set",
+          "tests.test_cut_release.SetTests.test_a_failed_rename_leaves_no_set",
+          "tests.test_cut_release.SetTests.test_a_later_run_replaces_an_earlier_version",
+          "tests.test_cut_release.SetTests.test_a_missing_service_root_refuses_the_cut_by_name",
+          "tests.test_cut_release.SetTests.test_a_refused_version_leaves_no_set_over_an_earlier_run",
+          "tests.test_cut_release.SetTests.test_a_run_holds_exactly_the_named_outputs",
+          "tests.test_cut_release.SetTests.test_any_qualifier_failing_leaves_no_set_over_an_earlier_run"
+        ],
+        "tests.test_delivery_provider": [
+          "tests.test_delivery_provider.DeliveryProviderTests.test_active_provider_prevents_release_switch_until_session_ends",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_aligned_review_emits_redacted_events_and_complete_manifest",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_all_host_native_linear_operations_are_preserved_without_transport",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_cached_success_rejects_unsafe_review_history",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_cached_success_revalidates_manifest_artifacts_before_replay",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_cached_success_revalidates_manifest_digest_before_replay",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_deferred_request_can_be_cancelled_and_interruption_is_indeterminate",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_forced_process_exit_does_not_leave_a_stale_lifecycle_lock",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_host_blocker_and_failure_are_typed_terminal_outcomes",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_host_references_are_not_recoverable_by_dictionary_hashing",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_identical_request_is_idempotent_and_conflicts_fail_closed",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_installed_release_starts_as_a_standalone_stdio_provider",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_manifest_anti_vacuity_and_redaction_fail_closed",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_mismatched_runtime_cannot_attest_the_active_installed_release",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_provider_module_has_no_harness_import_or_transport_ownership",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_provider_runtime_and_mapping_doc_ship_in_both_profiles",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_release_or_workflow_mismatch_blocks_before_false_success",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_reopened_round_preserves_every_pass_and_selects_explicit_v2",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_resolved_review_history_is_complete_and_reference_redacted",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_second_request_cannot_replace_an_active_attempt",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_supported_and_unsupported_negotiation_are_exact",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_unresolved_blocked_and_failed_reviews_never_emit_green",
+          "tests.test_delivery_provider.DeliveryProviderTests.test_v1_cannot_emit_an_in_contract_deferral"
+        ],
+        "tests.test_delivery_views": [
+          "tests.test_delivery_views.ReleaseTests.test_a_delivery_views_archive_builds_verifies_and_its_receipt_validates"
+        ],
+        "tests.test_jira_profile": [
+          "tests.test_jira_profile.JiraProfileTests.test_jira_archive_is_deterministic_verified_and_installable",
+          "tests.test_jira_profile.JiraProfileTests.test_jira_archive_ships_the_tracking_workflows",
+          "tests.test_jira_profile.JiraProfileTests.test_supported_profile_identity_mismatch_rejects"
+        ],
+        "tests.test_lifecycle": [
+          "tests.test_lifecycle.InspectionCacheTests.test_a_release_replaced_while_it_is_inspected_is_refused",
+          "tests.test_lifecycle.InspectionCacheTests.test_an_entry_used_again_outlives_a_newer_one",
+          "tests.test_lifecycle.InspectionCacheTests.test_an_extraction_altered_on_disk_is_not_trusted",
+          "tests.test_lifecycle.InspectionCacheTests.test_metadata_replaced_while_it_is_inspected_is_refused",
+          "tests.test_lifecycle.InspectionCacheTests.test_replacing_the_archive_at_one_path_is_refused_or_read_as_the_new_release",
+          "tests.test_lifecycle.InspectionCacheTests.test_replacing_the_metadata_at_one_path_is_refused_or_read_as_the_new_release",
+          "tests.test_lifecycle.InspectionCacheTests.test_the_cache_keeps_only_its_newest_entries",
+          "tests.test_lifecycle.InspectionCacheTests.test_the_same_bytes_are_verified_once_and_each_caller_gets_its_own_copy",
+          "tests.test_lifecycle.LifecycleTests.test_absent_and_current_status_are_stable_json",
+          "tests.test_lifecycle.LifecycleTests.test_active_marker_parent_swap_cannot_redirect_external_write",
+          "tests.test_lifecycle.LifecycleTests.test_concurrent_mutation_reports_stable_lock_blocker",
+          "tests.test_lifecycle.LifecycleTests.test_directory_pruning_never_follows_a_replaced_parent_symlink",
+          "tests.test_lifecycle.LifecycleTests.test_diverged_managed_checkout_attributes_is_an_external_transition",
+          "tests.test_lifecycle.LifecycleTests.test_fresh_install_remove_from_installed_generation_restores_directory_layout",
+          "tests.test_lifecycle.LifecycleTests.test_fresh_install_rollback_points_to_remove",
+          "tests.test_lifecycle.LifecycleTests.test_install_update_no_op_rollback_remove_preserve_dirty_repository",
+          "tests.test_lifecycle.LifecycleTests.test_invalid_or_missing_release_never_changes_active_version",
+          "tests.test_lifecycle.LifecycleTests.test_legacy_receipt_can_be_removed_without_host_artifacts",
+          "tests.test_lifecycle.LifecycleTests.test_legacy_receipt_can_recover_an_interrupted_update",
+          "tests.test_lifecycle.LifecycleTests.test_legacy_receipt_can_rollback_to_retained_verified_bytes",
+          "tests.test_lifecycle.LifecycleTests.test_legacy_receipt_status_is_readable_and_update_enriches_it",
+          "tests.test_lifecycle.LifecycleTests.test_local_generation_divergence_blocks_destructive_operations",
+          "tests.test_lifecycle.LifecycleTests.test_non_bytecode_extra_remains_generic_local_divergence",
+          "tests.test_lifecycle.LifecycleTests.test_plan_and_diff_are_read_only_and_deterministic",
+          "tests.test_lifecycle.LifecycleTests.test_provenance_failure_never_changes_active_version",
+          "tests.test_lifecycle.LifecycleTests.test_python_bytecode_classification_requires_only_valid_cache_paths",
+          "tests.test_lifecycle.LifecycleTests.test_python_bytecode_divergence_names_remediation_and_blocks_update",
+          "tests.test_lifecycle.LifecycleTests.test_python_bytecode_during_interrupted_update_keeps_named_blocker",
+          "tests.test_lifecycle.LifecycleTests.test_receipt_uses_the_metadata_bytes_that_verification_authenticated",
+          "tests.test_lifecycle.LifecycleTests.test_remove_preserves_content_added_to_a_created_directory",
+          "tests.test_lifecycle.LifecycleTests.test_remove_preserves_discovery_directories_that_predated_install",
+          "tests.test_lifecycle.LifecycleTests.test_third_update_reclaims_only_the_unreferenced_verified_generation",
+          "tests.test_lifecycle.LifecycleTests.test_tracked_installation_survives_clean_clone_without_journal",
+          "tests.test_lifecycle.ReportShapeTests.test_diff_has_its_members",
+          "tests.test_lifecycle.ReportShapeTests.test_each_plan_action_has_the_same_members"
+        ],
+        "tests.test_linear_profile": [
+          "tests.test_linear_profile.LinearProfileTests.test_a_skill_of_the_adopters_own_named_run_delivery_is_a_conflict_not_an_overwrite",
+          "tests.test_linear_profile.LinearProfileTests.test_an_adopter_on_the_earlier_linear_profile_takes_run_delivery_on_apply",
+          "tests.test_linear_profile.LinearProfileTests.test_linear_archive_is_deterministic_verified_and_installable",
+          "tests.test_linear_profile.LinearProfileTests.test_linear_archive_ships_the_tracking_workflows",
+          "tests.test_linear_profile.LinearProfileTests.test_run_delivery_asks_nothing_of_a_host_that_only_installs_linear",
+          "tests.test_linear_profile.LinearProfileTests.test_supported_profile_identity_mismatch_rejects"
+        ],
+        "tests.test_linear_qualification": [
+          "tests.test_linear_qualification.LinearQualificationTests.test_a_base_other_than_what_linear_builds_on_is_refused",
+          "tests.test_linear_qualification.LinearQualificationTests.test_a_linear_skill_moved_into_the_run_delivery_profile_fails_naming_it",
+          "tests.test_linear_qualification.LinearQualificationTests.test_a_planted_instruction_in_a_linear_skill_document_fails_qualification",
+          "tests.test_linear_qualification.LinearQualificationTests.test_an_empty_delta_or_a_linear_skill_outside_it_fails",
+          "tests.test_linear_qualification.LinearQualificationTests.test_cli_failure_preserves_inputs_and_never_reuses_old_success",
+          "tests.test_linear_qualification.LinearQualificationTests.test_core_record_binding_rejects_stale_release_graph_and_failed_summary",
+          "tests.test_linear_qualification.LinearQualificationTests.test_core_record_naming_another_graph_fails_against_the_candidates",
+          "tests.test_linear_qualification.LinearQualificationTests.test_degraded_outcome_gap_in_the_candidate_fails_closed",
+          "tests.test_linear_qualification.LinearQualificationTests.test_direct_transport_action_in_the_candidate_fails_closed",
+          "tests.test_linear_qualification.LinearQualificationTests.test_exact_linear_qualification_is_redacted",
+          "tests.test_linear_qualification.LinearQualificationTests.test_exact_offline_record_shape_and_tampering_are_checked",
+          "tests.test_linear_qualification.LinearQualificationTests.test_graph_digest_comes_from_both_candidates",
+          "tests.test_linear_qualification.LinearQualificationTests.test_install_discovery_is_hermetic_without_preexisting_host_state",
+          "tests.test_linear_qualification.LinearQualificationTests.test_linear_cannot_inherit_qualification_for_different_shared_core",
+          "tests.test_linear_qualification.LinearQualificationTests.test_linear_record_from_tree_built_archives_replays",
+          "tests.test_linear_qualification.LinearQualificationTests.test_product_projection_compares_runtime_bytes_and_profile_binding",
+          "tests.test_linear_qualification.LinearQualificationTests.test_record_holds_exactly_the_four_offline_scenarios_and_no_live_member",
+          "tests.test_linear_qualification.LinearQualificationTests.test_the_unmodified_corpus_passes_and_states_the_sensors_charter",
+          "tests.test_linear_qualification.LinearQualificationTests.test_transport_sensor_inspects_only_candidate_delta_and_rejects_real_actions",
+          "tests.test_linear_qualification.LinearQualificationTests.test_transport_sensor_reads_every_document_in_the_delta"
+        ],
+        "tests.test_product_release": [
+          "tests.test_product_release.ProductReleaseTests.test_installed_launcher_forwards_help_to_native_command_inventory",
+          "tests.test_product_release.ProductReleaseTests.test_interrupted_update_recovers_one_generation_and_retained_rollback",
+          "tests.test_product_release.ProductReleaseTests.test_policy_failure_retains_generation_but_blocks_readiness_and_runtime_until_recovery",
+          "tests.test_product_release.ProductReleaseTests.test_product_apply_forwards_explicit_first_policy_bootstrap",
+          "tests.test_product_release.ProductReleaseTests.test_product_apply_selects_install_update_and_no_op_without_checkout_state",
+          "tests.test_product_release.ProductReleaseTests.test_product_rollback_recompiles_with_retained_runtime_after_archives_removed",
+          "tests.test_product_release.ProductReleaseTests.test_real_product_entrypoints_refuse_bootstrap_without_explicit_policy_inputs",
+          "tests.test_product_release.ProductReleaseTests.test_runtime_holds_existing_shared_lock_against_lifecycle_switch",
+          "tests.test_product_release.ProductReleaseTests.test_zip_is_consumer_entry_and_tamper_blocks_without_switch"
+        ],
+        "tests.test_profile_inventory": [
+          "tests.test_profile_inventory.ProfileInventoryTests"
+        ],
+        "tests.test_provenance": [
+          "tests.test_provenance.ProvenanceTests.test_legacy_release_metadata_verifies_and_extracts_after_migration"
+        ],
+        "tests.test_provider_qualification": [
+          "tests.test_provider_qualification.ProviderQualificationTests.test_exact_installed_provider_qualification_is_complete_and_redacted",
+          "tests.test_provider_qualification.ProviderQualificationTests.test_hostile_installed_provider_mutations_are_rejected",
+          "tests.test_provider_qualification.ProviderQualificationTests.test_provider_product_built_from_the_tree_qualifies",
+          "tests.test_provider_qualification.ProviderQualificationTests.test_qualification_is_deterministic_without_preexisting_host_install",
+          "tests.test_provider_qualification.ProviderQualificationTests.test_qualification_never_overlaps_sessions_and_releases_every_process_handle",
+          "tests.test_provider_qualification.ProviderQualificationTests.test_record_from_a_tree_built_archive_replays_exactly"
+        ],
+        "tests.test_qualification": [
+          "tests.test_qualification.QualificationTests.test_complete_archive_qualification_is_reproducible_and_redacted",
+          "tests.test_qualification.QualificationTests.test_contract_conformance_comes_from_the_supplied_archive",
+          "tests.test_qualification.QualificationTests.test_core_product_built_from_the_tree_qualifies",
+          "tests.test_qualification.QualificationTests.test_failed_verification_invalidates_a_prior_passing_record",
+          "tests.test_qualification.QualificationTests.test_missing_required_contract_case_fails_qualification",
+          "tests.test_qualification.QualificationTests.test_modified_packaged_contract_sensor_fails_qualification",
+          "tests.test_qualification.QualificationTests.test_new_runtime_and_public_schema_tampering_fails_exact_candidate_scenarios",
+          "tests.test_qualification.QualificationTests.test_omitted_runner_content_does_not_affect_exact_candidate",
+          "tests.test_qualification.QualificationTests.test_trusted_driver_qualifies_the_supplied_archive_runtime"
+        ],
+        "tests.test_release_archive": [
+          "tests.test_release_archive.ReleaseArchiveTests.test_archive_replacement_after_read_cannot_change_verified_bytes",
+          "tests.test_release_archive.ReleaseArchiveTests.test_archive_validates_outside_checkout",
+          "tests.test_release_archive.ReleaseArchiveTests.test_entry_limit_accepts_up_to_the_limit_and_refuses_beyond_it",
+          "tests.test_release_archive.ReleaseArchiveTests.test_expansion_limit_rejects",
+          "tests.test_release_archive.ReleaseArchiveTests.test_incorrect_group_digest_and_path_escape_reject",
+          "tests.test_release_archive.ReleaseArchiveTests.test_missing_and_unregistered_payload_reject",
+          "tests.test_release_archive.ReleaseArchiveTests.test_missing_or_typed_release_identity_rejects",
+          "tests.test_release_archive.ReleaseArchiveTests.test_rebuild_is_byte_identical_and_verified",
+          "tests.test_release_archive.ReleaseArchiveTests.test_release_identity_mismatch_rejects",
+          "tests.test_release_archive.ReleaseArchiveTests.test_windows_and_noncanonical_archive_paths_reject"
+        ],
+        "tests.test_release_integration": [
+          "tests.test_release_integration.ReleaseIntegrationTests.test_both_profiles_validate_install_and_rollback_outside_checkout"
+        ],
+        "tests.test_run_delivery": [
+          "tests.test_run_delivery.BaseMoveTests",
+          "tests.test_run_delivery.InProcessCallsStayInTheirCaseTests",
+          "tests.test_run_delivery.IntegrationStepTests",
+          "tests.test_run_delivery.LaneStartAndReadinessTests",
+          "tests.test_run_delivery.LiveDeliveryOutOfReachTests",
+          "tests.test_run_delivery.LiveLeadChangesTests",
+          "tests.test_run_delivery.NodeAndPythonMinimumTests",
+          "tests.test_run_delivery.RunDeliveryAdoptionGuideTests",
+          "tests.test_run_delivery.RunDeliveryCharacterizationTests",
+          "tests.test_run_delivery.RunDeliveryDefaultDeliveryTests",
+          "tests.test_run_delivery.RunDeliveryDoctorTests",
+          "tests.test_run_delivery.RunDeliveryLeadWorktreeTests",
+          "tests.test_run_delivery.RunDeliveryPlanFormatTests",
+          "tests.test_run_delivery.RunDeliveryPlanTests",
+          "tests.test_run_delivery.RunDeliveryReleaseAndNamesTests",
+          "tests.test_run_delivery.RunDeliverySetupTests",
+          "tests.test_run_delivery.StoryLensSelectionTests"
+        ]
+      }
+    },
+    "import-2": {
+      "story": "V26-4113",
+      "modules": [
+        "tests.test_cut_release",
+        "tests.test_delivery_provider",
+        "tests.test_delivery_views",
+        "tests.test_jira_profile",
+        "tests.test_lifecycle",
+        "tests.test_linear_profile",
+        "tests.test_linear_qualification",
+        "tests.test_product_release",
+        "tests.test_profile_inventory",
+        "tests.test_provenance",
+        "tests.test_provider_qualification",
+        "tests.test_qualification",
+        "tests.test_release_archive",
+        "tests.test_release_integration",
+        "tests.test_run_delivery"
+      ],
+      "seconds": 533,
+      "red": {}
+    },
+    "name-2": {
+      "story": "V26-3861",
+      "modules": [
+        "tests.test_collab_colead_runtime",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_supervisor",
+        "tests.test_waits"
+      ],
+      "seconds": 539,
+      "red": {
+        "tests.test_run_delivery_supervisor": [
+          "tests.test_run_delivery_supervisor.NeedsSummaryHolderTests.test_an_item_with_no_holder_is_the_leads"
+        ]
+      }
+    }
+  }
+}

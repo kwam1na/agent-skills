@@ -1,0 +1,30 @@
+[
+  {
+    "story": "V26-3527",
+    "delivery": "V26-3070",
+    "entry": 101,
+    "check": "tests.test_delivery_views_hosted",
+    "failing": [
+      "tests.test_delivery_views_hosted.CollectionTests.test_continuous_changes_publish_within_maximum_deferral"
+    ]
+  },
+  {
+    "story": "V26-3741",
+    "delivery": "V26-3893",
+    "entry": 238,
+    "check": "tests.test_run_delivery",
+    "failing": [
+      "tests.test_run_delivery.RunDeliveryAdoptionGuideTests.test_every_block_is_marked_and_every_section_is_there"
+    ]
+  },
+  {
+    "story": "V26-3616",
+    "delivery": "V26-3893",
+    "entry": 293,
+    "check": "tests.test_run_delivery_supervisor",
+    "failing": [
+      "tests.test_run_delivery_supervisor.LaneChangesBytesTests.test_a_branch_file_named_with_bytes_that_arent_utf8_is_shown_with_replacement_characters",
+      "tests.test_run_delivery_supervisor.LaneChangesBytesTests.test_a_claimed_binary_file_at_the_base_leaves_the_step_complete"
+    ]
+  }
+]

@@ -379,5 +379,178 @@
         "new": "    if last and last[\"result\"] in (\"passed\", \"flaky\"):\n        return False, f\"fullHealth {last['result']} at {head[:10]}{named}\""
       }
     ]
+  },
+  {
+    "id": "import-3",
+    "story": "V26-4113",
+    "aims": "import",
+    "path": "agent_skills/release.py",
+    "function": "MAX_TOTAL_BYTES",
+    "plants": "the cap refuses an archive over 1 MiB",
+    "expected": [
+      "tests.test_release_archive"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "MAX_TOTAL_BYTES = 16 * 1024 * 1024",
+        "new": "MAX_TOTAL_BYTES = 1024 * 1024"
+      }
+    ]
+  },
+  {
+    "id": "name-4",
+    "story": "V26-4008",
+    "aims": "name",
+    "path": "skills/orchestrate-work/scripts/narrator.py",
+    "function": "narrate",
+    "plants": "it raises",
+    "expected": [
+      "tests.test_merge_queue",
+      "tests.test_collab_join"
+    ],
+    "edits": [
+      {
+        "within": "narrate",
+        "old": "    landings = _landings(entries, state)\n",
+        "new": "    raise ValueError(\"planted\")\n    landings = _landings(entries, state)\n"
+      }
+    ]
+  },
+  {
+    "id": "form-1",
+    "story": "V26-4245",
+    "aims": "a dropped mention",
+    "path": "skills/orchestrate-work/scripts/delivery_state.py",
+    "function": "_init",
+    "plants": "an integration in the seed is refused",
+    "expected": [],
+    "edits": [
+      {
+        "within": "_init",
+        "old": "\"trackerParent\", \"handoffsNeedAcceptance\", \"integration\", \"followUp\"",
+        "new": "\"trackerParent\", \"handoffsNeedAcceptance\", \"followUp\""
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-2",
+    "story": "V26-4245",
+    "aims": "a dropped mention",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "forge",
+    "plants": "the forge is asked with no repository",
+    "expected": [],
+    "edits": [
+      {
+        "within": "forge",
+        "old": "repository or f.get(\"repository\", \"\")",
+        "new": "repository or \"\""
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-3",
+    "story": "V26-3527",
+    "aims": "a dropped mention",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "run",
+    "plants": "a command that exits 1 counts as done",
+    "expected": [],
+    "edits": [
+      {
+        "within": "run",
+        "old": "if check and done.returncode != 0:",
+        "new": "if check and done.returncode > 1:"
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-4",
+    "story": "V26-3527",
+    "aims": "a dropped mention",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "git",
+    "plants": "the answer keeps its newline",
+    "expected": [],
+    "edits": [
+      {
+        "within": "git",
+        "old": "check=check).stdout.strip()",
+        "new": "check=check).stdout"
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-5",
+    "story": "V26-4345",
+    "aims": "a dropped mention",
+    "path": "skills/orchestrate-work/scripts/delivery_state.py",
+    "function": "_append_journal_locked",
+    "plants": "an invalid entry is written",
+    "expected": [],
+    "edits": [
+      {
+        "within": "_append_journal_locked",
+        "old": "    if errors:\n        raise StateError(\"entry_invalid\", \"; \".join(errors))",
+        "new": "    if False:\n        raise StateError(\"entry_invalid\", \"; \".join(errors))"
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-6",
+    "story": "V26-4345",
+    "aims": "a dropped mention",
+    "path": "skills/run-delivery/scripts/messaging.py",
+    "function": "Adapter.markers",
+    "plants": "two messages may share a marker",
+    "expected": [],
+    "edits": [
+      {
+        "within": null,
+        "old": "if stamp in found or ref in refs:",
+        "new": "if False:"
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-7",
+    "story": "V26-4240",
+    "aims": "a dropped mention",
+    "path": "skills/orchestrate-work/scripts/merge_queue.py",
+    "function": "takeable",
+    "plants": "a held candidate is taken",
+    "expected": [],
+    "edits": [
+      {
+        "within": "takeable",
+        "old": " and item[\"subject\"] not in held",
+        "new": ""
+      }
+    ],
+    "modules": "dropped"
+  },
+  {
+    "id": "form-8",
+    "story": "V26-4240",
+    "aims": "a dropped mention",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "parked_by",
+    "plants": "a queued row no wait holds counts as held",
+    "expected": [],
+    "edits": [
+      {
+        "within": "parked_by",
+        "old": "(every or item.get(\"subject\") in held)",
+        "new": "(every or item.get(\"subject\") not in held)"
+      }
+    ],
+    "modules": "dropped"
   }
 ]

@@ -22652,15 +22652,15 @@ class StoryProposalTests(unittest.TestCase):
            "    p = register(\"lead-close\")\n    p.add_argument(\"--why\")\n"
            "    args = parser.parse_args(argv)\n    return args.fn(args)\n")
     READERS = {"test_both": "from tools import app\n\napp.lead_assign(None)\n",
-               "test_name_only": "# lead_assign, as another tool has it\n",
+               "test_name_only": "from tools import other\n\nother.lead_assign(None)  # not the changed file's\n",
                "test_app_only": "from tools import app\n\napp.main([])\n",
                "test_command": "from tools import app\n\napp.main([\"lead-assign\", \"FX-1\"])\n",
                "test_neighbour": "from tools import app\n\napp.main([\"lead-accept\", \"FX-1\"])\n",
                "test_close": "from tools import app\n\napp.main([\"lead-close\"])\n",
                "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n",
-               "test_total": "from tools import app\n\n# a board's total\n",
-               "test_cached": "from tools import app\n\n# what cached returns\n",
-               "test_dunder": "from tools import app\n\n# what __init__ sets\n",
+               "test_total": "from tools import app\n\nassert app.board.total() == 2\n",
+               "test_cached": "from tools import app\n\nassert app.cached() == [1, 3]\n",
+               "test_dunder": "from tools import app\n\nassert app.__init__\n",
                "test_helper_user": "from tests import helper\n\nhelper.helper_fn()\n"}
 
     def callers_base(self, readers: dict[str, str] | None = None) -> None:
@@ -22688,20 +22688,22 @@ class StoryProposalTests(unittest.TestCase):
 
     def callers(self, head: str) -> tuple[dict, list]:
         base = sh("git", "merge-base", "main", head, cwd=self.repo).stdout.strip()
-        return self.tool.caller_modules(self.c, base, head, self.repo)
+        found, over = self.tool.caller_modules(self.c, base, head, self.repo)
+        return {name: caller.why() for name, caller in found.items()}, over
 
     def test_a_changed_handler_brings_the_modules_naming_it_and_its_file_with_why(self) -> None:
         self.callers_base()
         head = self.app_change("    return [assign_one(key) for key in args.keys]",
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, over = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertNotIn("tests.test_name_only", found, "it names lead_assign but not the file that defines it")
         self.assertNotIn("tests.test_app_only", found, "it names the file but nothing the story changes")
         self.assertEqual(over, [])
         lines = self.lines(head)
-        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py; not run at this "
-                      "tree", lines)
+        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py "
+                      "(tests/test_both.py line 3); not run at this tree", lines)
         self.assertNotIn("test_name_only", "\n".join(lines))
         self.assertNotIn("test_app_only", "\n".join(lines))
 
@@ -22711,14 +22713,16 @@ class StoryProposalTests(unittest.TestCase):
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "lead-accept is not changed")
 
     def test_a_changed_callee_brings_the_readers_of_its_direct_caller(self) -> None:
         self.callers_base()
         head = self.app_change("    return key.upper()", "    return key.strip().upper()")
         found, _ = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertIn("tests.test_command", found, "the caller is lead-assign's handler")
         self.assertNotIn("tests.test_neighbour", found)
 
@@ -22727,7 +22731,8 @@ class StoryProposalTests(unittest.TestCase):
         head = self.app_change('    p.add_argument("keys", nargs="+")', '    p.add_argument("keys", nargs="*")')
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "the line is lead-assign's, not lead-accept's")
         self.assertNotIn("tests.test_both", found, "no handler changed, and main is never matched")
 
@@ -22735,7 +22740,8 @@ class StoryProposalTests(unittest.TestCase):
         self.callers_base()
         head = self.app_change("LIMIT = 3", "LIMIT = 4")
         found, _ = self.callers(head)
-        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py "
+                                                         "(tests/test_constant.py line 3)"})
 
     def test_an_augmented_assignment_and_a_definition_under_a_top_level_block_are_changed_names(self) -> None:
         before = ("import os\n\nEXTRA = [1]\nEXTRA += [2]\n\nif os.name == 'nt':\n    def where():\n        return 'nt'\n"
@@ -22758,7 +22764,8 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_method_brings_the_readers_of_a_method_calling_it_through_self(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("        return 1\n", "        return 2\n"))
-        self.assertEqual(found["tests.test_total"], "names total, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_total"],
+                         "names total, which the story changes in tools/app.py (tests/test_total.py line 3)")
         self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
 
     def test_a_changed_dunder_method_is_never_matched_though_its_class_is(self) -> None:
@@ -22770,12 +22777,14 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_decorator_alone_is_a_changed_definition(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("@functools.lru_cache\n", "@functools.lru_cache(maxsize=1)\n"))
-        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py "
+                                                       "(tests/test_cached.py line 3)"})
 
     def test_a_parser_registered_through_a_function_brings_the_modules_holding_its_command(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change('    p.add_argument("--why")', '    p.add_argument("--why", required=True)'))
-        self.assertEqual(found, {"tests.test_close": 'holds "lead-close", a command the story changes in tools/app.py'})
+        self.assertEqual(found, {"tests.test_close": 'runs the "lead-close" command, which the story changes in tools/app.py '
+                                                      '(tests/test_close.py line 3)'})
 
     def test_a_deleted_parser_line_belongs_to_the_command_above_it(self) -> None:
         self.callers_base()
@@ -22791,7 +22800,8 @@ class StoryProposalTests(unittest.TestCase):
         found, _ = self.callers(self.change("tools/app.py", text.replace("    return args.key\n",
                                                                        "    return args.key.strip()\n")))
         self.assertEqual(found["tests.test_neighbour"],
-                         'holds "lead-accept", a command the story changes in tools/app.py')
+                         'runs the "lead-accept" command, which the story changes in tools/app.py '
+                         '(tests/test_neighbour.py line 3)')
 
     def test_a_change_under_a_test_folder_brings_no_callers(self) -> None:
         self.callers_base()
@@ -22813,6 +22823,105 @@ class StoryProposalTests(unittest.TestCase):
         self.assertEqual(over, [("assign_one", 26)])
         self.assertFalse([name for name in found if name.startswith("tests.test_many_")], found)
         self.assertIn("tests.test_both", found, "its caller, which fewer modules name, is still proposed")
+        self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
+
+    def read_as(self, modules: dict[str, str], old: str, new: str) -> dict:
+        """What each of `modules` is found to do with one change to the app, by module; None for one not proposed."""
+        self.callers_base(modules)
+        found, over = self.callers(self.app_change(old, new))
+        self.assertEqual(over, [])
+        return {name: found.get(f"tests.{name}") for name in modules}
+
+    def helper_file(self, name: str, text: str) -> None:
+        """A test helper beside the readers; callers_base commits it to the base with them."""
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / f"tests/{name}.py").write_text(text)
+
+    HANDLER = ("    return [assign_one(key) for key in args.keys]", "    return [assign_one(key) for key in sorted(args.keys)]")
+    LOADED = ("import importlib.util\nfrom pathlib import Path\n\nTOOL = Path('tools/app.py')\n"
+              "SPEC = importlib.util.spec_from_file_location('app', TOOL)\ntool = importlib.util.module_from_spec(SPEC)\n")
+
+    def test_code_that_refers_to_a_changed_definition_reads_it_and_says_how(self) -> None:
+        cases = {
+            "test_from_import": ("from tools.app import lead_assign\n", "imports", 1),
+            "test_alias": ("from tools import app as subject\n\nsubject.lead_assign(None)\n", "names", 3),
+            "test_loaded": (self.LOADED + "tool.lead_assign(None)\n", "names", 7),
+            "test_patch_string": ("from unittest import mock\n\nmock.patch('tools.app.lead_assign')\n", "patches", 3),
+            "test_patch_object": (self.LOADED + "from unittest import mock\nmock.patch.object(tool, 'lead_assign')\n",
+                                  "patches", 8),
+            "test_patch_multiple": (self.LOADED + "from unittest import mock\nmock.patch.multiple(tool, lead_assign=1)\n",
+                                    "patches", 8)}
+        found = self.read_as({name: text for name, (text, _, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: f"{kind} lead_assign, which the story changes in tools/app.py "
+                                       f"(tests/{name}.py line {line})" for name, (_, kind, line) in cases.items()})
+
+    def test_a_docstring_a_comment_an_unrelated_string_and_another_object_s_name_read_nothing(self) -> None:
+        found = self.read_as({
+            "test_doc": '"""Not lead_assign, and not "lead-assign"."""\nfrom tools import app\n\napp.main([])\n',
+            "test_comment": "from tools import app\n\napp.main([])  # lead_assign, or \"lead-assign\"\n",
+            "test_fixture": "from tools import app\n\nROWS = {'said': 'lead-assign'}\nassert app.LIMIT and ROWS\n",
+            "test_other_tool": ("import subprocess\nfrom tools import app\n\n"
+                                "subprocess.run(['git', 'lead-assign'])\nassert app.LIMIT\n"),
+            "test_own_object": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                "    def lead_assign(self):\n        return app.LIMIT\n\n    def test_it(self):\n"
+                                "        self.lead_assign()\n")}, *self.HANDLER)
+        self.assertEqual(found, dict.fromkeys(found), "each holds the file's stem and the name or the quoted command")
+
+    def test_a_command_counts_where_it_reaches_the_entry_point_however_it_gets_there(self) -> None:
+        runs = ("import subprocess\nimport sys\n\n\ndef flow(*argv):\n"
+                "    return subprocess.run([sys.executable, 'tools/app.py', *argv])\n\n\n")
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        cases = {
+            "test_direct": ("import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign', 'FX-1'])\n", 3),
+            "test_wrapper": (runs + "flow('lead-assign', 'FX-1')\n", 9),
+            "test_value": (runs + "argv = ['lead-assign', 'FX-1']\nflow(*argv)\n", 9),
+            "test_loop": (runs + "for command in ('lead-assign', 'lead-close'):\n    flow(command, 'FX-1')\n", 9),
+            "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4)}
+        found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                       f"(tests/{name}.py line {line})" for name, (_, line) in cases.items()})
+
+    def test_a_program_a_test_runs_from_a_string_reads_what_it_names(self) -> None:
+        found = self.read_as({
+            "test_program": ("import subprocess\n\nCODE = 'from tools import app\\napp.lead_assign(None)'\n"
+                             "subprocess.run(['python3', '-c', CODE])\n"),
+            "test_prose": "SAID = 'tools/app.py holds lead_assign'\n"}, *self.HANDLER)
+        self.assertEqual(found["test_program"], "names in a program it runs lead_assign, which the story changes in "
+                                                "tools/app.py (tests/test_program.py line 3)")
+        self.assertIsNone(found["test_prose"], "a sentence is no program")
+
+    def test_the_file_is_named_through_a_helper_and_a_helper_s_helper(self) -> None:
+        self.helper_file("loading", self.LOADED)
+        self.helper_file("further", "from tests.loading import tool\n")
+        found = self.read_as({
+            "test_one_helper": "from tests.loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_two_helpers": "from tests.further import tool  # app\n\ntool.lead_assign(None)\n",
+            # The helper names the app and this module's text doesn't, so it was never proposed, and still isn't.
+            "test_helper_only": "from tests.loading import tool\n\ntool.lead_assign(None)\n"}, *self.HANDLER)
+        said = "names lead_assign, which the story changes in tools/app.py (tests/{}.py line 3)"
+        self.assertEqual(found, {"test_one_helper": said.format("test_one_helper"),
+                                 "test_two_helpers": said.format("test_two_helpers"), "test_helper_only": None})
+
+    def test_a_removed_definition_a_test_still_names_brings_it(self) -> None:
+        found = self.read_as({"test_both": self.READERS["test_both"]},
+                             "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n", "")
+        self.assertIn("names lead_assign", found["test_both"] or "")
+
+    def test_a_module_that_does_not_parse_is_read_as_text_and_the_proposal_says_so(self) -> None:
+        self.callers_base({"test_broken": "from tools import app\n\n# lead_assign\ndef (:\n"})
+        head = self.app_change(*self.HANDLER)
+        said = ("names lead_assign, which the story changes in tools/app.py (tests/test_broken.py doesn't parse, so it "
+                "was read as text)")
+        self.assertEqual(self.callers(head), ({"tests.test_broken": said}, []))
+        self.assertIn(f"  tests.test_broken: {said}; not run at this tree", self.lines(head))
+
+    def test_a_name_over_the_limit_as_text_is_listed_though_fewer_modules_refer_to_it(self) -> None:
+        call = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(20)}
+        said = {f"test_said_{n}": "from tools import app\n\napp.main([])  # assign_one\n" for n in range(6)}
+        self.callers_base({**call, **said})
+        head = self.app_change("    return key.upper()", "    return key.strip().upper()")
+        self.assertEqual(self.callers(head), ({}, [("assign_one", 26)]))
         self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
 
     def test_a_change_to_a_file_that_is_not_python_brings_no_callers(self) -> None:
@@ -24602,7 +24711,8 @@ class IntegrationStepTests(unittest.TestCase):
                 merge = self.caller_sides(fx, callee_ours)
                 code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
                 self.assertEqual(code, 0, out)
-                calls = "changes run_setup in tools/app.py, which tests.test_caller names"
+                calls = ("changes run_setup in tools/app.py, which tests.test_caller names "
+                         "(tests/test_caller.py line 3)")
                 adds = "changes tests/test_caller.py"
                 why = (f"feature/FX-1 {calls}; main {adds}" if callee_ours else f"feature/FX-1 {adds}; main {calls}")
                 # B's own module and the guard are on one side, or neither: only the caller is proposed.

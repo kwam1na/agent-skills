@@ -1,10 +1,13 @@
 """Run each planted fault of `faults.json` against every module today's caller rule proposes for its story.
 
-    .venv/bin/python -B docs/plans/delivery-cost/replay/plant.py --tree <detached checkout> [--only ID ...] [--check]
+    .venv/bin/python -B docs/plans/delivery-cost/replay/plant.py --tree <detached checkout> [--only ID ...] [--decides] [--check]
 
 `--tree` is a checkout made for this and nothing else: it is moved to each story's commit and its files are rewritten.
 Each story's modules run once without a fault, then once under each fault, with at most four workers. A module is red
 under a fault when a test fails that passed without it. Results are merged into `results.json` beside this file.
+`--decides` runs only the modules `replay.json` says a fault can speak about: each one some step drops, or that only one
+kind of reference brings. The rest are proposed at every step or by something else, so no fault can show them lost.
+A story whose faults all say `"modules": "dropped"` runs the ones step (b) drops, the only ones those faults ask about.
 `--check` only plants and removes each fault, to show that its text is in the story's source once.
 """
 
@@ -71,6 +74,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tree", type=Path, required=True)
     parser.add_argument("--only", nargs="*")
+    parser.add_argument("--decides", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     tree = args.tree.resolve()
@@ -82,9 +86,14 @@ def main() -> None:
     for story in dict.fromkeys(f["story"] for f in faults):
         sh("git", "checkout", "-q", "--force", "--detach", commits[story], cwd=tree)
         modules = sorted(today.proposal(tree, commits[story])[0])
+        if args.decides:
+            held = json.loads((HERE / "replay.json").read_text())["stories"][story]
+            only = {fault.get("modules") for fault in faults if fault["story"] == story} == {"dropped"}
+            speak = held["dropped"]["b"] if only else held["decides"]
+            modules = [module for module in modules if module in speak]
         if not args.check:
             sh("python3", "scripts/bootstrap-test-environment.py", cwd=tree)
-            if story not in results["baselines"]:
+            if set(modules) - set(results["baselines"].get(story, {}).get("modules", [])):
                 red, took = failing(tree, modules)
                 results["baselines"][story] = {"modules": modules, "seconds": round(took), "failing": red}
                 RESULTS.write_text(json.dumps(results, indent=2) + "\n")
