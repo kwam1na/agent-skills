@@ -6,7 +6,8 @@ Reads `stories.json`, `faults.json`, `failures.json` (the recorded failures) and
 and prints each step's proposals, its losses with their references, and which kind of reference each fault proves.
 `--write` keeps the whole answer in `replay.json`, and `replay.md` for reading. It exits 1 when a step proposes a check
 today's rule doesn't, when the adopted step (`ADOPTED`) loses a reader that `ACCEPTED` doesn't name, or when it misses a
-reader of a `PARSERS` edit. Outside a checkout that knows its delivery, set RUN_DELIVERY_DELIVERY to any key.
+reader of a `PARSERS` edit. Outside a checkout that knows its delivery, set RUN_DELIVERY_DELIVERY to one the
+record shelf holds, such as V26-4422.
 
 The steps, each over the one before: "a" counts a name or a command only in code; "b" counts a command only where it
 reaches the tool's entry point; "c" no longer counts a direct caller. "a strict" and "b strict" leave out programs held

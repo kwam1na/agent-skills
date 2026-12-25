@@ -22896,11 +22896,17 @@ class StoryProposalTests(unittest.TestCase):
                                "subprocess.run(['python3', 'tools/other.py', 'lead-assign'])\n"),
             "test_run_other_module": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
                                       "subprocess.run(['python3', '-m', 'tools.other', 'lead-assign'])\n"),
+            "test_another_s_option": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['git', 'commit', '-m', 'said', 'app', 'lead-assign'])\n"),
+            "test_inner_runs": ("from tools import app\n\n\ndef outer(said):\n    inner = lambda argv: app.main(argv)\n"
+                                "    return said, inner\n\n\nouter('lead-assign')\n"),
             "test_other_main": "from tools import app, other\n\napp.main([])\nother.main(['lead-assign'])\n",
             "test_other_run": ("from tools import app\nfrom tools.other import main as run\n\napp.main([])\n"
                                "run(['lead-assign'])\n"),
             "test_library_main": ("import unittest\nfrom tools import app\n\napp.main([])\n"
                                   "unittest.main(argv=['app', 'lead-assign'])\n"),
+            "test_library_main_handed": ("import threading\nimport unittest\nfrom tools import app\n\napp.main([])\n"
+                                         "threading.Thread(target=unittest.main, args=(['lead-assign'],))\n"),
             "test_plain_dict": "from tools import app\n\napp.main([])\nROWS = dict(lead_assign=1)\n",
             "test_literal": "from tools import app\n\napp.main([])\n''.lead_assign()\n",
             "test_only_asserts": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
@@ -22978,6 +22984,33 @@ class StoryProposalTests(unittest.TestCase):
             "test_parametrized": ("import pytest\nfrom tools import app\n\n\n"
                                   "@pytest.mark.parametrize('command', ['lead-assign', 'lead-close'])\n"
                                   "def test_it(command):\n    app.main([command])\n", 5)})
+
+    def test_a_command_counts_through_a_runner_bound_or_handed_over(self) -> None:
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        uses = "from tests.running import Fixture  # app\n\n"
+        self.runs_the_command({
+            # The first module read settles the helper for those after it, so each binding also comes later.
+            "test_a_first": (uses + "Fixture().flow('lead-assign')\n", 3),
+            "test_bound_later": (uses + "flow_run = Fixture().flow\nflow_run('lead-assign')\n", 4),
+            "test_bound_on_self_later": (uses + "\nclass Own:\n    def setUp(self):\n        self.go = Fixture().flow\n\n"
+                                         "    def test_it(self):\n        self.go('lead-assign')\n", 9),
+            "test_bound_to_its_own_name": (uses + "flow = Fixture().flow\nflow('lead-assign')\n", 4),
+            "test_held_on_self": (self.RUNS + "class Own:\n    def setUp(self):\n        self.go = flow\n\n"
+                                  "    def test_it(self):\n        self.go('lead-assign')\n", 14),
+            "test_module_option_apart": ("import subprocess\n\n\ndef run(*argv):\n    return subprocess.run(argv)\n\n\n"
+                                         "run('python3', '-m', 'tools.app', 'lead-assign')\n", 8),
+            "test_main_on_an_argument": ("from tools import app\n\n\ndef test_it(tool):\n    assert app.LIMIT\n"
+                                         "    tool.main(['lead-assign'])\n", 6),
+            "test_main_asserted": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                   "    def test_it(self):\n"
+                                   "        self.assertRaises(SystemExit, app.main, ['lead-assign'])\n", 7),
+            "test_main_in_a_thread": ("import threading\nfrom tools import app\n\n"
+                                      "threading.Thread(target=app.main, args=(['lead-assign'],)).start()\n", 4),
+            "test_main_partial": ("import functools\nfrom tools import app\n\n"
+                                  "functools.partial(app.main, ['lead-assign'])()\n", 4),
+            "test_main_handed": ("from tools import app\n\n\ndef cap(run, argv):\n    return run(argv)\n\n\n"
+                                 "cap(app.main, ['lead-assign'])\n", 8)})
 
     def test_a_program_a_test_runs_from_a_string_reads_what_it_names(self) -> None:
         found = self.read_as({

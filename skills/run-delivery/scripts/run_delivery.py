@@ -7931,7 +7931,7 @@ class TestFile:
             if type(value) in (ast.Name, ast.Attribute, ast.Lambda) and type(self.parent.get(value)) in (
                     ast.Assign, ast.AnnAssign, ast.NamedExpr):
                 self.aliases.setdefault(key[1], []).append(value)
-                if type(value) is not ast.Lambda and last_name(value) != key[1]:
+                if type(value) is not ast.Lambda:
                     self.bound_as.setdefault(last_name(value), set()).add(key[1])
             if type(value) is ast.Constant and isinstance(value.value, str) and "getattr(" in value.value:
                 self.programs.add(key[1])
@@ -8242,8 +8242,10 @@ class TestCode:
                                or self.patching(call)], waiting)
             for held in self.closures[at]:  # what an earlier module's helpers were found to be
                 if held in self.settled:
-                    for name in self.facts[held]:
+                    for name, facts in list(self.facts[held].items()):
                         self.look(at, file.calls.get(name, ()), waiting)
+                        for other in file.bound_as.get(name, ()):
+                            self.note(at, other, set(facts), waiting)
                     for name in self.attrs[held]:
                         self.look(at, file.attributes.get(name, ()), waiting)
         later: dict[tuple[str, object], None] = {}  # the calls and returns, read once the bindings are settled
@@ -8371,17 +8373,15 @@ class TestCode:
         """What a call does with what it is given: ("runs", stem) a source, ("patches",) or ("looks up",) a
         definition by its name."""
         last = last_name(call.func)
+        # A `main` handed over with its arguments, to a thread or an assertion, runs as a call of it does.
+        handed = [value for value in [*call.args, *(keyword.value for keyword in call.keywords)]
+                  if type(value) in (ast.Name, ast.Attribute)]
+        found = {fact for value in handed for fact in self.enters(path, value)}
         if last.startswith("assert"):
-            return set()
+            return found
         if last in self.PATCHES and self.patching(call):
             return {("patches",)}
-        found, entries = set(), self.entries(path, call.func)
-        for at, node in entries:
-            ran, root = self.origin(at, node), root_of(node)
-            if ran:
-                found |= {("runs", stem) for _, stem in ran}
-            elif root is None or not self.library(at, root):
-                found.add(("runs", "*"))
+        found |= self.enters(path, call.func)
         if last == "main":
             return found
         for at, name in self.functions(path, call.func):
@@ -8391,6 +8391,17 @@ class TestCode:
                 found |= {("runs", stem) for stem in self.run_as_module(call.args)}
             for value in [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg in (None, "args", "argv"))]:
                 found |= {("runs", stem) for how, stem in self.origin(path, value) if how == "path"}
+        return found
+
+    def enters(self, path: str, func) -> set[tuple]:
+        """The sources whose `main` an expression is, as ("runs", stem): "*" for one this can't place."""
+        found = set()
+        for at, node in self.entries(path, func):
+            ran, root = self.origin(at, node), root_of(node)
+            if ran:
+                found |= {("runs", stem) for _, stem in ran}
+            elif root is None or not self.library(at, root):
+                found.add(("runs", "*"))
         return found
 
     @staticmethod
