@@ -220,7 +220,10 @@ test("the facts share one grid through subgrid, stack on a phone, and nothing on
 
 test("the kicker ends with how long the delivery has run, a time element that says its start, and a closed one's whole span", async () => {
   const at = async (now) => {
-    const [shown] = await openPage(pageWithRuns(underway(), {}, { config: FORGE }), { now, store: false });
+    // Written as the page is read, so the page is current and its clock runs.
+    const doc = underway();
+    doc.state.meta.updatedAt = now;
+    const [shown] = await openPage(pageWithRuns(doc, {}, { config: FORGE }), { now, store: false });
     return shown.app.querySelector("#now .kicker time.kicker-time");
   };
   // Pointing at it shows the page's card, never a native tooltip, saying each end in local time with UTC beside it.

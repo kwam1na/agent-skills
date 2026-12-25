@@ -253,7 +253,11 @@ test("the target moving yields to a suite at the new head, and a silent supervis
   expect(nowOf(await drawn(running)).sentence).toBe(`All 9 stories are in. The full suite is running at ${head(moved).slice(0, 7)}: 10 min. The integration review runs once it passes.`);
   const silent = derived("08-waits-for-merge", { integration: null, needs: { spec: "delivery-needs-you/1", running: true, at: "2026-10-30T11:40:00Z",
     staleAfter: "2026-10-30T11:45:00Z", items: [] } });
-  expect(nowOf(await drawn(silent)).fact).toBe("Last update 20 minutes ago · may be out of date");
+  // "Last update" is the latest thing the page heard, which its clocks stop at: here the record's own write, a minute ago.
+  expect(nowOf(await drawn(silent)).fact).toBe("Last update 1 minute ago · may be out of date");
+  const both = { ...silent, document: { ...silent.document, state: { ...silent.document.state,
+    meta: { ...silent.document.state.meta, updatedAt: "2026-10-30T11:30:00Z" } } } };
+  expect(nowOf(await drawn(both)).fact).toBe("Last update 20 minutes ago · may be out of date");
 });
 
 test("a passing suite with no round sends the review next", async () => {

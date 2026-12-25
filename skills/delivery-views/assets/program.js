@@ -415,12 +415,30 @@
     return map;
   }
 
+  /*
+   * The hub's clock, by the line map's rule: a wait or a quiet spell is measured to the reader's clock while the hub is
+   * current, and to its last update once nothing was heard for ninety minutes. The report's own age keeps the reader's
+   * clock. A finished program isn't expected to update.
+   */
+  var STALE_MS = 90 * 60000;
+  // Whether the hub was last drawn with its clocks stopped.
+  var clockStopped = false;
+  /** When the hub last heard anything: its cut or, hosted, its publisher's last confirmation; NaN when nothing says. */
+  function lastUpdate(doc) {
+    var host = globalThis.deliveryProgramHosted;
+    var confirmed = isObject(host) && typeof host.confirmedAt === "function" ? host.confirmedAt() : null;
+    var times = [Date.parse(doc.updated), typeof confirmed === "number" ? confirmed : NaN].filter(function (time) { return !isNaN(time); });
+    return times.length ? Math.min(Date.now(), Math.max.apply(null, times)) : NaN;
+  }
+  function outOfDate(doc) { return doc.program.state !== "Complete" && Date.now() - lastUpdate(doc) > STALE_MS; }
+  function pageNow() { return shown.doc && outOfDate(shown.doc) ? lastUpdate(shown.doc) : Date.now(); }
+
   /** How long ago a time was, as the attention list says it: "12 min", "9 h", "4 d"; null without a time. */
-  function ageOf(stamp) {
+  function ageOf(stamp, now) {
     if (typeof stamp !== "string") { return null; }
     var at = Date.parse(stamp);
     if (isNaN(at)) { return null; }
-    var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+    var minutes = Math.max(0, Math.floor((now - at) / 60000));
     if (minutes < 60) { return minutes + " min"; }
     if (minutes < 48 * 60) { return Math.floor(minutes / 60) + " h"; }
     return Math.floor(minutes / (24 * 60)) + " d";
@@ -499,7 +517,7 @@
     var parts = [];
     if (outside) { parts.push(outside + " outside the plan"); }
     function ago(stamp) {
-      var age = ageOf(stamp);
+      var age = ageOf(stamp, Date.now());
       return age === "0 min" ? "just now" : age ? age + " ago" : "age unknown";
     }
     var times = ["Report " + ago(doc.updated)];
@@ -527,6 +545,7 @@
       var absent = members.filter(function (line) { return !line.stops; }).length;
       if (absent) { parts.push(absent + " without a record"); }
     }
+    if (outOfDate(doc)) { times.push("may be out of date"); }
     return { verified: verified, title: listed + " listed · " + (verified ? "All accounted for" : "Coverage unverified"),
       detail: parts.join(" · "), ages: times.join(" · ") };
   }
@@ -594,7 +613,7 @@
         var chips = add(el("span", "attention-lines"));
         row.rows.slice(0, CHIPS).forEach(function (n) { chips.appendChild(chip(n)); });
         if (row.rows.length > CHIPS) { chips.appendChild(el("span", "attention-more", "+" + (row.rows.length - CHIPS))); }
-        var age = el("span", "attention-age", ageOf(row.since) || "");
+        var age = el("span", "attention-age", ageOf(row.since, pageNow()) || "");
         age.title = (row.kind === "held" ? "Decision age" : "Wait age") + (age.textContent ? "" : " unknown");
         chips.appendChild(age);
         add(button, el("span", "attention-kind " + row.kind + (index ? " cont" : ""), index ? "·" : label),
@@ -765,7 +784,7 @@
       if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
       if (mark.kind === "quiet") {
         var since = Date.parse(mark.since);
-        return isNaN(since) ? "quiet" : "quiet " + Math.max(0, Math.floor((Date.now() - since) / 3600000)) + " h";
+        return isNaN(since) ? "quiet" : "quiet " + Math.max(0, Math.floor((pageNow() - since) / 3600000)) + " h";
       }
       return null;
     }).filter(Boolean);
@@ -917,6 +936,7 @@
 
   function draw() {
     var doc = shown.doc;
+    clockStopped = Boolean(doc) && outOfDate(doc);
     unpoint();
     if (!doc) {
       app.replaceChildren.apply(app, drawSkeleton());
@@ -1035,7 +1055,11 @@
   }
   var store = globalThis.deliveryStateStore;
   // The hosted viewer may receive no new cut while its evidence ages.
-  setInterval(function () { if (refreshCoverage) { refreshCoverage(); } }, 60000);
+  setInterval(function () {
+    // A hub that has turned stale, or current again, since it was drawn redraws its waits and quiet times too.
+    if (shown.doc && outOfDate(shown.doc) !== clockStopped) { page.redraw(draw, "tick"); }
+    else if (refreshCoverage) { refreshCoverage(); }
+  }, 60000);
   if (store && typeof store.subscribe === "function") {
     try { store.subscribe(reread); } catch (error) { /* the page shows what it embeds */ }
   }

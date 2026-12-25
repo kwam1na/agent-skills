@@ -933,8 +933,10 @@ function runSummaryNode(summary, options) {
     return parts;
   }
   // How long ago something began, for a round or a lens still at work: "moments", "4 min", "2 h 5 min", "3 days".
+  // The page may give its own clock, which stops once the page may be out of date.
+  function clockNow() { return options && typeof options.clock === "function" ? options.clock() : { now: Date.now(), stopped: false }; }
   function since(date) {
-    var minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
+    var minutes = Math.max(0, Math.round((clockNow().now - date.getTime()) / 60000));
     if (minutes < 1) { return "moments"; }
     if (minutes < 60) { return minutes + " min"; }
     if (minutes < 1440) { var rest = minutes % 60; return Math.floor(minutes / 60) + " h" + (rest ? " " + rest + " min" : ""); }
@@ -961,8 +963,9 @@ function runSummaryNode(summary, options) {
     var began = when(running.at);
     var reading = line("run-quiet run-reading-at", ["Reviewing ", [running.head]]);
     if (began) {
-      reading.appendChild(document.createTextNode(" · started "));
-      reading.appendChild(timeNode("run-since", began, since(began) + " ago"));
+      var stopped = clockNow().stopped;
+      reading.appendChild(document.createTextNode(stopped ? " · running " : " · started "));
+      reading.appendChild(timeNode("run-since", began, since(began) + (stopped ? " when last updated" : " ago")));
     }
     box.appendChild(reading);
     if (typeof running.why === "string" && running.why.trim()) { box.appendChild(node("p", "run-why", running.why)); }

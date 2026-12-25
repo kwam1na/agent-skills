@@ -1,0 +1,84 @@
+// The stale fixture: pages whose cut is days old, holding every kind of running time the line map and the hub draw.
+// A story that draws a clock of its own adds the state it reads to one of the pages, and the clock to CLOCKS: the tests
+// in line-map-stale.test.mjs then hold it to the cut, under two readers a day apart and after their ticks.
+import { headOf, item, journal, minute, record } from "./plan-fixtures.mjs";
+import { line, program, renderProgram, NOW as HUB_CUT } from "./program-fixtures.mjs";
+import { pageWithRuns } from "./support.mjs";
+
+/** The deliveries' last write, and the two readers: three days after it, and four. */
+export const CUT = minute(360);
+const after = (from, days) => new Date(Date.parse(from) + days * 86400000).toISOString();
+export const READERS = [3, 4];
+
+const KEY = "APP-10", HEAD = headOf("integration");
+const CONFIG = { spec: "delivery-views-config/1" };
+export const SUITE_START = minute(310), CHECK_START = minute(340), REVIEW_START = minute(235), SPAN_START = minute(0);
+
+/** Every story landed, and the integration's suite running past its usual time: the record's own suite. */
+export function suiteDelivery() {
+  const entries = journal([[0, "lane.assigned", "A1"], [10, "candidate.merged", "A1"],
+    [305, "integration.merged", KEY, { data: { target: "main", targetHead: headOf("main"), head: HEAD, conflicts: [] } }],
+    [310, "integration.suite.started", KEY, { data: { head: HEAD, startedAt: SUITE_START, expectedSeconds: 31 * 60, budgetSeconds: 40 * 60 } }]]);
+  return record({ queue: [item("A1", "merged")], journal: entries,
+    meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, integration: { base: "integrate/app", target: "main", remote: "origin" } } });
+}
+
+/** One story in the merge queue's checks, one in an open review round, and the delivery itself still open. */
+export function landingDelivery() {
+  const entries = journal([[0, "lane.assigned", "B1"], [1, "lane.assigned", "C1", { lane: "lane-2" }], [200, "candidate.handed", "B1"],
+    [235, "review.started", "C1", { lane: "lane-2", data: { round: 1, head: headOf("C1"), lenses: ["lens.outcome-correctness"], restart: false } }],
+    [340, "check.started", "B1"]]);
+  const doc = record({ queue: [item("B1", "checking")], planned: [{ subject: "C1", title: "Work C1", lane: "lane-2", stage: "review" }], journal: entries,
+    meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, checking: { next: [], now: { subject: "B1", title: "Work B1", startedAt: CHECK_START,
+      // Past twelve checks the sheet draws them on the run line too, whose running capsule keeps a clock of its own.
+      steps: [...Array.from({ length: 12 }, (_, index) => ({ label: `lib-${index + 1}`, state: "passed", startedAt: CHECK_START, finishedAt: minute(345) })),
+        { label: "app", state: "running", startedAt: minute(345), expectedSeconds: 300 }, { label: "docs", state: "pending" }] } } } });
+  doc.state.lanes = [{ id: "lane-1", title: "Lane one", focus: "", state: "handed", waitingOn: null, since: minute(200) },
+    { id: "lane-2", title: "Lane two", focus: "", state: "reviewing", waitingOn: null, since: REVIEW_START }];
+  return doc;
+}
+
+const deliveryPage = (doc, needs) => {
+  const block = needs ? `<script type="application/json" id="delivery-needs">${JSON.stringify(needs)}</script>\n` : "";
+  return pageWithRuns(doc, {}, { config: CONFIG }).replace("<script>\n", block + "<script>\n");
+};
+/** The fixture's pages: how each is drawn, the cut it holds, and what the reader opens to see every clock. */
+export const PAGES = {
+  suite: { cut: CUT, page: (needs) => deliveryPage(suiteDelivery(), needs), open: [] },
+  landing: { cut: CUT, page: (needs) => deliveryPage(landingDelivery(), needs), open: [{ click: '[data-subject="C1"]' }] },
+  hub: { cut: HUB_CUT, page: () => renderProgram(program([line(1, "Building", { stops: [1, 3], marks: [{ kind: "quiet" }] }),
+    line(2, "Waiting", { stops: [0, 2], waitingOn: ["Finance"] })], { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." })), open: [] },
+};
+export const readerOf = (name, days) => after(PAGES[name].cut, days);
+
+const said = (selector) => (app) => app.querySelector(selector)?.textContent ?? null;
+/**
+ * Every running time: the page it is on, when it began and how the page says it. `reads` returns the words that hold the
+ * time, whose first length of time is the one held to the cut; `since` may be a function of the page's cut.
+ */
+export const CLOCKS = [
+  { name: "the suite's clock", page: "suite", since: SUITE_START, reads: said(".now-run .ck-run-time b") },
+  { name: "the suite in Now's sentence", page: "suite", since: SUITE_START, reads: (app) => /last updated: (.*)$/.exec(said(".now-sentence")(app))?.[1] ?? null },
+  { name: "the suite's mark", page: "suite", since: SUITE_START, reads: (app) => said('.now-mark[data-state="live"] .now-mark-label')(app)?.replace(/ of ~\d+/, "") ?? null },
+  { name: "the suite on the line", page: "suite", since: SUITE_START, reads: (app) => /last updated\. (.*)$/.exec(
+    app.querySelector('[data-step="suite"]').getAttribute("aria-label") + " " + [...app.querySelectorAll(".mg-step-said")].map((node) => node.textContent).join(" "))?.[1] ?? null },
+  { name: "the running check's clock", page: "landing", since: minute(345), reads: said(".checking .ck-run-time b") },
+  { name: "the running check on the run line", page: "landing", since: minute(345), reads: said(".rl-time.running") },
+  { name: "the queue's run", page: "landing", since: CHECK_START, reads: (app) => /running (.*) when last updated/.exec(said(".checking .ck-rest, .checking .ck-chosen summary, .checking .ck-s")(app))?.[1] ?? null },
+  { name: "the open review round", page: "landing", since: REVIEW_START, reads: said(".run-since") },
+  { name: "a lens still reading", page: "landing", since: REVIEW_START, reads: said(".run-reading") },
+  { name: "the lane's review", page: "landing", since: REVIEW_START, reads: (app) => [...app.querySelectorAll(".person .st .on")].map((node) => node.textContent).find((words) => words.startsWith("for ")) ?? null },
+  { name: "the story's time in the queue", page: "landing", since: minute(200), reads: said(".person .st .chip.queue + .on") },
+  { name: "the delivery's open span", page: "landing", since: SPAN_START, reads: said(".kicker-time") },
+  { name: "the hub's quiet age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 7 * 3600000).toISOString(), reads: said('.program-line[data-row="1"] .line-health') },
+  { name: "the hub's wait age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 72 * 3600000).toISOString(), reads: said(".attention-age") },
+];
+
+const UNITS = { s: 1, m: 60, min: 60, minute: 60, minutes: 60, h: 3600, hour: 3600, hours: 3600, d: 86400, day: 86400, days: 86400 };
+/** The first length of time in some words, in seconds, with the unit it is rounded to; null when they hold none. */
+export function lengthIn(words) {
+  const found = /\d+ ?(?:minutes|minute|min|hours|hour|days|day|[smhd])(?![a-z])(?: \d+ ?(?:minutes|minute|min|[ms])(?![a-z]))*/.exec(words ?? "");
+  if (!found) return null;
+  const parts = [...found[0].matchAll(/(\d+) ?([a-z]+)/g)];
+  return { seconds: parts.reduce((sum, [, count, unit]) => sum + Number(count) * UNITS[unit], 0), unit: UNITS[parts.at(-1)[2]] };
+}

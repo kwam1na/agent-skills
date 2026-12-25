@@ -504,6 +504,11 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .mg-stripe-ground { fill: var(--ink); }
 .mg-stripe { fill: color-mix(in oklab, var(--ink) 66%, var(--paper)); }
 .mg-stripes { animation: mg-crawl 1.2s linear infinite; }
+/* A page whose clocks have stopped draws nothing as live: every mark that turns, pulses or streams holds still. */
+#app[data-clock="stopped"] .mg-stripes, #app[data-clock="stopped"] .ck-dot, #app[data-clock="stopped"] .ck-step::before, #app[data-clock="stopped"] .ck-run-mark { animation: none; }
+#app[data-clock="stopped"] .since i, #app[data-clock="stopped"] .d-stage-icon, #app[data-clock="stopped"] .setback-sheet, #app[data-clock="stopped"] .run-dot::after { animation: none; }
+#app[data-clock="stopped"] .stop-btn.now::after, #app[data-clock="stopped"] .stop-btn.active::after { animation: none; }
+#app[data-clock="stopped"] .now-mark.is-live .now-dot { box-shadow: none; }
 @keyframes mg-crawl { from { transform: translateX(0); } to { transform: translateX(8px); } }
 @media (prefers-reduced-motion: reduce) { .mg-stripes { animation: none; } }
 .mg-suite-usual { stroke: var(--held); stroke-width: 1.5; pointer-events: none; }

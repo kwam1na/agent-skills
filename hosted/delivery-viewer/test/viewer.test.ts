@@ -1598,7 +1598,7 @@ describe("the hosting status in the hero's live line", () => {
 });
 
 describe("booting from the cut the page was served with", () => {
-  type Built = { renderer: string; viewer: string; programViewer: string; paths: Record<string, string> };
+  type Built = { renderer: string; viewer: string; programViewer: string; programRenderer: string; paths: Record<string, string> };
   const built = () =>
     JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as Built;
   type Meta = Record<string, unknown>;
@@ -1814,6 +1814,52 @@ describe("booting from the cut the page was served with", () => {
       page.dom.window.close();
     }
   }, 30000);
+  /** A reader three days after the cut, and a publisher that last confirmed it at `confirmed`. */
+  const CUT = Date.parse("2026-10-30T12:00:00Z"), READER = CUT + 3 * 86400000;
+  const confirmedAt = (meta: Meta, confirmed: number) =>
+    Object.assign(meta, { publishedAt: CUT, sourceConfirmedAt: confirmed, serverNow: READER, stale: READER - confirmed >= 120000 });
+  it("counts the publisher's last confirmation as the delivery page's last update: clocks run on it, and stop at it once it is old", async () => {
+    const body = auxiliaryProjection("confirmed") as Record<string, any>;
+    body.document.state.meta.updatedAt = new Date(CUT).toISOString().replace(".000Z", "Z");
+    body.document.journal[0] = { ...body.document.journal[0], id: 1, at: new Date(CUT - 6 * 3600000).toISOString().replace(".000Z", "Z") };
+    body.needs = null;
+    const text = JSON.stringify(body);
+    const meta = confirmedAt(await receiptFor(text, body.sourceFingerprint, RENDERER), CUT + 2 * 3600000);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    Object.assign(Reflect.get(page.dom.window, "Date"), { now: () => READER });
+    const time = () => page.document.querySelector(".kicker-time")!.textContent;
+    const app = page.document.getElementById("app")!;
+    try {
+      await bootDelivery(page);
+      expect([app.getAttribute("data-clock"), time()]).toEqual(["stopped", "Running 8 h when last updated"]);
+      // The next poll finds the publisher in touch again, its cut unchanged: the page is current and its clocks run.
+      confirmedAt(meta, READER - 5000);
+      page.running(5000)[0].run();
+      await vi.waitFor(() => expect([app.getAttribute("data-clock"), time()]).toEqual([null, "Started 3 days ago"]));
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("counts the hub's last confirmation as its last update", async () => {
+    const body = hubBody();
+    body.program.updated = new Date(CUT).toISOString().replace(".000Z", "Z");
+    const text = JSON.stringify(body);
+    const ages = async (confirmed: number) => {
+      const meta = confirmedAt(await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER), confirmed);
+      const page = servedPage(HUB, hubPath, meta, text);
+      Object.assign(Reflect.get(page.dom.window, "Date"), { now: () => READER });
+      try {
+        bootHub(page);
+        await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+        page.dom.window.eval(built().programRenderer);
+        return page.document.querySelector(".program-membership")!.textContent!;
+      } finally {
+        page.dom.window.close();
+      }
+    };
+    expect(await ages(CUT + 3600000)).toContain("may be out of date");
+    expect(await ages(READER - 5000)).not.toContain("may be out of date");
+  });
   it("reads the cut as before when the page was served without a block", async () => {
     const body = auxiliaryProjection("fetched");
     const text = JSON.stringify(body);
