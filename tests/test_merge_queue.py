@@ -11836,6 +11836,10 @@ class CheckCatalogueQueueTests(MergeQueueTestCase):
         described = schema("orchestration-binding")["properties"]["selection"]["properties"]["callers"]["description"]
         self.assertIn("A mapping matches text, so a name in a matched file's prose or comments counts as a reference.", guide)
         self.assertIn("so a name in a matched file's prose or comments counts as a reference", described)
+        tool = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")
+        for constant, said in (("CALLERS_SECONDS", "didn't finish within {} seconds"), ("CALLERS_AT_MOST", "more than {} checks")):
+            value = re.search(rf"^{constant} = (\d+)", tool, re.MULTILINE)[1]
+            self.assertIn(said.format(value), guide)
 
 
 
