@@ -3089,7 +3089,7 @@ def candidate_changes(repo: Path, base_head: str, head: str) -> list[str] | None
 
 
 def catalogue_problems(binding: dict) -> list[str]:
-    """What is wrong with the binding's catalogue, guards and readers, beyond their shape."""
+    """What is wrong with the binding's catalogue, guards, readers and declared callers, beyond their shape."""
     selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
     catalogue = [entry for entry in selection.get("catalogue") or [] if isinstance(entry, dict)]
     ids = [entry.get("id") for entry in catalogue]
@@ -3136,6 +3136,58 @@ def catalogue_problems(binding: dict) -> list[str]:
         for name in reader.get("checks") or [] if isinstance(reader, dict) else []:
             if name not in ids:
                 problems.append(f"/selection/readers/{index}: {name} is not a catalogue id")
+    callers = selection.get("callers") or []
+    if not isinstance(callers, list):
+        return [*problems, "/selection/callers: a list of entries"]
+    return problems + [f"/selection/callers/{index}{problem}" for index, entry in enumerate(callers)
+                       for problem in caller_entry_problems(entry)]
+
+
+# What each text of a selection.callers entry may hold in braces, and a run of it that holds no placeholder: an escaped
+# character, or a character named in a pattern.
+CALLER_PLACEHOLDERS = {"reference": ("stem", "path"), "definition": (), "check": ("testStem", "testPath")}
+_CALLER_TOKEN = re.compile(r"\\N\{[^}]*\}|\\.|\{([A-Za-z_]\w*)\}", re.DOTALL)
+_CALLER_NAME = re.compile(r"\{([A-Za-z_]\w*)\}")
+
+
+def caller_pattern(pattern: str, values: dict[str, str] | None = None) -> str:
+    """A selection.callers pattern with each placeholder standing for its value as written, never as a pattern."""
+    return _CALLER_TOKEN.sub(lambda match: f"(?:{re.escape((values or {})[match[1]])})" if match[1] else match[0], pattern)
+
+
+def caller_check(check: str, values: dict[str, str]) -> str:
+    """A selection.callers entry's check id for one test."""
+    return _CALLER_NAME.sub(lambda match: values[match[1]], check)
+
+
+def caller_entry_problems(entry: object) -> list[str]:
+    """What is wrong with one selection.callers entry, each as the member it is in and why. It reads the shape too,
+    since select and a proposal read a binding no schema has checked."""
+    if not isinstance(entry, dict):
+        return [": an object"]
+    problems = []
+    for member in ("sources", "tests"):
+        patterns = entry.get(member)
+        if not isinstance(patterns, list) or not patterns or not all(isinstance(p, str) and p for p in patterns):
+            problems.append(f"/{member}: name at least one pattern")
+    for member, allowed in CALLER_PLACEHOLDERS.items():
+        text = entry.get(member)
+        if not isinstance(text, str) or not text:
+            problems.append(f"/{member}: a text that isn't empty")
+            continue
+        token = _CALLER_NAME if member == "check" else _CALLER_TOKEN
+        unknown = [match[1] for match in token.finditer(text) if match[1] and match[1] not in allowed]
+        if unknown:
+            problems.append(f"/{member}: unknown placeholder {{{unknown[0]}}}"
+                            + (f"; it takes {' and '.join(f'{{{name}}}' for name in allowed)}" if allowed else ""))
+        elif member != "check":
+            try:
+                groups = re.compile(caller_pattern(text, dict.fromkeys(allowed, "x")), re.MULTILINE).groups
+            except (re.error, OverflowError, RecursionError) as error:
+                problems.append(f"/{member}: doesn't compile: {error}")
+                continue
+            if member == "definition" and groups != 1:
+                problems.append(f"/definition: needs exactly one group, for the definition's name, and has {groups}")
     return problems
 
 

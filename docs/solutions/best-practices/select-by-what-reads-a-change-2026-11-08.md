@@ -1,7 +1,7 @@
 ---
 title: "Select checks by what reads a change, not only by what it touches"
 date: 2026-11-08
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 category: best-practices
 module: orchestrate-work
 problem_type: best_practice
@@ -93,14 +93,29 @@ memory.
 - A corpus pin that reads a script's source is that script's reader, and the binding has to say so.
   The integration's full suite failed the pin that every commit `run_delivery.py` makes goes through
   `tool_commit`: a new finishing command committed with a raw `git` call, and no selection had run the
-  pin, because no `readers` entry names `tests.test_run_delivery_tool_commits` for that script. Until
-  one does, select the pin by hand for any change to how `run_delivery.py` runs git.
+  pin, because no `readers` entry named `tests.test_run_delivery_tool_commits` for that script. One does now.
 - A test that polices wording is a reader of every file whose wording it polices. The core boundary test
   forbids host-forge terms such as "pull request" in the orchestration text. One story added a section
   saying "pull request" to the orchestration guide, and its 61 proposed checks didn't include
   `tests.test_core_boundary`: the `skills/**/*.md` readers entry names the corpus pins but not that test.
   The section landed and broke the base for every story after it, until a repair story reworded it. So
-  the boundary test has to sit on the readers entry for the text it reads.
+  the boundary test now has its own readers entry, which covers each file it reads.
+- A proposal that infers readers has to read code, not words. A lane's proposal used to take any test module that held the
+  changed file's name and a changed name, so docstrings, fixture dictionaries and `git add` brought modules that read
+  nothing. It now follows the module's own code and its helpers to an import, a reference, a patch or a command that
+  reaches the tool. Inference still misses a module that polices a file without naming what changed, so that one needs a `readers` entry.
+- Prove a narrower rule by replaying it before adopting it. `docs/plans/delivery-cost/replay/` runs merged stories
+  through the old rule and each step of the new one, against failures the record holds and faults planted in the changed
+  code. It showed readers the first draft lost: a test that runs a Python program held in a string, and one
+  that parses the source and looks a function up by name. It also showed that
+  dropping a change's direct callers loses real readers, however many checks that would save. A replay speaks only for
+  the changes it holds, though. A review found two more lost readers by editing parsers no replayed story touches: one test
+  appends the tool's path to a list, the other runs the tool with `python -m`. So also plant edits the replay doesn't have.
+- Where the tool can't read the language, let the binding declare the mapping, and make every gap in it speak.
+  `selection.callers` gives patterns for a source's definitions and for a test's reference to it. Text patterns can miss
+  in ways parsed code can't: a change above the first definition, a check id the catalogue lacks, or a pattern that never
+  finishes. Each is reported in the proposal, because an empty proposal otherwise reads as "nothing reads this".
+  Python's `re` has no time limit, so a declared pattern runs in a process of its own that can be stopped.
 
 ## Examples
 

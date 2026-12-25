@@ -622,11 +622,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "4ad91c3f776a5f05efebacbf779267935d59325fd54cc8faee7d8e2d2356c7d8"
+          "sha256": "68e770f29bb13b8e4edd2673d9aeaa96b6c55dc6904ae74bc9904142c21b1359"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "bcee286ef070821125a0f3a1131a6892976dc73f6b5081ddacabca05ef3a0a68"
+          "sha256": "dc0ee1bc07767884f55cd0efc1e3b5a52ed4ca39f20d6ea50b4a12cd1a409814"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -646,7 +646,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "df7cca8e66819ef07329b1469ed5ec238fb94fd6a95b0176748410788eaedcfa"
+          "sha256": "23bedb7292f390d238d8cbd1c23a4aa0f2a4cefd52dc0d01013aee7f850eba75"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
@@ -1243,7 +1243,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "0a1910b15958b88aadd86b59d176b620c9af466709184b81011758ba07ae41cf"
+          "sha256": "93380226861fc0071195281b8a19ab4b6431779445f118de1807b5a4213acb3a"
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
@@ -1323,7 +1323,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "9ecd8525c8526da181aca69b38bdb4970e488ef0d5ffc1587d8062ab2c8fe75f"
+          "sha256": "0d26456045ae0ae49b0854d5c8b4be629b9d6f0c0be6f9faa62114532d33adb3"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
