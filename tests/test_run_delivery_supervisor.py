@@ -937,6 +937,7 @@ class QueueGiveHoldsTheLockTests(unittest.TestCase):
                 proc.wait(30)
             self.assertEqual(self.lock.read_text(), text)
             self.assertTrue(give.exists(), "a killed give can't take its record away")
+            left = give.read_text()
             # Its lock free, a killed give isn't reported.
             self.assertFalse(tool.read_lock(self.lock)[0])
             self.assertIsNone(tool.full_health_giving(None))
@@ -954,6 +955,8 @@ class QueueGiveHoldsTheLockTests(unittest.TestCase):
             self.addCleanup(holder.stdout.close)
             self.addCleanup(stop_and_reap, holder)
             self.assertEqual(holder.stdout.readline().strip(), "held")
+            # The killed give's record is still there, naming a process that no longer runs, while another holds the lock.
+            give.write_text(left)
             self.lock.write_text(json.dumps({"pid": holder.pid, "pidStarted": tool.process_started(holder.pid),
                                              "head": "b" * 40, "startedAt": "2026-12-20T00:00:00Z"}))
             self.assertIsNone(tool.full_health_giving(None))
