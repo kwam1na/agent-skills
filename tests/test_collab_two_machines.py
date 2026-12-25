@@ -257,7 +257,8 @@ class Boundaries:
         self.offset = 0
         self.read_at = time.monotonic()
         self.looks: list[dict] = []
-        # Each pass the row let begin: its loop's record folder, when it was released, and whether it was a poll's.
+        # Each pass the row let begin: its loop's record folder, when it was released, whether it was a poll's, and
+        # the read of both records it was released after.
         self.released: list[dict] = []
         self.ungated: list[dict] = []
         self.lock = threading.Lock()
@@ -296,21 +297,22 @@ class Boundaries:
                 with self.lock:
                     self.ungated.append(mark)
                 continue
-            self.read()
+            look = self.read()
             with self.lock:
                 (self.gate / mark["key"]).touch()
-                self.released.append({"dir": mark["dir"], "at": time.time(), "polled": mark["polled"]})
+                self.released.append({"dir": mark["dir"], "at": time.time(), "polled": mark["polled"], "look": look})
 
-    def read(self) -> None:
+    def read(self) -> dict | None:
         """Both records as they stand now, kept unless one was caught mid-write."""
         self.read_at = time.monotonic()
         try:
             look = self.look()
         except (OSError, ValueError, KeyError):
-            return
+            return None
         if look is not None:
             with self.lock:
                 self.looks.append(look)
+        return look
 
     def first(self, holds, deadline: float, failure) -> dict:
         """The first read that `holds`, waiting for it until the monotonic `deadline`; past it, AssertionError with
@@ -325,11 +327,14 @@ class Boundaries:
                 raise AssertionError(failure(last))
             time.sleep(0.05)
 
-    def begun(self, folder: Path, after: float, before: float) -> int:
-        """How many passes of the loop over the record at `folder` were released after `after` and before `before`."""
+    def begun(self, folder: Path, origin: tuple[str, int], before: float) -> int:
+        """How many passes of the loop over the record at `folder` began once the entry `origin` was in a record: those
+        released, before `before`, after a read that held it. A pass begun after the entry was stamped but before it
+        was written could not have seen it."""
         own = os.path.realpath(folder)
         with self.lock:
-            return sum(item["dir"] == own and after < item["at"] < before for item in self.released)
+            return sum(item["dir"] == own and item["at"] < before and item["look"] is not None
+                       and (origin in item["look"]["a"] or origin in item["look"]["b"]) for item in self.released)
 
     def polled(self, folder: Path) -> bool:
         own = os.path.realpath(folder)
@@ -477,7 +482,7 @@ class TwoMachinesTests(PlanningRecordCase):
         held = [item for item in written if (item[2]["origin"]["seat"], item[2]["origin"]["seq"]) in look["a"]]
         after = [{"kind": entry["kind"], "by": name, "seconds": round(at - command, 2)}
                  for at, name, entry in written if at > command]
-        row = self.measure(what, "converged", begun, look["start"], held[-1][0] if held else begun, written=after,
+        row = self.measure(what, "converged", begun, look["start"], held[-1][2], written=after,
                            answers=[item for item in after if item["kind"] in ANSWERS[what]])
         self.within(what, row)
 
@@ -500,7 +505,7 @@ class TwoMachinesTests(PlanningRecordCase):
         look = self.boundaries.first(
             lambda look: look["start"] > at and origin in look[side], time.monotonic() + BACKSTOP_SECONDS,
             lambda last: f"{what}: no {kind} reached {folder} within the {BACKSTOP_SECONDS}s backstop")
-        self.within(what, self.measure(what, "reached", self.wall(called), look["start"], at))
+        self.within(what, self.measure(what, "reached", self.wall(called), look["start"], entry))
         return next(item for item in journal(folder) if item.get("origin") == entry["origin"])
 
     def within(self, what: str, row: dict) -> None:
@@ -526,17 +531,17 @@ class TwoMachinesTests(PlanningRecordCase):
                       if (entry.get("origin") or {}).get("seat") == seat]
         return sorted(found, key=lambda item: item[0])
 
-    def passes(self, after: float, before: float) -> dict:
-        """How many passes each machine's sync loop began after `after` and before `before`: those the row released
-        from their boundary in that time."""
-        return {name: self.boundaries.begun(folder, after, before) for name, folder in (("a", self.a), ("b", self.b))}
+    def passes(self, origin: tuple[str, int], before: float) -> dict:
+        """How many passes each machine's sync loop began once the entry `origin` was written and before `before`."""
+        return {name: self.boundaries.begun(folder, origin, before) for name, folder in (("a", self.a), ("b", self.b))}
 
-    def measure(self, step: str, kind: str, begun: float, seen: float, last: float, **more) -> dict:
+    def measure(self, step: str, kind: str, begun: float, seen: float, last: dict, **more) -> dict:
         """One step's measurement, kept and appended to the file MEASUREMENTS names: the seconds from `begun` to
         `seen`, the start of the read that first saw it hold, and from `last`, the step's last entry, with the passes
-        each loop began after that entry and before that read."""
-        row = {"step": step, "kind": kind, "seconds": round(seen - begun, 2), "fromLastEntry": round(seen - last, 2),
-               "passes": self.passes(last, seen), "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
+        each loop began once that entry was written and before that read."""
+        origin = (last["origin"]["seat"], last["origin"]["seq"])
+        row = {"step": step, "kind": kind, "seconds": round(seen - begun, 2),
+               "fromLastEntry": round(seen - stamp(last["at"]), 2), "passes": self.passes(origin, seen), "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
                **more}
         self.measured.append(row)
         if os.environ.get(MEASUREMENTS):
@@ -857,7 +862,7 @@ class TwoMachinesTests(PlanningRecordCase):
             lambda last: f"{key}'s merge didn't reach {peer[0]} within the {BACKSTOP_SECONDS}s backstop of its seat's "
                          f"record")
         what = f"{key}'s merge reaches {peer[1]}"
-        self.within(what, self.measure(what, "merged", self.wall(at), look["start"], written))
+        self.within(what, self.measure(what, "merged", self.wall(at), look["start"], entry))
         return entry["origin"]["seat"], at
 
     def lane_on(self, root: Path, key: str, lane: str) -> Path:
@@ -1024,6 +1029,8 @@ class PassBoundTests(unittest.TestCase):
         since = time.monotonic()
         time.sleep(0.02)
         merge = self.entry(1)
+        # A pass begun once the merge was stamped but before it was written could not have pushed it: not counted.
+        self.boundary(a)
         self.write(a, [merge])
         # a's loop pushes the merge in its next pass and b's ingests it in its next: one pass each.
         self.boundary(a)
