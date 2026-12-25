@@ -170,6 +170,16 @@ update 20 minutes ago", each "· may be out of date", join "No update for 3
 hours"; Needs you is "Hidden while updates are stopped, until the lead restarts
 them"; a close that stopped partway is one "the lead finishes by resuming".
 
+A page that may be out of date stops its clocks at its last update: the latest of
+the record's last write, the supervisor's list and, on the hosted page, the
+publisher's last confirmation. It is out of date once a supervisor's list says it
+stopped or is overdue, or, with no current list, once nothing was heard for 90
+minutes; a running supervisor's current list keeps it current under a long run.
+Then every running time ends at that update, a run says "running when last
+updated", Now's sentence says the same, and no mark turns. The page's own age
+keeps the reader's clock, and the clocks start again when an update arrives. A
+closed delivery isn't expected to update, so it is never out of date.
+
 - **The marks.** Each is `done`, `live`, `stop` or `todo`, drawn by its shape:
   filled ink, a ring with a halo, the stop colour, a faint ring. The live one is
   labelled with any count, such as "Suite · 34 of ~31 min" or "Review · round 2", and
@@ -519,6 +529,11 @@ forward on the map and in the list and fades the rest, opening a fold that holds
 one of them; clicking it again clears that. The focus stays across re-reads while
 its row is still listed. A cut published by an older watcher, with no attention
 list, draws its lines and no attention list.
+
+Waits and quiet times are measured to now while the hub is current. Once nothing
+was heard for 90 minutes, from its report, any member's list or journal or,
+hosted, its publisher's last confirmation, they stop at that last update and the report's age says it "may be
+out of date". A Complete program never goes out of date.
 
 The Lines list has a row per line in plan order, under a quiet label for each
 group the program plan declares, in the order it first names them, with how many

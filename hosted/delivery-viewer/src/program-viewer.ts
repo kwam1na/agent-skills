@@ -67,7 +67,7 @@ if (match && statusNode && app && entry) {
     app.removeAttribute("aria-busy");
     // The skeleton stays until the hub's own script draws over it.
     // The hub's own script redraws from each later cut through this, rather than reading its address again.
-    (globalThis as Record<string, unknown>).deliveryProgramHosted = { subscribe: (fn: (doc: unknown, lines: unknown) => void) => listeners.push(fn) };
+    (globalThis as Record<string, unknown>).deliveryProgramHosted = { confirmedAt: () => store.status().lastHeard, subscribe: (fn: (doc: unknown, lines: unknown) => void) => listeners.push(fn) };
     const script = document.createElement("script");
     script.src = entry.dataset.renderer!;
     script.addEventListener("load", endPending);

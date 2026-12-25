@@ -351,6 +351,8 @@ export function createViewStore(
     status,
     read: () => held?.document ?? null,
     projection: () => held,
+    /** When the publisher last confirmed the cut, in epoch milliseconds: the page counts it as an update. */
+    confirmedAt: () => receipt?.sourceConfirmedAt ?? null,
     subscribe(listener: (doc: PublicProjection["document"]) => void) {
       subscribers.add(listener);
       return () => subscribers.delete(listener);
