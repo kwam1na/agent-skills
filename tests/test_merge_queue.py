@@ -555,6 +555,10 @@ if how == "child":
     sys.exit(subprocess.run([sys.executable, "-c", "import sys; open(sys.argv[1]).read()", path]).returncode)
 if how == "git":
     sys.exit(subprocess.run(["git", "show", "HEAD:" + path]).returncode)
+if how == "object":
+    # Whatever commit holds it: the file's own object, which docs/needed.txt's text names.
+    named = subprocess.run(["git", "hash-object", "--stdin"], input=b"needed\\n", capture_output=True).stdout.decode()
+    sys.exit(subprocess.run(["git", "cat-file", "-e", named.strip()]).returncode)
 if how == "folder":
     sys.exit(0 if os.path.basename(path) in os.listdir(os.path.dirname(path)) else 1)
 if how == "parents":
@@ -11218,12 +11222,15 @@ class SealedRunTests(MergeQueueTestCase):
 
     def test_a_listed_check_finds_only_its_files_however_it_looks_and_an_ordinary_one_finds_them_all(self) -> None:
         needed = "docs/needed.txt"
-        ways = ("open", "child", "git", "folder")
+        ways = ("open", "child", "git", "object", "folder")
         catalogue = [
             *(listed_entry(f"without-{how}", how, needed, "docs/other.txt") for how in ways),
             *(listed_entry(f"with-{how}", how, needed, needed) for how in ways),
             # The main checkout, which holds workRoot, holds the file too: a search of the parent folders finds nothing.
             listed_entry("parents", "parents", needed, "docs/other.txt"),
+            # Two listed checks in one run: each finds the file only the other's list has absent.
+            listed_entry("others-file", "open", "docs/other.txt", needed),
+            listed_entry("own-file", "open", "docs/other.txt", "docs/other.txt"),
             listed_entry("modes", "modes", "docs", "docs/**"),
             {key: value for key, value in listed_entry("ordinary", "git", needed).items() if key != "files"}]
         adopter = self.listing(catalogue, workRoot=".work", files={".gitignore": ".work/\n"})
@@ -11238,7 +11245,7 @@ class SealedRunTests(MergeQueueTestCase):
         records = self.run_here(adopter, head, *(check["id"] for check in catalogue))
         self.assertTrue((adopter.lane / needed).is_file())
         self.assertEqual({name for name, record in records.items() if record["result"] == "passed"},
-                         {*(f"with-{how}" for how in ways), "modes", "ordinary"})
+                         {*(f"with-{how}" for how in ways), "own-file", "modes", "ordinary"})
         self.assertEqual({name for name, record in records.items() if "sealed" not in record}, {"ordinary"})
         self.assertTrue(all(record["sealed"] is True for name, record in records.items() if name != "ordinary"))
         # Each finds the file itself missing, and its log says how it ran and names it.
@@ -11394,6 +11401,21 @@ class SealedRunTests(MergeQueueTestCase):
         # The file its list already names, added by the candidate, is there.
         self.candidate_with(adopter, ["wants"], {"docs/wants.txt": "docs/later.txt\n", "docs/later.txt": "later\n"}, name="next")
         self.merged(self.run_queue(adopter, "next"))
+
+    def test_a_batch_seals_its_listed_checks_and_stops_only_the_member_whose_file_the_list_leaves_out(self) -> None:
+        adopter = self.listing([listed_entry("wants", "wants", "-", "docs/wants.txt", "docs/needed.txt"), check_entry("ordinary")],
+                               files={"docs/wants.txt": "docs/needed.txt\n"})
+        self.candidate_with(adopter, ["wants", "ordinary"], {"src/first.txt": "first\n"}, name="first")
+        self.candidate_with(adopter, ["wants", "ordinary"], {"docs/wants.txt": "src/new.txt\n", "src/new.txt": "new\n"},
+                            name="second")
+        results = {result.document()["candidate"]: result.document()
+                   for result in adopter.runner().run_command("batch", ["first", "second"])}
+        self.assertEqual({name: result["outcome"] for name, result in results.items()},
+                         {"first": "merged", "second": "stopped"})
+        self.assertIn("Its output names src/new.txt, which its list leaves out.", results["second"]["stop"]["detail"])
+        rows = self.rows(adopter, "first")
+        self.assertSealedRows(adopter, {"wants": rows["wants"]})
+        self.assertNotIn("sealed", rows["ordinary"])
 
     def test_extending_a_list_on_the_base_reaches_a_candidate_already_selected(self) -> None:
         catalogue = [listed_entry("a", "open", "docs/needed.txt", "docs/other.txt")]
@@ -11592,6 +11614,17 @@ class SealedRunTests(MergeQueueTestCase):
                 reasons = runner.applies(record, check, tree, runner.binding, runner.run_facts(check, adopter.operator, queue.Context({})))
                 self.assertEqual(len(reasons), 0 if words is None else 1, reasons)
                 self.assertTrue(all(reason.startswith(words or "") for reason in reasons), reasons)
+
+    def test_a_base_move_that_changes_a_sealed_checks_definition_plans_no_carry_of_it(self) -> None:
+        # The check step refuses it too; a plan that carried it would spare the candidate a retry it owes.
+        adopter = self.listing([listed_entry("a", "open", "docs/needed.txt", "docs/needed.txt")])
+        runner = adopter.runner()
+        runner.load()
+        row = {"id": "a", "sealed": True, "definition": queue.check_definition(runner.catalogue()["a"], runner.binding)}
+        for changed, moved, stands in (({}, ["src/x.txt"], True), ({}, ["docs/needed.txt"], False), ({"id": "gone"}, [], False),
+                                       ({"definition": "sha256:" + "0" * 64}, [], False), ({"definition": None}, [], False)):
+            with self.subTest(changed=changed, moved=moved):
+                self.assertIs(runner.sealed_stands({**row, **changed}, moved), stands)
 
     def test_a_stopped_runs_sealed_pass_is_kept_and_reused_as_one(self) -> None:
         catalogue = [listed_entry("a", "open", "docs/needed.txt", "docs/needed.txt"), check_entry("b", "--flaky-once", "test_b")]
