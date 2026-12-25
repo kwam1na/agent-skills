@@ -439,6 +439,10 @@
         {
           "id": "v26-4460-3",
           "text": "A landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date."
+        },
+        {
+          "id": "v26-4460-4",
+          "text": "A member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this change reads right."
         }
       ],
       "after": [
