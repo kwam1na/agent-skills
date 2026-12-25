@@ -1142,6 +1142,19 @@ class PassBoundTests(unittest.TestCase):
         self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 3})
         self.assertIn("a's grant reaches b: took more than 2 passes of b's sync loop", self.case.misses[0])
 
+    def test_a_push_that_lands_after_the_step_was_seen_is_not_its_landing(self) -> None:
+        a, b = self.case.a, self.case.b
+        merge = self.entry(1)
+        self.write(a, [merge])
+        self.boundary(b)
+        self.boundary(b)
+        self.write(b, [merge])
+        self.boundary(a)  # the read that sees it reach b
+        self.push(a, merge)  # a push of it, logged once the step was already seen
+        self.case.reaches(b, "candidate.merged", "the merge reaches b")
+        row = self.case.measured[-1]
+        self.assertEqual((row["passes"], row["push"]), ({"a": 0, "b": 2}, None))
+
     def test_a_step_s_passes_are_those_begun_before_it_was_first_seen_to_hold(self) -> None:
         a, b = self.case.a, self.case.b
         self.boundary(a)  # a pass before the command, which the step doesn't count
@@ -1438,8 +1451,8 @@ class PassBoundTests(unittest.TestCase):
             "import subprocess, sys\n\ndef serve():\n"
             f"    subprocess.run(['git', 'push', '--quiet', {str(remote)!r}, 'refs/agent-skills/FX-1/s:refs/agent-skills/FX-1/s'],"
             f" cwd={str(work)!r}, capture_output=True, text=True, check=True)\n"
-            f"    subprocess.run(['git', 'push', '--quiet', {str(remote)!r}, 'refs/heads/none:refs/heads/none'], cwd={str(work)!r},"
-            " capture_output=True, text=True)\n\nserve()\n")
+            f"    subprocess.run(['git', 'push', '--quiet', {str(remote)!r}, 'refs/agent-skills/FX-1/none:refs/agent-skills/FX-1/none'],"
+            f" cwd={str(work)!r}, capture_output=True, text=True)\n\nserve()\n")
         subprocess.run([sys.executable, "-B", str(pusher / "collab.py"), "serve", "--dir", str(folder)], env=env,
                        check=True, cwd=tmp, timeout=60)
         deadline = time.monotonic() + 10
