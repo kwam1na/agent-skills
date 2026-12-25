@@ -871,6 +871,47 @@ class QueueGiveHoldsTheLockTests(unittest.TestCase):
         self.assertFalse((self.tmp / "FX-1.full-health.give").exists(), "the give left its record behind")
         self.assertEqual(tool.full_health_busy(None), None)
 
+    def test_during_a_give_a_close_and_a_records_replacement_refuse_naming_it(self) -> None:
+        tool = self.tool
+        self.lock.write_text(json.dumps({"pid": 4242, "pidStarted": "x", "head": "a" * 40}))
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        record, flow = self.tmp / "record", self.tmp / "flow-log"
+        record.mkdir()
+        c = types.SimpleNamespace(state=record, flow_log=flow, delivery="FX-1", root=self.tmp,
+                                  binding_path=self.tmp / ".agents/orchestration.json")
+        said = "is held by no fullHealth run: the queue is being handed over to seat seat-b"
+        with mock.patch.object(tool, "supervisor_lock_path", lambda c: self.tmp / "supervisor.lock"), \
+                mock.patch.object(tool, "stop_supervisor", lambda c: None), \
+                mock.patch.object(tool, "stop_view", lambda state: None), \
+                mock.patch.object(tool, "archive_root", lambda c: self.tmp / "archive"):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.replace_record(c)
+        self.assertIn(said, str(caught.exception))
+        self.assertTrue(record.exists(), "the record was archived past the refusal")
+        self.assertFalse((self.tmp / "archive").exists())
+        # A close stops the run while its supervisor finishes its pass: the refusal there comes through too.
+        doc = {"journal": [], "state": {"queue": [], "meta": {}}}
+        with mock.patch.object(tool, "cfg", lambda: c), mock.patch.object(tool, "git", lambda *a, **k: ""), \
+                mock.patch.object(tool, "load_state", lambda: doc), \
+                mock.patch.object(tool, "latest_close", lambda journal: {"id": 1}), \
+                mock.patch.object(tool, "decision_owed", lambda c, doc: False), \
+                mock.patch.object(tool, "ask_supervisor_to_stop",
+                                  lambda c, meanwhile=None, why="held": meanwhile() if meanwhile else None):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.lead_close(types.SimpleNamespace(without_compounding=None))
+        self.assertIn(said, str(caught.exception))
+
     def test_the_last_runs_record_survives_a_give_that_hands_over_is_refused_or_is_killed(self) -> None:
         tool = self.tool
         record = {"pid": 4242, "pidStarted": "Thu Jan  1 00:00:00 2026", "head": "a" * 40,
