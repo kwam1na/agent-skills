@@ -298,6 +298,10 @@
         {
           "id": "v26-4446-1",
           "text": "On a host known to report only a command's end, `lead-wait --follow` refuses or falls back to the one-shot form, and says why and what to run."
+        },
+        {
+          "id": "v26-4446-2",
+          "text": "On such a host, a live follow lease doesn't count as a listener for the status line, \"Needs you\", the live view or `lead.may-stop`."
         }
       ],
       "after": [
