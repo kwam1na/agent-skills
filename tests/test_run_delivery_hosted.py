@@ -1861,6 +1861,21 @@ class InstalledLifecycleTests(unittest.TestCase):
         return out
     def wait_for(self,predicate,seconds=15):
         return self.supervisor.wait_for(predicate,'installed hosted lifecycle',seconds)
+    def wait_named(self,what,predicate,seen,seconds=15):
+        """Wait for `predicate`; past `seconds`, fail naming the wait and what `seen` last read, so the evidence says
+        which wait expired and in what state."""
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline:
+            if predicate():return
+            time.sleep(.2)
+        self.fail(f"{what} didn't happen within {seconds}s; last seen: {seen()}")
+    def hosted_seen(self,cuts=None):
+        status=hosted.read_json(self.state/hosted.STATUS,optional=True) or {}
+        log=self.state/hosted.WATCH_LOG
+        tail=log.read_text().splitlines()[-3:] if log.exists() else []
+        made=sum(op=='snapshots' for op,_,_ in self.observed)
+        return {'status':status.get('state'),'code':status.get('code'),'locked':hosted.locked(self.state/hosted.LOCK),
+                'cuts':made if cuts is None else f'{made} (before the restart: {cuts})','watchLog':tail}
     def wait_archive_published(self,archive):
         self.wait_for(lambda:flow.hosted_info(None,archive=archive).get('state')=='final-published')
         self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK) and not hosted.locked(archive/hosted.LOCK))
@@ -1922,13 +1937,16 @@ class InstalledLifecycleTests(unittest.TestCase):
         self.assertTrue(generic);self.assertFalse(any(generic))
         self.assertTrue(any(auth=='Bearer '+TOKEN for _,auth,_ in self.observed))
     def test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands(self):
+        # Each wait names itself and what it last saw, so a failure under load says which wait expired: the first
+        # watcher, the stop, the restarted watcher's new cut, or its return to current.
         self.command('lead-init','--no-supervisor')
         current=lambda:(hosted.read_json(self.state/hosted.STATUS,optional=True) or {}).get('state')=='current'
-        self.wait_for(current)
+        self.wait_named('the first watcher reaching current',current,self.hosted_seen)
         public_id=hosted.read_json(self.state/hosted.IDENTITY)['publicId']
         # What lead-sync stops before it moves the base: the watcher. Then the restart it runs once the move lands, from
         # a lead process that has quarantined the token, as lead-sync's own is.
-        hosted.stop(self.state);self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        hosted.stop(self.state)
+        self.wait_named('the stopped watcher freeing its lock',lambda:not hosted.locked(self.state/hosted.LOCK),self.hosted_seen)
         cuts=sum(op=='snapshots' for op,_,_ in self.observed)
         self.isolate_supervisor_start('lead_run')
         probe=('import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import run_delivery as f;'
@@ -1936,10 +1954,14 @@ class InstalledLifecycleTests(unittest.TestCase):
                'assert "FIXTURE_PUBLISH_TOKEN" not in __import__("os").environ;'
                'resume=[sys.executable,"-B",sys.argv[2],"--delivery","FX-1","lead-run","--resume"];'
                'print(f.resume_supervisor(c,resume).stdout)')
-        self.delivery.sh(sys.executable,'-B','-c',probe,self.fx.tool.parent,self.fx.tool,cwd=self.fx.main,
-                         env=self.supervisor.running(self.fx))
-        self.wait_for(lambda:sum(op=='snapshots' for op,_,_ in self.observed)>cuts)
-        self.wait_for(current)
+        resumed=self.delivery.sh(sys.executable,'-B','-c',probe,self.fx.tool.parent,self.fx.tool,cwd=self.fx.main,
+                                 env=self.supervisor.running(self.fx))
+        # Guards against a restart that never hands the publisher its token, or that publishes no new cut: either
+        # leaves the count where the stop left it, and this wait fails naming it, with the watcher's own status.
+        seen=lambda:{**self.hosted_seen(cuts),'resume':(resumed.stdout+resumed.stderr)[-400:]}
+        self.wait_named('the restarted watcher publishing a new cut',
+                        lambda:sum(op=='snapshots' for op,_,_ in self.observed)>cuts,seen)
+        self.wait_named('the restarted watcher reaching current',current,seen)
         self.assertEqual(hosted.read_json(self.state/hosted.IDENTITY)['publicId'],public_id)
         log=self.state/hosted.WATCH_LOG
         self.assertNotIn('credential_invalid',log.read_text() if log.exists() else '')
