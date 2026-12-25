@@ -463,6 +463,51 @@ def settled_lock(fx: Fixture, seconds: float = 10) -> dict:
         time.sleep(0.02)
 
 
+def supervisor_log_with(fx: Fixture, line: str, seconds: float = 30) -> str:
+    """The supervisor's log, once it holds this line. Guards against reading the log too early: the supervisor holds
+    every line it says before its address and prints them after it, and `lead-run` returns once it has read the address,
+    so a read right after it can find only the address. Retries within the bound, and past it fails naming the line and
+    what the log held, so a supervisor that never writes the line, or writes another, still fails."""
+    log = fx.tmp / "flow-log/FX-1.supervisor.log"
+    deadline = time.monotonic() + seconds
+    while True:
+        text = log.read_text() if log.exists() else ""
+        if line in text:
+            return text
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{log} didn't say {line!r} within {seconds}s; it held:\n{text}")
+        time.sleep(0.05)
+
+
+class SupervisorLogWithTests(unittest.TestCase):
+    """`supervisor_log_with` against logs the case writes: no log, or a log without the line, fails past the bound naming
+    both; a line written later, after the first, is waited for and the log returned."""
+
+    def test_it_waits_for_the_line_and_fails_naming_the_log_without_it(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-log-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        log = folder / "flow-log/FX-1.supervisor.log"
+        log.parent.mkdir()
+        wanted = "the live view serves on http://127.0.0.1:2/: it wanted port 1, held by pid 7"
+        for case, text in (("no log", None), ("another holder", "http://127.0.0.1:2/\n" + wanted.replace("pid 7", "pid 8"))):
+            with self.subTest(case):
+                log.unlink(missing_ok=True)
+                if text is not None:
+                    log.write_text(text)
+                with self.assertRaises(AssertionError) as caught:
+                    supervisor_log_with(fx, wanted, 0.1)
+                self.assertEqual(str(caught.exception),
+                                 f"{log} didn't say {wanted!r} within 0.1s; it held:\n{text or ''}")
+        log.write_text("http://127.0.0.1:2/\n")
+        later = f"http://127.0.0.1:2/\n{wanted}\n"
+        timer = threading.Timer(0.3, log.write_text, [later])
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(supervisor_log_with(fx, wanted, 10), later)
+        timer.join()
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -2389,9 +2434,9 @@ class LiveViewAddressTests(unittest.TestCase):
         self.assertEqual([item["pid"] for item in moved["fallback"]["heldBy"]], [holder.pid])
         words = f"the live view it wanted port {recorded}, held by pid {holder.pid} ("
         self.assertIn(f"supervisor: running; live view {moved['address']}; {words}", out)
-        log = (fx.tmp / "flow-log/FX-1.supervisor.log").read_text()
-        self.assertIn(f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid {holder.pid}",
-                      log)
+        # The supervisor prints this line after its address, which `lead-run` returns on, so it can come later.
+        supervisor_log_with(fx, f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid "
+                                f"{holder.pid}")
         code, out = fx.flow("lead-reconcile", cwd=m)
         self.assertIn(f"live view {moved['address']}; {words}", out)
         # Because the new port is recorded, the next restart keeps it.
