@@ -460,9 +460,11 @@ class TwoMachinesTests(PlanningRecordCase):
         if None in folders or not all((folder / "journal.jsonl").is_file() for folder in folders):
             return None
         start = time.time()
+        # The origins last, just before the boundary is released, so an entry written while the rest is read can't
+        # leave the pass that then begins out of the count.
+        states = shared_state(self.a) == shared_state(self.b) and causal(self.a) and causal(self.b)
         a, b = set(origins(self.a)), set(origins(self.b))
-        same = a == b and shared_state(self.a) == shared_state(self.b) and causal(self.a) and causal(self.b)
-        return {"start": start, "a": a, "b": b, "converged": same}
+        return {"start": start, "a": a, "b": b, "converged": a == b and states}
 
     def converged(self, what: str, since: float) -> None:
         """Both records come to hold the same origins, causally ordered, and the same shared state, with every entry
@@ -1038,7 +1040,8 @@ class PassBoundTests(unittest.TestCase):
         # A pass begun once the merge was stamped but before it was written could not have pushed it: not counted.
         self.boundary(a)
         self.write(a, [merge])
-        # a's loop pushes the merge in its next pass and b's ingests it in its next: one pass each.
+        # a's loop takes two passes to push the merge, the most it may, and b's ingests it in its next.
+        self.boundary(a)
         self.boundary(a)
         self.boundary(b)
         self.write(b, [merge])
@@ -1049,7 +1052,7 @@ class PassBoundTests(unittest.TestCase):
         self.boundary(a)
         self.case.converged("after a's queue merged b's candidate", since)
         row = self.case.measured[-1]
-        self.assertEqual(row["passes"], {"a": 1, "b": 1})
+        self.assertEqual(row["passes"], {"a": 2, "b": 1})
         self.assertEqual(row["allowed"], PASSES_PER_LOOP)
         self.assertEqual(self.case.misses, [])
         self.assertEqual([(item["kind"], item["by"]) for item in row["answers"]], [("candidate.merged", "a")])
@@ -1073,6 +1076,57 @@ class PassBoundTests(unittest.TestCase):
         self.assertEqual(row["passes"], {"a": 1, "b": 1})
         self.assertEqual([item["kind"] for item in row["written"]], ["cleanup.done"])
         self.assertEqual(row["answers"], [])
+
+    def test_a_step_never_takes_a_read_from_before_its_command_ended(self) -> None:
+        a, b = self.case.a, self.case.b
+        grant = self.entry(1, kind="scope.transferred")
+        self.write(a, [grant])
+        self.write(b, [grant])
+        self.boundary(a)  # a read that already holds every origin, before the command ended
+        since = time.monotonic()
+        time.sleep(0.02)
+        self.boundary(b)
+        self.case.converged("after the grant", since)
+        row = self.case.measured[-1]
+        self.assertGreaterEqual(row["seconds"], 0)
+        self.assertEqual(row["passes"], {"a": 1, "b": 0})
+
+    def test_an_entry_b_writes_counts_from_b_s_record_and_reaches_a_in_passes(self) -> None:
+        a, b = self.case.a, self.case.b
+        request = self.entry(1, kind="scope.requested", seat=self.SEAT_B)
+        self.write(b, [request])
+        # b's loop pushes it in its next pass; a's ingests it in its next.
+        self.boundary(b)
+        self.boundary(a)
+        self.write(a, [{**request, "id": 4}])
+        self.boundary(b)
+        found = self.case.reaches(a, "scope.requested", "b's request reaches a")
+        self.assertEqual(found["id"], 4)
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 1, "b": 1})
+        self.assertEqual(self.case.misses, [])
+        # A third pass of b's loop before a holds it is a miss.
+        feedback = self.entry(2, kind="feedback.given", seat=self.SEAT_B)
+        self.write(b, [request, feedback])
+        for _ in range(3):
+            self.boundary(b)
+        self.write(a, [{**request, "id": 4}, {**feedback, "id": 5}])
+        self.boundary(a)
+        self.case.reaches(a, "feedback.given", "b's feedback reaches a")
+        self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 3})
+        self.assertIn("b's feedback reaches a: took more than 2 passes of b's sync loop", self.case.misses[0])
+        self.case.misses.clear()
+        # A merge b's own queue makes reaches a, measured from b's own record.
+        merge = {**self.entry(3, seat=self.SEAT_B), "subject": "FX-2"}
+        self.write(b, [request, feedback, merge])
+        self.boundary(b)
+        self.boundary(a)
+        self.write(a, [{**request, "id": 4}, {**feedback, "id": 5}, {**merge, "id": 6}])
+        self.boundary(b)
+        seat, _ = self.case.merged("FX-2")
+        self.assertEqual(seat, self.SEAT_B)
+        row = self.case.measured[-1]
+        self.assertEqual((row["step"], row["passes"]), ("FX-2's merge reaches a", {"a": 1, "b": 1}))
+        self.assertEqual(self.case.misses, [])
 
     def test_a_third_pass_of_a_loop_is_a_miss_the_row_names_at_its_end(self) -> None:
         a, b = self.case.a, self.case.b
