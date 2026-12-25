@@ -860,8 +860,9 @@ class OwnedProcessTests(unittest.TestCase):
     def test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity(self):
         c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
             flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
-        # The receiver delays actual snapshot acknowledgements, rather than
-        # replacing the close function or its polling loop.
+        # The receiver delays actual snapshot acknowledgements, rather than replacing the close function or its
+        # polling loop. Guards against a close that returns before the receipt lands: given the whole close budget, so
+        # a slow machine can't use it up, the close waits on the receipt and returns well before its deadline.
         class Delayed(FakeAPI):
             def __call__(self,method,operation,body=None,headers=None):
                 if operation=='snapshots':time.sleep(.3)
@@ -870,9 +871,31 @@ class OwnedProcessTests(unittest.TestCase):
         self.finished()
         began=time.monotonic()
         with mock.patch.dict(os.environ,self.environment):
-            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=2)
-        self.assertLess(time.monotonic()-began,2.5);self.assertEqual(result['state'],'final-published')
+            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=flow.HOSTED_CLOSE_SECONDS)
+        self.assertEqual(result['state'],'final-published')
+        self.assertLess(time.monotonic()-began,flow.HOSTED_CLOSE_SECONDS-5,'the close waited out its budget')
+        self.assertEqual(hosted.read_json(self.state/hosted.IDENTITY)['receipt']['digest'],self.api.session_value['receipt']['digest'])
         self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        # Guards against a close that ignores its `seconds` budget: the receiver holds every snapshot unanswered until
+        # the close has returned, so only the close's own deadline can end it.
+        for path in self.state.glob('hosted-*'):
+            if path.is_file():path.unlink()
+        released=threading.Event();self.addCleanup(released.set)
+        class Held(FakeAPI):
+            def __call__(self,method,operation,body=None,headers=None):
+                if operation=='snapshots':released.wait(60)
+                return super().__call__(method,operation,body,headers)
+        self.api=Held();self.finished()
+        began=time.monotonic()
+        with mock.patch.dict(os.environ,self.environment):
+            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=3)
+        took=time.monotonic()-began;released.set()
+        self.assertEqual(result['state'],'final-publication-pending')
+        # Both edges: load can only lengthen the close, so the lower edge never flakes, and it fails a close that
+        # gives up on the receipt before its own deadline.
+        self.assertGreaterEqual(took,3-.5,'the close gave up before its own deadline')
+        self.assertLess(took,3+2,'the close ran past its own deadline')
+        self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK),seconds=20)
         # A second close with no available credential still records its intent
         # within the caller's remaining budget; its observer continues separately.
         for path in self.state.glob('hosted-*'):
