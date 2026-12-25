@@ -4,7 +4,7 @@
 
 Reads `stories.json`, `faults.json`, `failures.json` (the recorded failures) and `results.json` (what `plant.py` found),
 and prints each step's proposals, its losses with their references, and which kind of reference each fault proves.
-`--write` keeps the whole answer in `replay.json`. It exits 1 when a step proposes a check today's rule doesn't, or when
+`--write` keeps the whole answer in `replay.json`, and `replay.md` for reading. It exits 1 when a step proposes a check today's rule doesn't, or when
 an adopted step (`ADOPTED`) loses a reader.
 
 The steps, each over the one before: "a" counts a name or a command only in code; "b" counts a command only where it
@@ -83,7 +83,8 @@ class Story:
         resolved, _, problem = self.tool.selection_resolution(self.binding, proposed, self.changed, self.added)
         if problem:
             raise SystemExit(f"{self.commit}: {problem}")
-        return [check["id"] if isinstance(check, dict) else check for check in resolved]
+        return [check["id"] if isinstance(check, dict) else check
+                for check in (proposed if resolved is None else resolved)]  # None: the binding held no catalogue yet
 
 
 def form_of(node, name: str, parent: dict, docs: set) -> str | None:
@@ -148,13 +149,100 @@ def dropped_forms(story: Story, module: str) -> dict[str, str]:
     return forms
 
 
+def helper_only(tool) -> list[str]:
+    """The test modules at HEAD whose code reaches run_delivery.py only through a test helper and whose text never names
+    it: today's rule never proposes them, and neither does the new one."""
+    files = [file for file in git("ls-tree", "-r", "--name-only", "HEAD").splitlines() if file.endswith(".py")]
+    texts = tool.blobs_at(ROOT, "HEAD", [file for file in files if file.startswith("tests/")])
+    code = tool.TestCode(texts, files, lambda file: tool.blobs_at(ROOT, "HEAD", [file]).get(file, ""))
+    return sorted(Path(path).stem for path, text in texts.items()
+                  if re.fullmatch(r"tests/test_\w+\.py", path) and not re.search(r"\brun_delivery\b", text)
+                  and any("run_delivery" in code.names_in(at) for at in code.closure(path)))
+
+
+def table(head: list[str], rows: list[list]) -> list[str]:
+    return ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head),
+            *("| " + " | ".join(str(cell).replace("|", "\\|") for cell in row) + " |" for row in rows), ""]
+
+
+def document(answer: dict, faults: dict, results: dict) -> str:
+    """`replay.md`: the whole answer, for reading."""
+    short = lambda module: module.removeprefix("tests.")
+    stories, wide = answer["stories"], answer["stories"]["V26-4245"]
+    lines = ["# What each step of the caller rule proposes and loses", "",
+             "Written by `replay.py --write`; don't edit it by hand. The rule and its steps are in "
+             "[the plan](../check-selection.md).", "",
+             "- **Step (a)** counts a name or a command only in a test's code, never in a docstring, a comment or an "
+             "unrelated string.",
+             "- **Step (b)** also counts a command only where it reaches the tool's entry point.",
+             "- **Step (c)** also stops counting the direct callers of what changed. It is measured here and not adopted.",
+             "- **Strict** leaves out programs held in strings, which decision 1 doesn't list. The strict columns show "
+             "what that correction keeps.", "",
+             "## Proposals", "",
+             "Checks proposed for each story over the binding its base held, with every prerequisite and guard. Caller "
+             "matches are in brackets.", ""]
+    steps = ["today", *STEPS]
+    lines += table(["Story", *steps, "Seconds, today and (b)"],
+                   [[key, *(f"{held['checks'][step]} ({held['callers'][step]})" for step in steps),
+                     f"{held['seconds']['today']}, {held['seconds']['b']}"] for key, held in stories.items()]
+                   + [["All", *(f"{sum(h['checks'][step] for h in stories.values())} "
+                                f"({sum(h['callers'][step] for h in stories.values())})" for step in steps), ""]])
+    lines += [f"**The halving.** V26-4245's merged diff brings {wide['checks']['today']} checks today, not the 61 its "
+              "lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step "
+              f"(a) brings {wide['checks']['a']}, step (b) {wide['checks']['b']} and step (c) {wide['checks']['c']}. The "
+              "target is 30.", "", "## Readers lost", "",
+              "A lost reader is a check today's rule proposes and a step doesn't, that failed when the story ran or goes "
+              "red under a planted fault.", ""]
+    for step, lost in answer["losses"].items():
+        lines += [f"### Step {step}", ""]
+        if not lost:
+            lines += ["None.", ""]
+            continue
+        lines += table(["Story", "Module", "Shown by", "How the module mentions what changed"],
+                       [[one["story"], short(one["module"]), one["by"],
+                         "; ".join(f"{form}: {where}" for form, where in one["mentions"].items())] for one in lost])
+    lines += ["## Planted faults", "",
+              "Each was planted in a story's changed function. *Proves* names a kind only when a red module is proposed "
+              "through that kind alone: with the kind switched off, the replay finds the module gone.", ""]
+    lines += table(["Fault", "Story", "Planted in", "Fault", "Ran", "Red", "Proves"],
+                   [[key, held["story"], f"`{faults[key]['function']}`", faults[key]["plants"], held["ran"],
+                     ", ".join(f"{short(m)} {n}" for m, n in held["red"].items()) or "none",
+                     "; ".join(f"{kind}: {', '.join(map(short, modules))}" for kind, modules in held["proves"].items())
+                     or "-"] for key, held in answer["faults"].items()])
+    counts = collections.Counter(kind for held in answer["faults"].values() for kind in held["proves"])
+    lines += ["Faults that prove each kind: " + ", ".join(f"{kind} {counts[kind]}" for kind in (*KINDS, "direct caller"))
+              + ".", ""]
+    failures = load("failures.json")
+    why = collections.Counter(one["why"] for one in failures if not one["counts"])
+    lines += ["## Recorded failures", "",
+              f"This machine's archives hold {len({(f['delivery'], f['entry']) for f in failures})} failed checks, naming "
+              f"{len(failures)} modules or checks. {sum(f['counts'] for f in failures)} were reached through the caller "
+              "rule and nothing else, and no other failure can say anything about it:", ""]
+    lines += [f"- {f['story']}: `{f['module']}`" for f in failures if f["counts"]]
+    lines += ["", "The others: " + "; ".join(f"{said}, {count}" for said, count in why.most_common()) + ".", "",
+              "A failed full-health or integration run is recorded for a batch of merges and names no module, so none is "
+              "counted. The archives on the other machine, Olorin, weren't read: it was offline.", "",
+              "## What the steps drop", "",
+              "Every module a step drops, by the form its mentions of a changed name or command take.", ""]
+    for step in ("a", "b"):
+        lines += [f"### Step ({step})", ""]
+        lines += table(["Form", "Modules", "The modules"],
+                       [[form, len(held), "; ".join(one.replace("tests.", "") for one in held)]
+                        for form, held in sorted(answer["forms"][step].items(), key=lambda one: -len(one[1]))])
+    lines += ["## Reached only through a helper", "",
+              f"{len(answer['helperOnly'])} test modules reach `run_delivery.py` only through a test helper and never "
+              "name it. Neither rule proposes them; this is a finding, not a change: "
+              + ", ".join(f"`{name}`" for name in answer["helperOnly"]) + ".", ""]
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--story", nargs="*")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
     tool, results = new_rule(), load("results.json") or {"baselines": {}, "faults": {}}
-    recorded, wrong = load("failures.json") or [], False
+    recorded, wrong = [f for f in load("failures.json") if f["counts"]], False
     answer: dict = {"adopted": ADOPTED, "stories": {}, "faults": {}, "losses": {step: [] for step in STEPS},
                     "forms": {step: {} for step in STEPS}}
     faults = {fault["id"]: fault for fault in load("faults.json")}
@@ -187,7 +275,7 @@ def main() -> int:
               + f"; {took['today']}s today, {took[ADOPTED]}s step {ADOPTED}", flush=True)
         reds = {(fault_id, module): tests for fault_id, held in results["faults"].items()
                 if held["story"] == key for module, tests in held["red"].items()}
-        reds.update({("recorded", f["check"]): f["failing"] for f in recorded if f["story"] == key})
+        reds.update({("recorded", f["module"]): f["failing"] for f in recorded if f["story"] == key})
         for step in STEPS:
             for (source, module), tests in reds.items():
                 if module in answer["stories"][key]["dropped"][step]:
@@ -226,7 +314,9 @@ def main() -> int:
     counts = collections.Counter(kind for held in answer["faults"].values() for kind in held["proves"])
     print("faults that prove each kind: " + ", ".join(f"{kind} {counts[kind]}" for kind in (*KINDS, "direct caller")))
     print("faults that turned nothing red: " + (", ".join(i for i, held in answer["faults"].items() if not held["red"]) or "none"))
+    answer["helperOnly"] = helper_only(tool)
     if args.write:
+        (HERE / "replay.md").write_text(document(answer, faults, results), encoding="utf-8")
         (HERE / "replay.json").write_text(json.dumps(answer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return 1 if wrong or answer["losses"][ADOPTED] else 0
 

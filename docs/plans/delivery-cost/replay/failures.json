@@ -3,16 +3,190 @@
     "story": "V26-3527",
     "delivery": "V26-3070",
     "entry": 101,
-    "check": "tests.test_delivery_views_hosted",
+    "module": "tests.test_delivery_views_hosted",
+    "counts": true,
     "failing": [
       "tests.test_delivery_views_hosted.CollectionTests.test_continuous_changes_publish_within_maximum_deferral"
+    ]
+  },
+  {
+    "story": "V26-3197",
+    "delivery": "V26-3265",
+    "entry": 21,
+    "module": "tests.test_delivery_views_page",
+    "counts": false,
+    "why": "today's caller rule doesn't propose it",
+    "failing": [
+      "tests.test_delivery_views_page.PageLaneTests.test_page_lane_passes"
+    ]
+  },
+  {
+    "story": "V26-3197",
+    "delivery": "V26-3265",
+    "entry": 21,
+    "module": "tests.test_merge_queue",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_merge_queue.FixtureMaintenanceTests.test_a_batch_whose_base_moves_starts_no_maintenance_in_any_fixture_repository"
+    ]
+  },
+  {
+    "story": "V26-3197",
+    "delivery": "V26-3265",
+    "entry": 45,
+    "module": "full-suite",
+    "counts": false,
+    "why": "it timed out",
+    "failing": []
+  },
+  {
+    "story": "V26-3164",
+    "delivery": "V26-3265",
+    "entry": 46,
+    "module": "full-suite",
+    "counts": false,
+    "why": "it timed out",
+    "failing": []
+  },
+  {
+    "story": "V26-3194",
+    "delivery": "V26-3265",
+    "entry": 125,
+    "module": "tests.test_linear_qualification",
+    "counts": false,
+    "why": "today's caller rule doesn't propose it",
+    "failing": [
+      "tests.test_linear_qualification.LinearQualificationTests.test_durable_corpus_contains_no_plan_or_ticket_ids"
+    ]
+  },
+  {
+    "story": "V26-3174",
+    "delivery": "V26-3267",
+    "entry": 42,
+    "module": "run-delivery",
+    "counts": false,
+    "why": "it timed out",
+    "failing": []
+  },
+  {
+    "story": "V26-3273",
+    "delivery": "V26-3304",
+    "entry": 112,
+    "module": "supervisor",
+    "counts": false,
+    "why": "it timed out",
+    "failing": []
+  },
+  {
+    "story": "V26-3251",
+    "delivery": "V26-3307",
+    "entry": 15,
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": []
+  },
+  {
+    "story": "V26-3252",
+    "delivery": "V26-3307",
+    "entry": 54,
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_run_delivery_supervisor.ModuleUnitsTests.test_each_supervisor_class_is_a_serial_unit_of_its_own"
+    ]
+  },
+  {
+    "story": "V26-3252",
+    "delivery": "V26-3307",
+    "entry": 55,
+    "module": "tests.test_registry",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": []
+  },
+  {
+    "story": "V26-3403",
+    "delivery": "V26-3307",
+    "entry": 84,
+    "module": "tests.test_run_delivery",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_run_delivery.RunDeliveryCharacterizationTests.test_lanes_read_the_delivery_from_the_base_not_their_checkout",
+      "tests.test_run_delivery.RunDeliveryCharacterizationTests.test_the_leads_ready_grant_is_left_out_of_the_brief_and_open_pr_still_opens_a_draft"
+    ]
+  },
+  {
+    "story": "V26-3301",
+    "delivery": "V26-3307",
+    "entry": 129,
+    "module": "tests.test_compound_learning_corpus",
+    "counts": false,
+    "why": "a declared reader or a guard brings it",
+    "failing": [
+      "tests.test_compound_learning_corpus.CompoundLearningCorpusTests.test_this_repositorys_notes_sit_in_their_categories_with_their_frontmatter"
+    ]
+  },
+  {
+    "story": "V26-3564",
+    "delivery": "V26-3619",
+    "entry": 127,
+    "module": "hosted.install",
+    "counts": false,
+    "why": "no test module",
+    "failing": []
+  },
+  {
+    "story": "V26-3693",
+    "delivery": "V26-3689",
+    "entry": 79,
+    "module": "hosted.install",
+    "counts": false,
+    "why": "no test module",
+    "failing": []
+  },
+  {
+    "story": "V26-3682",
+    "delivery": "V26-3689",
+    "entry": 224,
+    "module": "tests.test_journal_shape",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_journal_shape.JournalShapeWalkTests.test_every_write_in_the_three_scripts_is_a_registered_kind_with_no_sentence_and_as_the_inventory_holds"
+    ]
+  },
+  {
+    "story": "V26-3682",
+    "delivery": "V26-3689",
+    "entry": 224,
+    "module": "tests.test_round_brief_template_corpus",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_round_brief_template_corpus.RoundBriefDriftTests.test_the_briefs_differ_only_where_declared"
+    ]
+  },
+  {
+    "story": "V26-3682",
+    "delivery": "V26-3689",
+    "entry": 224,
+    "module": "tests.test_run_event_emission_corpus",
+    "counts": false,
+    "why": "a declared reader or a guard brings it",
+    "failing": [
+      "tests.test_run_event_emission_corpus.RunEventEmissionCorpusTests.test_no_skill_names_a_kind_it_does_not_own"
     ]
   },
   {
     "story": "V26-3741",
     "delivery": "V26-3893",
     "entry": 238,
-    "check": "tests.test_run_delivery",
+    "module": "tests.test_run_delivery",
+    "counts": true,
     "failing": [
       "tests.test_run_delivery.RunDeliveryAdoptionGuideTests.test_every_block_is_marked_and_every_section_is_there"
     ]
@@ -21,10 +195,75 @@
     "story": "V26-3616",
     "delivery": "V26-3893",
     "entry": 293,
-    "check": "tests.test_run_delivery_supervisor",
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": true,
     "failing": [
       "tests.test_run_delivery_supervisor.LaneChangesBytesTests.test_a_branch_file_named_with_bytes_that_arent_utf8_is_shown_with_replacement_characters",
       "tests.test_run_delivery_supervisor.LaneChangesBytesTests.test_a_claimed_binary_file_at_the_base_leaves_the_step_complete"
+    ]
+  },
+  {
+    "story": "V26-3983",
+    "delivery": "V26-4115",
+    "entry": 38,
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_run_delivery_supervisor.SupervisorTrackerTests.test_the_line_map_shows_each_pass_s_needs_you_and_none_once_the_supervisor_stops"
+    ]
+  },
+  {
+    "story": "V26-3435",
+    "delivery": "V26-4115",
+    "entry": 172,
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_run_delivery_supervisor.SupervisorProcessTests.test_one_supervisor_per_record_and_its_first_line_is_the_live_view"
+    ]
+  },
+  {
+    "story": "V26-4347",
+    "delivery": "V26-4344",
+    "entry": 121,
+    "module": "tests.test_run_delivery_supervisor",
+    "counts": false,
+    "why": "the story changes it",
+    "failing": [
+      "tests.test_run_delivery_supervisor.LeadListenerTests.test_each_lead_command_prints_the_lead_wait_while_something_needs_it_and_nothing_otherwise"
+    ]
+  },
+  {
+    "story": "V26-4349",
+    "delivery": "V26-4348",
+    "entry": 34,
+    "module": "tests.test_delivery_views_page",
+    "counts": false,
+    "why": "today's caller rule doesn't propose it",
+    "failing": [
+      "tests.test_delivery_views_page.PageLaneTests.test_page_lane_passes"
+    ]
+  },
+  {
+    "story": "V26-4350",
+    "delivery": "V26-4348",
+    "entry": 83,
+    "module": "hosted.browser",
+    "counts": false,
+    "why": "no test module",
+    "failing": []
+  },
+  {
+    "story": "V26-4352",
+    "delivery": "V26-4351",
+    "entry": 39,
+    "module": "tests.test_delivery_views_page",
+    "counts": false,
+    "why": "today's caller rule doesn't propose it",
+    "failing": [
+      "tests.test_delivery_views_page.PageLaneTests.test_page_lane_passes"
     ]
   }
 ]
