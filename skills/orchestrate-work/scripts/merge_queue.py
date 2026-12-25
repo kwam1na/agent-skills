@@ -4023,195 +4023,6 @@ class Runner:
         return self.run_declared(argv, cwd, context, self.limit_of(check, context),
                                  profile=self.profile_environment(check), ids=ids)
 
-    def catalogue(self) -> dict[str, dict]:
-        return {check["id"]: check for check in (self.binding.get("selection") or {}).get("catalogue") or []}
-
-    def listed_now(self, checks: list[dict]) -> list[dict]:
-        """A recorded selection's checks with each one that lists its files, there or in the catalogue, as the
-        catalogue has it now: the base's binding gives the list, so extending it there reaches a candidate already
-        selected, and a change to such a check is a change of its definition. One the catalogue no longer has keeps no
-        list, and runs whole."""
-        catalogue = self.catalogue()
-        now_listed = []
-        for check in checks:
-            current = catalogue.get(check["id"])
-            if "files" in check or "files" in (current or {}):
-                check = current or {key: value for key, value in check.items() if key != "files"}
-            now_listed.append(copy.deepcopy(check))
-        return now_listed
-
-    # -- sealed runs ---------------------------------------------------------
-
-    def seals(self, check: dict) -> bool:
-        """Whether this runner runs ``check`` sealed: with only the files it lists."""
-        return self.sealing and "files" in check
-
-    def sealed_stands(self, row: dict, moved: list[str]) -> bool:
-        """Whether a sealed row's pass may stand over a base move: its definition, so its list, is still the check's,
-        and no moved path matches the list. A row that names no definition never stands."""
-        check = self.catalogue().get(row["id"])
-        return (check is not None and self.seals(check) and row.get("definition") == check_definition(check, self.binding)
-                and not listed_reasons(check["files"], moved))
-
-    def held(self, commit: str) -> list[tuple[str, str, str]]:
-        """Everything ``commit`` holds: each file's mode, object and path."""
-        if commit not in self._held:
-            entries = []
-            for line in self.git("ls-tree", "-r", "-z", "--full-tree", commit).stdout.split("\0"):
-                facts, _, path = line.partition("\t")
-                if path:
-                    mode, _, name = facts.split(" ")
-                    entries.append((mode, name, path))
-            self._held[commit] = entries
-        return self._held[commit]
-
-    def listed(self, check: dict, commit: str) -> list[tuple[str, str, str]]:
-        """What ``commit`` holds of the files ``check`` lists. Refused when that is nothing, or holds a submodule."""
-        key = (commit, check["id"])
-        if key not in self._listed:
-            patterns = [pattern_regex(pattern) for pattern in check["files"]]
-            found = [entry for entry in self.held(commit) if any(pattern.match(entry[2]) for pattern in patterns)]
-            if not found:
-                raise Stop("selection_invalid", f"{check['id']} lists its files, and {commit} holds none of them: "
-                                                f"{', '.join(check['files'])}")
-            submodules = [path for mode, _, path in found if mode == "160000"]
-            if submodules:
-                raise Stop("selection_invalid", f"{check['id']} lists {', '.join(submodules)}, a submodule, whose files "
-                                                "the repository doesn't hold; fix: narrow the pattern", submodules)
-            self._listed[key] = found
-        return self._listed[key]
-
-    def ready_sealed(self, checks: list[dict], checkout: Path) -> None:
-        """Before a run that seals a check: clear the folders ended runs left, and refuse a list that can't run."""
-        sealed = [check for check in checks if self.seals(check)]
-        if not sealed:
-            return
-        for folder in self.sealed_parent().glob(f"{SEALED_PREFIX}*"):
-            if sealed_folder_left(folder):
-                shutil.rmtree(folder, ignore_errors=True)
-        for check in sealed:
-            self.listed(check, self.commits[checkout])
-
-    @staticmethod
-    def sealed_parent() -> Path:
-        """Where sealed folders go: the system's temporary folder, refused inside a checkout, whose files a tool that
-        searches its parent folders would find."""
-        parent = Path(tempfile.gettempdir()).resolve()
-        above = checkout_above(parent)
-        if above is not None:
-            raise Stop("binding_invalid", f"a check that lists its files runs under the temporary folder {parent}, which "
-                                          f"is inside the checkout {above}: its files would be found; fix: set TMPDIR "
-                                          "to a folder outside every checkout")
-        return parent
-
-    @contextlib.contextmanager
-    def sealed_repository(self, entries: list[tuple[str, str, str]]) -> Iterator[Path]:
-        """A new repository with one commit holding just ``entries``, as git checks them out, removed on leaving.
-
-        Their objects are packed and copied, never shared, so no command there can show any other file."""
-        folder = Path(tempfile.mkdtemp(prefix=SEALED_PREFIX, dir=self.sealed_parent()))
-        try:
-            (folder / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid())}),
-                                              encoding="utf-8")
-            root = folder / "checkout"
-            kind = self.git("rev-parse", "--show-object-format").stdout.strip()
-            self.git("init", "--quiet", "--template=", f"--object-format={kind}", "--initial-branch=sealed", str(root))
-            self.git("pack-objects", "--quiet", str(root / ".git" / "objects" / "pack" / "pack"),
-                     stdin="".join(f"{name}\n" for _, name, _ in entries))
-            self.git("update-index", "-z", "--index-info", cwd=root,
-                     stdin="".join(f"{mode} {name}\t{path}\0" for mode, name, path in entries))
-            tree = self.git("write-tree", cwd=root).stdout.strip()
-            commit = self.git("commit-tree", tree, "-m", "The files a check lists", cwd=root).stdout.strip()
-            self.git("reset", "--quiet", "--hard", commit, cwd=root)
-            yield root
-        finally:
-            shutil.rmtree(folder, ignore_errors=True)
-
-    def run_sealed(self, check: dict, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
-        """Run ``check`` in a repository of its own that holds only the files it lists, as ``checkout``'s commit has
-        them, prepared by the binding's steps there. Its report is copied to ``checkout``, where every reader looks.
-
-        A failing prepare step fails the check: its inputs are the list's to name. A failed run's output says that it
-        held only the listed files, and which others it may have wanted. A run that changed a tracked file stops as
-        one does in ``checkout``; one a signal ended is only half done, and says nothing by it."""
-        entries = self.listed(check, self.commits[checkout])
-        with self.sealed_repository(entries) as root:
-            completed = self.run_prepared(check, root, context, ids)
-            if completed.returncode is None and not completed.timed_out:
-                # A program that isn't there may be a file the list leaves out: a verdict here, as a shell gives it.
-                completed.returncode = 127
-            if failed_run(completed) and not stopped_run(completed):
-                self.say_sealed(check, checkout, context, root, completed)
-            if check.get("report"):
-                self.copy_report(check, root, checkout)
-            if not stopped_run(completed):
-                status = self.git("status", "--porcelain=v1", "-z", "--untracked-files=no", cwd=root, check=False)
-                changed = sorted(entry[3:] for entry in status.stdout.split("\0") if entry)
-                if changed or status.returncode != 0:
-                    raise Stop("dirty_checkout", f"{check['id']} changed "
-                               + ("tracked files" if changed else "git's own files") + " in the repository it ran in, "
-                               "which holds only the files it lists", changed)
-            return completed
-
-    def run_prepared(self, check: dict, root: Path, context: Context, ids: list[str] | None) -> Completed:
-        """The prepare steps and then the check in a sealed repository: the first that fails, or the check's own run."""
-        for argv in self.binding["prepare"]:
-            completed = self.run_declared(argv, root, context, self.binding["checkTimeoutSeconds"])
-            if completed.returncode != 0:
-                completed.stderr += (f"\nmerge-queue: prepare {argv[0]} {'timed out' if completed.timed_out else 'failed'}"
-                                     f", so {check['id']} didn't start\n")
-                return completed
-        cwd = inside(root, check["cwd"])
-        if cwd is None or not cwd.is_dir():
-            return Completed(1, "", f"{check['id']} runs in {check['cwd']}, where it lists no file\n", False, 0.0)
-        completed = self.run_in(check, root, context, ids)
-        assert completed is not None
-        return completed
-
-    def copy_report(self, check: dict, root: Path, checkout: Path) -> None:
-        """Put the report a sealed run wrote where the same run in ``checkout`` would have; one that can't be read there
-        is left out, and reads as not written."""
-        check_failures.clear(checkout, check["cwd"], check["report"])
-        with contextlib.suppress(check_failures.Unread, OSError):
-            source, said = check_failures._located(root, check["cwd"], check["report"])
-            data = check_failures._open_bounded(source, said)
-            target = Path(check_failures._located(checkout, check["cwd"], check["report"])[0])
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-
-    def say_sealed(self, check: dict, checkout: Path, context: Context, root: Path, completed: Completed) -> None:
-        """Say, at the end of a failed sealed run's output and for its stop, that it held only the listed files, each
-        path its output names that the commit holds and the list doesn't, and each file outside the list that the
-        candidate adds or changes and the check's readers name."""
-        commit = self.commits[checkout]
-        listed = {path for _, _, path in self.listed(check, commit)}
-        outside = {path for _, _, path in self.held(commit)} - listed
-        named = named_paths(f"{completed.stdout}\n{completed.stderr}", outside, check["cwd"], root)
-        read = [pattern for entry in (self.binding.get("selection") or {}).get("readers") or []
-                if check["id"] in entry["checks"] for pattern in entry["paths"]]
-        since = context.values.get("baseHead") or self.sealed_since
-        changed = sorted(path for path in self.changed_paths_since(since, commit)
-                         if path in outside and matches_any(path, read)) if read else []
-
-        def words(most: int | None) -> str:
-            def names(paths: list[str]) -> str:
-                rest = len(paths) - len(paths[:most])
-                return ", ".join(paths[:most]) + (f" and {rest} more" if rest else "")
-
-            return (f"{check['id']} ran with only the files it lists, {len(listed)} of {len(listed) + len(outside)}."
-                    + (f" Its output names {names(named)}, which its list leaves out." if named else "")
-                    + (f" The candidate adds or changes {names(changed)}, which its readers name and its list leaves out."
-                       if changed else "")
-                    + " If it needs a file it doesn't list, add the file to its files in the base's binding.")
-
-        completed.stderr += f"\nmerge-queue: {words(None)}\n"
-        self.sealed_said[checkout, check["id"]] = words(STOP_FAILURES)
-
-    def failing_words(self, check_id: str, result: Result, checkout: Path, pre: dict | None = None) -> str:
-        """``failure_text``, and for a sealed run in ``checkout`` what it said of its list."""
-        said = self.sealed_said.get((checkout, check_id))
-        return self.failure_text(check_id, result, pre) + (f"; {said}" if said else "")
-
     def limit_of(self, check: dict, context: Context) -> int:
         """The limit a run of ``check`` in ``context`` takes, from check_limit with its scope's paths counted: a base
         re-run's context names the base's scope, so it counts the base's."""
@@ -4973,6 +4784,195 @@ class Runner:
             if completed is None or completed.timed_out or completed.returncode != 0:
                 return False
         return True
+
+    # -- sealed runs -------------------------------------------------------
+
+    def catalogue(self) -> dict[str, dict]:
+        return {check["id"]: check for check in (self.binding.get("selection") or {}).get("catalogue") or []}
+
+    def listed_now(self, checks: list[dict]) -> list[dict]:
+        """A recorded selection's checks with each one that lists its files, there or in the catalogue, as the
+        catalogue has it now: the base's binding gives the list, so extending it there reaches a candidate already
+        selected, and a change to such a check is a change of its definition. One the catalogue no longer has keeps no
+        list, and runs whole."""
+        catalogue = self.catalogue()
+        now_listed = []
+        for check in checks:
+            current = catalogue.get(check["id"])
+            if "files" in check or "files" in (current or {}):
+                check = current or {key: value for key, value in check.items() if key != "files"}
+            now_listed.append(copy.deepcopy(check))
+        return now_listed
+
+    def seals(self, check: dict) -> bool:
+        """Whether this runner runs ``check`` sealed: with only the files it lists."""
+        return self.sealing and "files" in check
+
+    def sealed_stands(self, row: dict, moved: list[str]) -> bool:
+        """Whether a sealed row's pass may stand over a base move: its definition, so its list, is still the check's,
+        and no moved path matches the list. A row that names no definition never stands."""
+        check = self.catalogue().get(row["id"])
+        return (check is not None and self.seals(check) and row.get("definition") == check_definition(check, self.binding)
+                and not listed_reasons(check["files"], moved))
+
+    def held(self, commit: str) -> list[tuple[str, str, str]]:
+        """Everything ``commit`` holds: each file's mode, object and path."""
+        if commit not in self._held:
+            entries = []
+            for line in self.git("ls-tree", "-r", "-z", "--full-tree", commit).stdout.split("\0"):
+                facts, _, path = line.partition("\t")
+                if path:
+                    mode, _, name = facts.split(" ")
+                    entries.append((mode, name, path))
+            self._held[commit] = entries
+        return self._held[commit]
+
+    def listed(self, check: dict, commit: str) -> list[tuple[str, str, str]]:
+        """What ``commit`` holds of the files ``check`` lists. Refused when that is nothing, or holds a submodule."""
+        key = (commit, check["id"])
+        if key not in self._listed:
+            patterns = [pattern_regex(pattern) for pattern in check["files"]]
+            found = [entry for entry in self.held(commit) if any(pattern.match(entry[2]) for pattern in patterns)]
+            if not found:
+                raise Stop("selection_invalid", f"{check['id']} lists its files, and {commit} holds none of them: "
+                                                f"{', '.join(check['files'])}")
+            submodules = [path for mode, _, path in found if mode == "160000"]
+            if submodules:
+                raise Stop("selection_invalid", f"{check['id']} lists {', '.join(submodules)}, a submodule, whose files "
+                                                "the repository doesn't hold; fix: narrow the pattern", submodules)
+            self._listed[key] = found
+        return self._listed[key]
+
+    def ready_sealed(self, checks: list[dict], checkout: Path) -> None:
+        """Before a run that seals a check: clear the folders ended runs left, and refuse a list that can't run."""
+        sealed = [check for check in checks if self.seals(check)]
+        if not sealed:
+            return
+        for folder in self.sealed_parent().glob(f"{SEALED_PREFIX}*"):
+            if sealed_folder_left(folder):
+                shutil.rmtree(folder, ignore_errors=True)
+        for check in sealed:
+            self.listed(check, self.commits[checkout])
+
+    @staticmethod
+    def sealed_parent() -> Path:
+        """Where sealed folders go: the system's temporary folder, refused inside a checkout, whose files a tool that
+        searches its parent folders would find."""
+        parent = Path(tempfile.gettempdir()).resolve()
+        above = checkout_above(parent)
+        if above is not None:
+            raise Stop("binding_invalid", f"a check that lists its files runs under the temporary folder {parent}, which "
+                                          f"is inside the checkout {above}: its files would be found; fix: set TMPDIR "
+                                          "to a folder outside every checkout")
+        return parent
+
+    @contextlib.contextmanager
+    def sealed_repository(self, entries: list[tuple[str, str, str]]) -> Iterator[Path]:
+        """A new repository with one commit holding just ``entries``, as git checks them out, removed on leaving.
+
+        Their objects are packed and copied, never shared, so no command there can show any other file."""
+        folder = Path(tempfile.mkdtemp(prefix=SEALED_PREFIX, dir=self.sealed_parent()))
+        try:
+            (folder / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), "pidStarted": process_started(os.getpid())}),
+                                              encoding="utf-8")
+            root = folder / "checkout"
+            kind = self.git("rev-parse", "--show-object-format").stdout.strip()
+            self.git("init", "--quiet", "--template=", f"--object-format={kind}", "--initial-branch=sealed", str(root))
+            self.git("pack-objects", "--quiet", str(root / ".git" / "objects" / "pack" / "pack"),
+                     stdin="".join(f"{name}\n" for _, name, _ in entries))
+            self.git("update-index", "-z", "--index-info", cwd=root,
+                     stdin="".join(f"{mode} {name}\t{path}\0" for mode, name, path in entries))
+            tree = self.git("write-tree", cwd=root).stdout.strip()
+            commit = self.git("commit-tree", tree, "-m", "The files a check lists", cwd=root).stdout.strip()
+            self.git("reset", "--quiet", "--hard", commit, cwd=root)
+            yield root
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def run_sealed(self, check: dict, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
+        """Run ``check`` in a repository of its own that holds only the files it lists, as ``checkout``'s commit has
+        them, prepared by the binding's steps there. Its report is copied to ``checkout``, where every reader looks.
+
+        A failing prepare step fails the check: its inputs are the list's to name. A failed run's output says that it
+        held only the listed files, and which others it may have wanted. A run that changed a tracked file stops as
+        one does in ``checkout``; one a signal ended is only half done, and says nothing by it."""
+        entries = self.listed(check, self.commits[checkout])
+        with self.sealed_repository(entries) as root:
+            completed = self.run_prepared(check, root, context, ids)
+            if completed.returncode is None and not completed.timed_out:
+                # A program that isn't there may be a file the list leaves out: a verdict here, as a shell gives it.
+                completed.returncode = 127
+            if failed_run(completed) and not stopped_run(completed):
+                self.say_sealed(check, checkout, context, root, completed)
+            if check.get("report"):
+                self.copy_report(check, root, checkout)
+            if not stopped_run(completed):
+                status = self.git("status", "--porcelain=v1", "-z", "--untracked-files=no", cwd=root, check=False)
+                changed = sorted(entry[3:] for entry in status.stdout.split("\0") if entry)
+                if changed or status.returncode != 0:
+                    raise Stop("dirty_checkout", f"{check['id']} changed "
+                               + ("tracked files" if changed else "git's own files") + " in the repository it ran in, "
+                               "which holds only the files it lists", changed)
+            return completed
+
+    def run_prepared(self, check: dict, root: Path, context: Context, ids: list[str] | None) -> Completed:
+        """The prepare steps and then the check in a sealed repository: the first that fails, or the check's own run."""
+        for argv in self.binding["prepare"]:
+            completed = self.run_declared(argv, root, context, self.binding["checkTimeoutSeconds"])
+            if completed.returncode != 0:
+                completed.stderr += (f"\nmerge-queue: prepare {argv[0]} {'timed out' if completed.timed_out else 'failed'}"
+                                     f", so {check['id']} didn't start\n")
+                return completed
+        cwd = inside(root, check["cwd"])
+        if cwd is None or not cwd.is_dir():
+            return Completed(1, "", f"{check['id']} runs in {check['cwd']}, where it lists no file\n", False, 0.0)
+        completed = self.run_in(check, root, context, ids)
+        assert completed is not None
+        return completed
+
+    def copy_report(self, check: dict, root: Path, checkout: Path) -> None:
+        """Put the report a sealed run wrote where the same run in ``checkout`` would have; one that can't be read there
+        is left out, and reads as not written."""
+        check_failures.clear(checkout, check["cwd"], check["report"])
+        with contextlib.suppress(check_failures.Unread, OSError):
+            source, said = check_failures._located(root, check["cwd"], check["report"])
+            data = check_failures._open_bounded(source, said)
+            target = Path(check_failures._located(checkout, check["cwd"], check["report"])[0])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+    def say_sealed(self, check: dict, checkout: Path, context: Context, root: Path, completed: Completed) -> None:
+        """Say, at the end of a failed sealed run's output and for its stop, that it held only the listed files, each
+        path its output names that the commit holds and the list doesn't, and each file outside the list that the
+        candidate adds or changes and the check's readers name."""
+        commit = self.commits[checkout]
+        listed = {path for _, _, path in self.listed(check, commit)}
+        outside = {path for _, _, path in self.held(commit)} - listed
+        named = named_paths(f"{completed.stdout}\n{completed.stderr}", outside, check["cwd"], root)
+        read = [pattern for entry in (self.binding.get("selection") or {}).get("readers") or []
+                if check["id"] in entry["checks"] for pattern in entry["paths"]]
+        since = context.values.get("baseHead") or self.sealed_since
+        changed = sorted(path for path in self.changed_paths_since(since, commit)
+                         if path in outside and matches_any(path, read)) if read else []
+
+        def words(most: int | None) -> str:
+            def names(paths: list[str]) -> str:
+                rest = len(paths) - len(paths[:most])
+                return ", ".join(paths[:most]) + (f" and {rest} more" if rest else "")
+
+            return (f"{check['id']} ran with only the files it lists, {len(listed)} of {len(listed) + len(outside)}."
+                    + (f" Its output names {names(named)}, which its list leaves out." if named else "")
+                    + (f" The candidate adds or changes {names(changed)}, which its readers name and its list leaves out."
+                       if changed else "")
+                    + " If it needs a file it doesn't list, add the file to its files in the base's binding.")
+
+        completed.stderr += f"\nmerge-queue: {words(None)}\n"
+        self.sealed_said[checkout, check["id"]] = words(STOP_FAILURES)
+
+    def failing_words(self, check_id: str, result: Result, checkout: Path, pre: dict | None = None) -> str:
+        """``failure_text``, and for a sealed run in ``checkout`` what it said of its list."""
+        said = self.sealed_said.get((checkout, check_id))
+        return self.failure_text(check_id, result, pre) + (f"; {said}" if said else "")
 
     # -- merge -------------------------------------------------------------
 
@@ -6226,8 +6226,9 @@ def serve(
 def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str], sealed: bool = False,
                now_why: str | None = None, wait_seconds: float | None = None,
                tests: list[str] | None = None) -> list[dict]:
-    """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run. ``sealed`` runs
-    each that lists its files with only those, as the queue of a delivery with an integration step does.
+    """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run.
+
+    ``sealed`` runs each that lists its files with only those, as the queue of a delivery with an integration step does.
 
     Each check claims machine slots around its run and waits while the machine is full, unless ``now_why`` steps off
     that default or ``wait_seconds`` caps the wait, which raises ``machine.GaveUp`` when it ends unadmitted."""
