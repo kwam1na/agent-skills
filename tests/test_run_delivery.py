@@ -25493,11 +25493,17 @@ class IntegrationStepTests(unittest.TestCase):
         tool = fresh_tool("run_delivery_for_integration_notes")
         proposal = {"problem": None, "catalogue": True, "checks": [], "head": "a" * 40, "base": "b" * 40,
                     "overMatched": [("total", 26)], "notes": ["a note"]}
+        answer = {"owed": {}, "gone": {}, "unread": [], "problems": []}
         with (mock.patch.object(tool, "integration_proposal", return_value=proposal),
-              mock.patch.object(tool, "whole_runs", return_value={"owed": {}, "gone": {}, "unread": [], "problems": []})):
+              mock.patch.object(tool, "whole_runs", return_value=answer)):
             self.assertEqual(tool.integration_proposal_lines(None), [
                 f"proposed checks at {'a' * 10}: none for this diff", "a note",
                 "not proposed module by module: total, which 26 test modules name"])
+            # A check owed a whole run comes after what the merge brings, with the command that runs it.
+            answer["owed"] = {"tests.test_a": "why"}
+            lines = tool.integration_proposal_lines(types.SimpleNamespace(delivery="FX-1"))
+            self.assertEqual((lines[1], lines[4]), ("a note", "  tests.test_a: why"))
+            self.assertTrue(lines[-1].endswith(" check FX-1 tests.test_a"), lines)
 
     def test_the_modules_both_sides_of_an_integration_merge_touch_are_named_and_run_under_the_delivery_s_key(self):
         fx = self.fixture()
@@ -25757,6 +25763,7 @@ class IntegrationStepTests(unittest.TestCase):
                 ("a flake its report places", flaky("sum a", failed=[{"check": "tests.test_web", "found": found("sum a")}]),
                  ["apart", "tests.test_web"]),
                 ("a flake nothing places", flaky("elsewhere.Case.test_c"), listed),
+                ("a flake elsewhere and one nothing places", flaky(other, "elsewhere.Case.test_c"), listed),
                 ("a flake with no list", flaky(other, failed=[]), ["apart"]),
                 ("a flake naming nothing", {"result": "flaky", "failed": [], "flakes": []}, listed),
                 ("failed", {"result": "failed", "failed": [{"found": found(other)}]}, listed)):
