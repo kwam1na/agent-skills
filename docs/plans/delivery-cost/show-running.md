@@ -158,12 +158,14 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 7. A run of 52 checks adds two journal entries.
 8. An adopter that upgrades with no change of configuration still renders, and an older record without the new kinds, file
    or claim fields draws as before.
+9. A lead whose wakes reach nobody is never counted as listening, and a wake left unread past its limit reaches the
+   operator.
 
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4300, V26-4415 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
+| 1 | 1 | V26-4300, V26-4415, V26-4446 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
 | 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
@@ -313,7 +315,26 @@ Done when:
 
 ### V26-4446. Don't count a lead as listening when its wakes reach nobody
 
-Lane 1, tier 1, after V26-4415. Added mid-delivery: The operator added it on 2026-12-25: in V26-4422 a ready story stood unstarted for two hours because the lead's follow listener logged wakes nobody heard, while every check said the lead was listening.
+Lane 1, tier 1, after V26-4415. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`,
+`skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_lead_wait.py`,
+`tests/test_waits.py`, `tests/test_run_delivery_hooks.py`, `tests/test_run_delivery.py` and
+`tests/test_run_delivery_supervisor.py`.
+
+Added on 2026-12-25 by the operator. In V26-4422 a ready story stood unstarted for two hours: the lead's follow
+listener logged each wake, the host never passed them on, and every check said the lead was listening.
+
+Done when:
+
+- on a host known to report only a command's end, `lead-wait --follow` refuses or falls back to the one-shot form, and
+  says why and what to run;
+- on such a host, a live follow lease doesn't count as a listener for the status line, "Needs you", the live view or
+  `lead.may-stop`;
+- a wake unread past a configured limit is an item in "Needs you" and is marked overdue at the operator's level, even
+  while a listener's lease is live, and `lead-wake` clears it;
+- on a host that passes a running command's lines on, `--follow` behaves as it does today;
+- the guide and the skill say which form Claude Code uses, and the printed commands match.
 
 ## Shared resources
 
@@ -333,6 +354,8 @@ older service refuses them. The release notes give adopters with their own hoste
 - V26-4300: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_merge_queue`, `tests.test_machine`, `tests.test_journal_kinds` and
   `tests.test_journal_shape`.
 - V26-4415: `tests.test_lead_wait`, `tests.test_lane_rows`, `tests.test_waits` and `tests.test_run_delivery`.
+- V26-4446: `tests.test_lead_wait`, `tests.test_waits`, `tests.test_run_delivery_hooks`, `tests.test_run_delivery` and
+  `tests.test_run_delivery_supervisor`.
 - V26-4414, V26-4299, V26-3685 and V26-4270: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`,
   `tests.test_orchestration_state`, `tests.test_delivery_views_hosted_projection`, `tests.test_delivery_views_hosted` and
   the `hosted.*` checks.

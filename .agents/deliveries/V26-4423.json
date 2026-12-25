@@ -31,6 +31,7 @@
         "skills/orchestrate-work/references/wait-words.json",
         "tests/test_run_delivery.py",
         "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery_hooks.py",
         "tests/test_merge_queue.py",
         "tests/test_lead_wait.py",
         "tests/test_lane_rows.py",
