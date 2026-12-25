@@ -1,12 +1,12 @@
 ---
 title: "A test of a command that reads the host's load fails whenever the machine is busy"
 date: 2026-11-18
-last_updated: 2026-12-23
+last_updated: 2026-12-25
 category: test-failures
 module: run-delivery
 problem_type: test_failure
 severity: medium
-tags: [tests, lead-wait, load, flakes, merge-queue]
+tags: [tests, lead-wait, load, flakes, merge-queue, waits, threads, file-events]
 symptoms: "LeadListenerTests and LeadMayStopTests fail with lead-wait waking on 'pressure' instead of expiring, only while the 5-minute load is over twice the cores; they pass alone at normal load"
 root_cause: "lead-wait wakes on the real host's load, disk and swap, and the tests started it with the default thresholds, so a busy machine changed what the command under test did"
 resolution_type: test_fix
@@ -68,6 +68,38 @@ change.
 - When a failure appears only under load and its result names a host measurement, read the measurement first.
 - A queue base rerun at a different load can blame a candidate for the machine. Compare the load in both logs before
   accepting the verdict.
+
+## Waits beside a test on a busy machine
+
+The steady-tests delivery ran each flaky row beside a full suite at `--workers 6`, with the one-minute load at 10 to
+30. The rows that failed there were waiting for the wrong thing or acting at the wrong time, not running out of time. A
+wider bound would only have moved the miss. These patterns held:
+
+- **Wait for content, not for a file.** A file that exists may not yet hold what the test needs: a writer that is part
+  way through, an empty record, or a journal without the entry. Wait until the file holds the thing itself, such as a
+  record with the entry or a pid file written whole, which the writer makes by writing to a `.tmp` and renaming it.
+- **Don't act when a wait expires.** A helper that calls its action once its deadline passes, whether or not its
+  condition held, acts on a state the row never reached. The row then fails far from the cause, for example on a
+  journal with no `base.broken`. A wait whose condition never holds fails the test, names what it waited for, and does
+  nothing else. When the wait runs in a thread, record the miss there and fail it from a cleanup registered before the
+  thread's join, so the join runs first.
+- **Act once the process says it has read, not after a sleep.** A test of a waiting process acts once the wait's own
+  read count, seen through a shim in the test, says it has read. A sleep before the action lets a busy machine run the
+  action before the wait's first read. Rows that slept failed 5 of 10 runs under load, journaling before that read.
+- **Count from the cause the outcome depends on.** A bound in passes of a sync loop counts each loop's passes from
+  when that loop could act: the writer's from its entry, and its peer's from when the writer's push of that entry
+  landed. A peer pass begun while the push is still in flight can ingest nothing, so counting it measures the push's
+  latency instead.
+- **Take a count before the step its reader may see at once.** A helper that writes a line and then counts what a
+  reader thread has taken races that reader: if the reader takes the line first, the helper waits for a line it
+  already has. Count first, then write.
+- **Check each unit's own canaries in the raw stream.** A script that counts file events checks that each unit's
+  canary files arrived in the raw event stream, before any per-unit filtering. On macOS, FSEvents lost one unit's
+  events while still delivering the markers around them, so the run read as whole. Canaries tell a lost delivery
+  apart from a counting regression.
+- **Force the interleaving before trusting a fix.** Where the cause is an ordering, a sleep inserted at the point that
+  decides it shows the old code failing with the recorded symptom and the new code passing. Ten clean runs under load
+  don't show that alone.
 
 ## Related Issues
 
