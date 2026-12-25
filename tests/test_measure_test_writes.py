@@ -495,9 +495,10 @@ class LostUnitTests(unittest.TestCase):
                             out.write("x")
         """), encoding="utf-8")
 
-    def losing(self, lost: str | None):
+    def losing(self, lost: str | None, *, keep_start: bool = False):
         """A stand-in for the stream that reports each file and folder under its root once, by its canonical path,
-        as FSEvents does, and nothing under the unit folder ``units/<lost>``."""
+        as FSEvents does, and nothing under the unit folder ``units/<lost>``: with ``keep_start``, nothing there but
+        the start canary, as when the system loses a unit's events after it began."""
 
         class Watch:
             def __init__(self, root: Path, add) -> None:
@@ -513,7 +514,8 @@ class LostUnitTests(unittest.TestCase):
                         for name, kind in [*((name, measure.ITEM_IS_DIR) for name in names),
                                            *((name, measure.ITEM_IS_FILE) for name in files)]:
                             path = os.path.realpath(os.path.join(folder, name))
-                            if path in reported or dropped is not None and path.startswith(dropped):
+                            kept = keep_start and name == measure.CANARIES[0]
+                            if path in reported or dropped is not None and path.startswith(dropped) and not kept:
                                 continue
                             reported.add(path)
                             add(os.fsencode(path), kind | measure.ITEM_CREATED)
@@ -524,9 +526,9 @@ class LostUnitTests(unittest.TestCase):
 
         return mock.patch.object(measure, "Watch", Watch)
 
-    def run_measure(self, lost: str | None) -> dict:
+    def run_measure(self, lost: str | None, *, keep_start: bool = False) -> dict:
         output = self.root / "counts.json"
-        with self.losing(lost), mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
+        with self.losing(lost, keep_start=keep_start), mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
                 mock.patch.object(tempfile, "tempdir", tempfile.tempdir), mock.patch("sys.stdout", io.StringIO()):
             code = measure.main(["-s", str(self.root / "suite"), "-t", str(self.root), "--workers", "1",
                                  "--output", str(output)])
@@ -541,6 +543,9 @@ class LostUnitTests(unittest.TestCase):
                          ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
         self.assertEqual(not_whole(subprocess.CompletedProcess([], 0, "", ""), lost),
                          ["the file events of unit suite.test_quiet.Quiet didn't arrive, so its counts are low"])
+        # Lost after the unit began: its start canary arrived and its end canary didn't.
+        late = self.run_measure("0", keep_start=True)
+        self.assertEqual(late["lostUnits"], ["suite.test_quiet.Quiet"])
         # A unit that writes nothing, but whose canaries arrived, is whole; the canaries are not the unit's writes.
         whole = self.run_measure(None)
         self.assertEqual((whole["lostUnits"], measure.caveats(whole)), ([], []))
