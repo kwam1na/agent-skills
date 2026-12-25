@@ -261,6 +261,10 @@
   // overrides, load and swap, or { name, unavailable }. With no block it holds nothing, and the page has no such chapter.
   var machineBlock = document.getElementById("delivery-machine");
   var MACHINE = machineBlock ? readNeeds(machineBlock.textContent) : null;
+  // Where each lane's run going on the drawing machine is, by story, as the renderer cut it from the file the run keeps
+  // beside the record: its counts, results, check in hand, wait for slots and last advance. With no block none goes there.
+  var laneRunsBlock = document.getElementById("delivery-lane-runs");
+  var LANE_RUNS = laneRunsBlock ? readNeeds(laneRunsBlock.textContent) : null;
   function changeLink(changeRequest) {
     var target = changeTarget(changeRequest);
     if (!target) { return el("span", "pr-num", text(changeRequest)); }
@@ -301,8 +305,8 @@
   function readerNow() { return Date.now() / 1000; }
   /**
    * When the page last heard anything, in seconds, never past the reader's clock, or null when nothing readable says:
-   * the latest of the record's last write, the supervisor's list and, on the hosted page, the publisher's last
-   * confirmation. A lane run's last advance joins this list.
+   * the latest of the record's last write, the supervisor's list, each lane run's last advance and, on the hosted
+   * page, the publisher's last confirmation.
    */
   function lastUpdate() {
     var meta = usable(shown) && isObject(shown.state.meta) ? shown.state.meta : {};
@@ -312,7 +316,9 @@
       seconds(meta.updatedAt),
       isObject(NEEDS) && NEEDS.unreadable !== true ? seconds(NEEDS.at) : null,
       typeof confirmed === "number" ? confirmed / 1000 : null
-    ].filter(function (time) { return time !== null; });
+    ].concat(Object.keys(isObject(LANE_RUNS) ? LANE_RUNS : {}).map(function (story) {
+      return isObject(LANE_RUNS[story]) ? seconds(LANE_RUNS[story].advancedAt) : null;
+    })).filter(function (time) { return time !== null; });
     return times.length ? Math.min(readerNow(), Math.max.apply(null, times)) : null;
   }
   /** Whether nothing was heard for ninety minutes. A running supervisor's current list says the page is current. */
@@ -3681,6 +3687,8 @@
     var state = unlanded ? null : storyState(doc, piece);
     var nodes = [owner, el("div", "d1", titleOf(doc, item)), line].concat(state ? [state] : [],
       unlanded ? [] : waitLines(doc, subject, "div", "d2 d-wait"));
+    var laneRun = unlanded || isLanded(piece) ? null : laneRunBox(doc, subject);
+    if (laneRun) { nodes.push(laneRun); }
     var inPlan = planStop(doc, subject, Boolean(state));
     if (inPlan) { nodes.push(inPlan); }
     var batch = item.stage !== "merged" && !unlanded && batchNow(doc, pieces(doc));
@@ -3793,7 +3801,9 @@
     var took = lane ? list(doc.journal).filter(function (entry) {
       return isObject(entry) && entry.kind === "lane.assigned" && entry.lane === lane.id;
     }).slice(-1)[0] : null;
-    if (lane && text(lane.focus) && took && took.subject === subject) {
+    // The lane's own words stand beside its story only while they are newer than the latest entry about it.
+    var latest = lane ? laneEntry(doc, text(lane.id)) : null;
+    if (lane && text(lane.focus) && (latest ? latest.story === subject && saidSince(lane, latest.entry) : took && took.subject === subject)) {
       var at = seconds(lane.focusAt), ago = at === null ? null : Date.now() / 1000 - at;
       var said = add(el("div", "d-said" + (review ? " d-lane" : "")), text(lane.focus));
       if (ago !== null && ago >= 0) {
@@ -3961,7 +3971,7 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "machine", "models"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "machine", "lane-runs", "models"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
@@ -3999,6 +4009,7 @@
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         SUITE = read.suite !== null ? readNeeds(read.suite) : null;
         MACHINE = read.machine !== null ? readNeeds(read.machine) : null;
+        LANE_RUNS = read["lane-runs"] !== null ? readNeeds(read["lane-runs"]) : null;
         models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
@@ -4072,12 +4083,139 @@
   // An hour, the same as a wait's quiet lane: long reviews can be longer, so the mark says may, and only of an active row.
   var ROW_OLD_SECONDS = 3600;
   /** How old a row's words are, marked once they may be out of date; a time that can't be read says so. */
-  function rowAge(lane) {
-    var at = seconds(lane.focusAt);
+  function rowAge(lane, instant) {
+    var at = seconds(instant === undefined ? lane.focusAt : instant);
     var delta = at === null ? -1 : Date.now() / 1000 - at;
     if (delta < 0) { return el("p", "said", "No time recorded"); }
     var old = delta > ROW_OLD_SECONDS && lane.state !== "idle" && lane.state !== "done";
     return el("p", "said" + (old ? " old" : ""), (delta < 45 ? "Updated just now" : "Updated " + duration(delta) + " ago") + (old ? "; may be out of date" : ""));
+  }
+  /*
+   * A lane's run: one `gate` or `check` of its story. `lane.run.started` begins it and `lane.run.finished`, which answers
+   * it, ends it with each check's result. While it goes, the file it keeps on its own machine says how far it is; a run on
+   * another machine has only its entry, so it is drawn without a count.
+   */
+  var LANE_RUN_KINDS = table({ "lane.run.started": true, "lane.run.finished": true });
+  /** The story's latest run: { start, end, progress, going, results }, or null when it never had one. */
+  function laneRunOf(doc, subject) {
+    var entries = journalFor(doc, subject, LANE_RUN_KINDS);
+    var start = entries.filter(function (entry) { return entry.kind === "lane.run.started" && isObject(entry.data); }).pop();
+    if (!start) { return null; }
+    var end = entries.filter(function (entry) { return entry.kind === "lane.run.finished" && list(entry.answers).indexOf(start.id) >= 0; }).pop() || null;
+    var held = isObject(LANE_RUNS) && Object.prototype.hasOwnProperty.call(LANE_RUNS, subject) ? LANE_RUNS[subject] : null;
+    var progress = !end && isObject(held) && held.run === start.data.run ? held : null;
+    return { start: start, end: end, progress: progress, going: !end && !(progress && text(progress.finishedAt)),
+      results: list(end ? isObject(end.data) && end.data.results : progress && progress.results).filter(isObject) };
+  }
+  function failedOf(run) { return run.results.filter(function (result) { return result.result === "failed"; }); }
+  /** A run going, in one line: what it is, its count, what has failed so far, and the check in hand or what it waits for. */
+  function laneRunWords(run) {
+    var at = run.progress, failed = failedOf(run).length;
+    var parts = [run.start.data.kind === "gate" ? "Running the gates" : "Checking before hand-off"];
+    if (at) {
+      parts.push(at.done + " of " + at.total);
+      if (failed) { parts.push(failed + " failed"); }
+      if (isObject(at.waiting)) { parts.push("waiting for room on the machine for " + text(at.waiting.check)); }
+      else if (isObject(at.check)) { parts.push("on " + text(at.check.id)); }
+      else if (at.preparing === true) { parts.push("getting ready"); }
+    }
+    if (clockStopped) { parts.push("running when last updated"); }
+    return parts.join(" \u00b7 ");
+  }
+  /** The entry a lane's line says: the latest about its current story, as the renderer found it, with that story. */
+  function laneEntry(doc, laneId) {
+    var lines = isObject(doc.laneLines) ? doc.laneLines : {};
+    var line = Object.prototype.hasOwnProperty.call(lines, laneId) && isObject(lines[laneId]) ? lines[laneId] : null;
+    var entry = line && list(doc.journal).filter(function (each) { return isObject(each) && each.id === line.entry; })[0];
+    return entry && entryWords(doc, entry).head ? { story: text(line.story), entry: entry } : null;
+  }
+  /** Whether the lane's own words were written after an entry was: only then do they still add to it. */
+  function saidSince(lane, entry) {
+    var said = seconds(lane.focusAt), told = seconds(entry.at);
+    return Boolean(text(lane.focus)) && said !== null && told !== null && said > told;
+  }
+  /**
+   * What a lane's row says it is doing: its run while one goes, else the latest entry about its story, each with its time,
+   * then the lane's own words when they are newer. Null for a lane with no such entry, whose own words are its line, and
+   * for one with another story of its own in the queue, which the row follows there.
+   */
+  function laneSaid(doc, lane) {
+    var line = laneEntry(doc, text(lane.id));
+    if (!line) { return null; }
+    var handed = handedOf(doc, lane);
+    if (handed && subjectOf(handed) !== line.story) { return null; }
+    var run = laneRunOf(doc, line.story), newer = saidSince(lane, line.entry);
+    var nodes = [];
+    if (run && run.going && run.start.lane === lane.id) {
+      nodes.push(el("p", "doing run" + (failedOf(run).length ? " failing" : ""), laneRunWords(run)), el("p", "said", startedWords(run.start.at)));
+    } else {
+      nodes.push(handed && line.entry.kind === "candidate.handed" ? handedLine(doc, handed) : add.apply(null, [el("p", "doing")].concat(linked(stepSaid(doc, line.entry)))));
+      nodes.push(newer ? el("p", "said", spoken(eventTime(line.entry)) || "No time recorded") : rowAge(lane, eventTime(line.entry)));
+    }
+    if (newer) { nodes.push(el("p", "doing own", lane.focus), rowAge(lane)); }
+    return nodes;
+  }
+  /** Each check a run has failed so far, with the failing tests it named and how many more there are. */
+  function laneFailures(run) {
+    var failed = failedOf(run);
+    if (!failed.length) { return null; }
+    var box = el("ul", "now-failures d-run-failed");
+    failed.forEach(function (result) {
+      var item = add(el("li"), el("b", "d-run-check", text(result.check)), " failed");
+      var names = list(result.failing).filter(function (name) { return typeof name === "string"; });
+      var more = typeof result.more === "number" && result.more > 0 ? result.more : 0;
+      if (names.length || more) {
+        var tests = el("ul", "now-failures");
+        names.forEach(function (name) { tests.appendChild(add(el("li"), el("code", "now-failure-id", name))); });
+        if (more) { tests.appendChild(el("li", "now-failures-more", names.length ? "and " + more + " more" : plural(more, "failing test"))); }
+        item.appendChild(tests);
+      }
+      box.appendChild(item);
+    });
+    return box;
+  }
+  /**
+   * A story's latest run in its section, until it is handed off: one going, with its count, its clock, a bar of the checks
+   * done and the check in hand against its usual time; or one ended, with how. Either names what failed, and its tests.
+   */
+  function laneRunBox(doc, subject) {
+    var run = laneRunOf(doc, subject);
+    if (!run || journalFor(doc, subject, { "candidate.handed": true }).some(function (entry) { return entry.id > run.start.id; })) { return null; }
+    var box = el("div", "d-run");
+    if (!run.going) {
+      var ended = run.end || { at: run.progress.finishedAt, data: { result: failedOf(run).length ? "failed" : "passed" } };
+      var how = isObject(ended.data) ? ended.data.result : null, name = run.start.data.kind === "gate" ? "gates" : "checks";
+      add(box, el("p", "d-run-said" + (how === "failed" ? " failing" : ""), "Its " + name + (how === "passed" ? " passed" : how === "failed" ? " failed" : " stopped part way")
+        + " at " + short(run.start.data.head) + " \u00b7 " + (run.results.length + (run.results.length === 1 ? " check" : " checks")) + " done"
+        + (spoken(ended.at) ? " \u00b7 " + spoken(ended.at) : "")), laneFailures(run));
+      return box;
+    }
+    var at = run.progress, began = seconds(run.start.at);
+    var check = at && !isObject(at.waiting) && isObject(at.check) ? at.check : null;
+    var since = check ? seconds(check.startedAt) : null, usual = check && check.usualSeconds > 0 ? check.usualSeconds : null;
+    var row = el("div", "ck-run now-run d-run-row"), clock = el("b"), hand = el("p", "d-run-hand"), bar = null;
+    if (at && at.total > 0) {
+      bar = add(el("span", "now-run-bar"), el("i", "now-run-fill"));
+      bar.setAttribute("aria-hidden", "true");
+      bar.firstChild.style.width = Math.min(1, at.done / at.total) * 100 + "%";
+    }
+    add(row, runMark(), add(el("span", "ck-run-words"), el("span", "ck-run-name", laneRunWords(run)), add(el("span", "ck-run-time"), clock), bar));
+    function tick() {
+      clock.textContent = began === null ? "" : clockTime(Math.max(0, pageNow() - began));
+      if (since === null) { return; }
+      var spent = Math.max(0, pageNow() - since);
+      hand.className = "d-run-hand" + (usual !== null && spent > usual ? " over" : "");
+      hand.textContent = "This check: " + clockTime(spent) + (usual !== null ? " of about " + clockTime(usual) : "");
+    }
+    tick();
+    if (typeof setInterval === "function") {
+      var ticking = setInterval(function () {
+        if (!row.isConnected) { clearInterval(ticking); return; }
+        if (clockTurned()) { return; }
+        tick();
+      }, 1000);
+    }
+    return add(box, row, since !== null ? hand : null, laneFailures(run));
   }
   /*
    * Who holds which files, when lanes share files by lines: the claimed files by area, the folder under the root they
@@ -4427,7 +4565,8 @@
       }
       var people = el("div", "people");
       lanes.forEach(function (lane) {
-        var mark = text(lane.state) + "|" + text(lane.focus) + "|" + text(lane.waitingOn);
+        var line = closed ? null : laneEntry(doc, text(lane.id));
+        var mark = text(lane.state) + "|" + text(lane.focus) + "|" + text(lane.waitingOn) + (line ? "|" + line.entry.id : "");
         seen[lane.id] = mark;
         var changed = prev.lanes && prev.lanes[lane.id] !== undefined && prev.lanes[lane.id] !== mark && !reduced();
         var row = el("div", "person" + (changed ? " changed" : ""));
@@ -4435,9 +4574,13 @@
         var who = add(el("div"), el("p", "lane-name", laneLabel(text(lane.id))), el("h3", null, text(lane.title) || text(lane.id)));
         var doing = text(lane.focus) || text(focus[lane.id]);
         var handed = closed ? null : handedOf(doc, lane);
-        if (handed) { who.appendChild(handedLine(doc, handed)); }
-        else if (doing) { who.appendChild(el("p", "doing", doing)); }
-        if (text(lane.focus) && !closed) { who.appendChild(rowAge(lane)); }
+        var saidNow = closed ? null : laneSaid(doc, lane);
+        if (saidNow) { saidNow.forEach(function (node) { who.appendChild(node); }); }
+        else {
+          if (handed) { who.appendChild(handedLine(doc, handed)); }
+          else if (doing) { who.appendChild(el("p", "doing", doing)); }
+          if (text(lane.focus) && !closed) { who.appendChild(rowAge(lane)); }
+        }
         var next = closed ? null : nextOf(doc, lane.id);
         if (next) { next.rest.forEach(function (wait) { who.appendChild(waitLine("p", "doing wait", wait)); }); }
         var inQueue = handed ? queueChip(doc, handed, lane) : null;

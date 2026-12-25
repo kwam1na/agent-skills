@@ -235,7 +235,10 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
         // What else its folder holds beside the record, such as its hosted publisher's files. A hosted copy holds when
         // its page last confirmed the cut, as program-view keeps it: a minute ago, unless told otherwise.
         const confirmed = line.found?.source === "hosted" ? { "hosted-current.json": { sourceConfirmedAt: Date.parse(NOW) - 60000 } } : {};
-        for (const [name, value] of Object.entries({ ...confirmed, ...(held.files ?? {}) })) writeFileSync(path.join(folder, name), JSON.stringify(value));
+        for (const [name, value] of Object.entries({ ...confirmed, ...(held.files ?? {}) })) {
+          mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+          writeFileSync(path.join(folder, name), JSON.stringify(value));
+        }
       }
       if (line.found && line.found.path) line.found.path = folder;
       delete line.needs; // the fixture's words for its record's item, never a member of program.json

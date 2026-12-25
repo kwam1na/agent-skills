@@ -4128,6 +4128,31 @@ class LedgerWatchTests(unittest.TestCase):
                 pass_time(10)
                 self.assertEqual(len(drawn) - before, draws)
 
+    def test_a_run_s_file_alone_redraws_and_tells_the_page_within_ten_seconds_and_at_most_once_every_five(self) -> None:
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        folder, wrote = self.state_dir / render_state.LANE_RUNS_FOLDER, []
+        folder.mkdir()
+
+        def write(name: str = "APP-1.json") -> None:
+            wrote.append(name)
+            render_state._write_atomically(folder / name, json.dumps({"done": len(wrote)}).encode())
+        for name, move, draws in (("starts", write, 1), ("moves", write, 1), ("its lock", lambda: write("APP-1.lock"), 0),
+                                  ("goes", (folder / "APP-1.json").unlink, 1)):
+            with self.subTest(name):
+                before, told, began = len(drawn), view.runs_generation, view.clock()
+                move()
+                pass_time(10)
+                self.assertEqual((len(drawn) - before, view.runs_generation - told), (draws, draws))
+                if draws:
+                    self.assertLessEqual(drawn[-1] - began, render_state.LEDGER_PACE_SECONDS + render_state.LIVE_POLL_SECONDS)
+        # No entry was journaled and no claim made, and a file written at every look is drawn no oftener.
+        self.assertEqual(view.generation, 1)
+        before = len(drawn)
+        pass_time(30, write)
+        gaps = [later - earlier for earlier, later in zip(drawn[before:], drawn[before + 1:])]
+        self.assertTrue(len(gaps) >= 4 and all(5.0 <= gap <= 5.5 for gap in gaps), gaps)
+
     def test_a_look_for_another_reason_keeps_the_ledger_s_pace(self) -> None:
         view, drawn, pass_time = self.paced()
         pass_time(1)
@@ -4159,6 +4184,9 @@ class LedgerWatchTests(unittest.TestCase):
         self.assertFalse(view.drew_a_busy_ledger())
         with self.ledger.locked():
             render_state.LiveView(self.state_dir, None).look(None)
+        self.assertTrue(view.drew_a_busy_ledger())
+        # The markdown view says so alone, as for a delivery that has no other.
+        (self.state_dir / "delivery.html").unlink()
         self.assertTrue(view.drew_a_busy_ledger())
 
     def test_a_burst_of_claims_redraws_at_most_once_every_five_seconds_and_a_record_s_change_at_once(self) -> None:

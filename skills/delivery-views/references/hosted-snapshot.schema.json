@@ -383,6 +383,17 @@
           "$ref": "#/$defs/record"
         }
       ]
+    },
+    "laneRuns": {
+      "description": "Each lane's gate or check run going on the publishing machine, by story: absent when none goes. Its counts, results, check in hand and last advance; never its process, a log or a path.",
+      "type": "object",
+      "maxProperties": 10000,
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/laneRun"
+      }
     }
   },
   "$defs": {
@@ -426,6 +437,134 @@
           "$ref": "#/$defs/record"
         }
       ]
+    },
+    "laneRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "total",
+        "done",
+        "results",
+        "preparing"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "check",
+              "result"
+            ],
+            "properties": {
+              "check": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "result": {
+                "enum": [
+                  "passed",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              "seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "partial": {
+                "const": true
+              },
+              "failing": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                }
+              },
+              "more": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "preparing": {
+          "type": "boolean"
+        },
+        "startedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "advancedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "finishedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            },
+            "startedAt": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "usualSeconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "waiting": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check"
+          ],
+          "properties": {
+            "check": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            },
+            "since": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      }
     }
   }
 }

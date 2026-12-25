@@ -62,12 +62,33 @@ unknown; planned work has no start label, and a mutable lane focus time never
 supplies a work item's start. The journey's intermediate milestone label uses
 its own row so it cannot collide with the finish label.
 
-Each lane's row says how old its words are, from the `focusAt` the state tool
-keeps. An active row older than an hour also says it may be out of date; a row at
-rest isn't marked, since an old "merged" is still true. A row with no readable
-time, as in a record written before the tool kept one, says "No time recorded"
-rather than reading as fresh. Words the record derives from the line, for a lane with
-no focus of its own, carry no age.
+Each lane's row is the latest entry about its current story, in the registry's
+words, with its time. Latest means last in the journal, not by clock, and an entry
+whose kind says nothing of the story's progress (`laneLine: false` in the kind
+registry), such as a tracker post, never takes the row. The state tool's renderer
+picks it, as the document's `laneLines`, so every view shows the same one. The
+lane's own focus is a second line, only while its `focusAt` is newer than that entry.
+
+While a lane's `check` or `gate` runs, its run takes the row: "Checking before
+hand-off · 31 of 52 · on tests.test_pay", with how many failed, or what it waits
+for. The count comes from `lane-runs/<story>.json`, which the run keeps beside the
+record, and only while the file names the run that the story's latest unanswered
+`lane.run.started` names. A run started on another machine is drawn from its entry,
+without a count. The story's section adds the run's clock, the check in hand against its
+usual time and each failure with its test ids. It keeps an ended run's result, and
+what failed, until the story is handed off or runs again. The hub names each line's
+runs the same way. The page says nothing of the run's process.
+
+A lane with no such entry shows its focus, with how old it is. An active row older
+than an hour also says it may be out of date; a row at rest isn't marked, since an
+old "merged" is still true. A row with no readable time, as in a record written
+before the tool kept one, says "No time recorded" rather than reading as fresh. Words
+the record derives from the line, for a lane with no focus of its own, carry no age.
+
+A run's `advancedAt` counts as an update of the record, so a page isn't out of date
+while a long run gets further. It moves when the run starts, is ready, or starts or
+ends a check, and not while it waits. The live server redraws for the file alone, at most
+every five seconds.
 
 ## Dependencies
 
@@ -1591,7 +1612,9 @@ or generation disappears. It never calls generic renderers or tracker publishers
 
 Changes coalesce for 2 seconds with a 10-second maximum deferral. One collection
 or upload runs at a time; a full source check confirms unchanged content every
-30 seconds. Collection and upload child processes have total deadlines of 60
+30 seconds. A lane's run file isn't among the watched changes, since it moves
+through every check: that check publishes what it says, so a run's progress goes out
+at most every 30 seconds, and its journal entries at once. Collection and upload child processes have total deadlines of 60
 and 30 seconds. Transient failures retry with jittered backoff from 2 to 60
 seconds. Permanent errors stop network retries until explicit `retry`; credential
 changes require `stop` then `start` so the uploader receives the new environment.
@@ -1614,7 +1637,12 @@ the plan, Needs you, review evidence with its briefs and results, the files view
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same
 delivery, but for the machine and the suite's progress, which are the lead's
-machine's own and stay local. The one rule kept is that no credential is published. The uploader
+machine's own and stay local. Of a lane's run it carries, as `laneRuns`, the counts, check
+ids, results, failing test ids and times, and no process id, log or path: a failing id
+that holds a local path is counted, not named. Only a cut made while a run goes has
+`laneRuns`, and a hub's line `runs`. A service deployed before the release that
+carries them refuses such a cut with `invalid_projection`, so redeploy it first.
+The one rule on the record's prose is that no credential is published. The uploader
 scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
 API key, credential, authorization or cookie, at any depth, is refused; either

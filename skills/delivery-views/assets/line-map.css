@@ -583,6 +583,15 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .detail .d-said { margin-left: 15px; color: var(--soft); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .detail .d-said time { color: var(--faint); font-variant-numeric: tabular-nums; }
 .detail .d-said.d-lane { color: var(--faint); font-size: 12px; line-height: 18px; }
+.detail .d-run { margin: 6px 0; display: grid; gap: 4px; max-width: 520px; }
+.detail .d-run-row .ck-run-name { flex: 1 1 0; min-width: 60%; font-variant-numeric: tabular-nums; }
+.detail .d-run-said, .detail .d-run-hand { margin: 0; color: var(--soft); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.detail .d-run-hand { margin-left: 25px; font-variant-numeric: tabular-nums; }
+.detail .d-run-hand.over { color: var(--wait); }
+.detail .d-run-said.failing { color: var(--held); }
+.detail .d-run-failed { font-size: 13px; line-height: 20px; }
+.detail .d-run-failed .now-failures { margin: 0 0 4px 12px; }
+.detail .d-run-check { font-weight: 500; color: var(--held); }
 .detail .d-state.is-moving { --dot: var(--landed); }
 .detail .d-state.is-waiting { --dot: var(--wait); }
 .detail .d-state.is-checked { --dot: var(--edge); }
@@ -759,6 +768,9 @@ a.issue-link { color: inherit; cursor: pointer; }
 .person .doing { margin: 2px 0 0; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
 .person .said { margin: 2px 0 0; color: var(--faint); font-size: 12px; }
 .person .said.old { color: var(--wait); }
+.person .doing.run { color: var(--ink); font-variant-numeric: tabular-nums; }
+.person .doing.run.failing { color: var(--held); }
+.person .doing.own { margin-top: 8px; font-size: 13px; }
 .person .st { display: grid; justify-items: end; gap: 4px; min-width: 0; }
 /* A lane's state, said in a soft pill. Success stays ink; only a block is coloured. */
 .chip { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 6px; background: var(--well); font-size: 12px; font-weight: 500;

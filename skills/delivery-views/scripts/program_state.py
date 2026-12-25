@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -303,6 +304,118 @@ def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:
             for party in sorted(found, key=lambda party: (_since_key(found[party]), order.index(party)))]
 
 
+# A lane's run: its two entries, and the file beside the record that says where one is while it goes, as run-delivery's
+# `gate` and `check` write it. A file of any other version is read as no run.
+RUN_STARTED, RUN_FINISHED = "lane.run.started", "lane.run.finished"
+LANE_RUNS = "lane-runs"
+LANE_RUN_FORMAT = "lane-run/1"
+LANE_RUN_LIMIT_BYTES = 2 * 1024 * 1024
+LANE_RUN_RESULTS = 400
+LANE_RUN_FAILING = 10
+LANE_RUN_TEXT = 600
+LANE_RUN_RESULT = ("passed", "failed", "skipped")
+
+
+def open_runs(journal: Iterable[dict]) -> dict[str, dict]:
+    """Each story's latest `lane.run.started` that no `lane.run.finished` answers, by story, in the journal's order."""
+    latest_start: dict[str, dict] = {}
+    answered = set()
+    for entry in journal:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("kind") == RUN_STARTED and isinstance(entry.get("subject"), str) and isinstance(entry.get("data"), dict):
+            latest_start[entry["subject"]] = entry
+        elif entry.get("kind") == RUN_FINISHED and isinstance(entry.get("answers"), list):
+            answered.update(number for number in entry["answers"] if type(number) is int)
+    return {story: entry for story, entry in latest_start.items() if entry.get("id") not in answered}
+
+
+def run_results(results: object) -> list[dict]:
+    """A run's results cut to what a view draws of each: its check, result, seconds, whether only some of its tests ran,
+    and at most ten failing tests with how many more. Nothing else a result holds is kept."""
+    kept = []
+    for result in results if isinstance(results, list) else ():
+        if not isinstance(result, dict) or not _said(result.get("check")) or result.get("result") not in LANE_RUN_RESULT:
+            continue
+        failing = [name for name in result.get("failing") or [] if isinstance(name, str) and name] if isinstance(
+            result.get("failing"), list) else []
+        more = (_whole(result.get("more")) or 0) + max(0, len(failing) - LANE_RUN_FAILING)
+        kept.append({"check": _cut(result["check"]), "result": result["result"],
+                     **({"seconds": result["seconds"]} if _amount(result.get("seconds")) else {}),
+                     **({"partial": True} if result.get("partial") is True else {}),
+                     **({"failing": [_cut(name) for name in failing[:LANE_RUN_FAILING]]} if failing else {}),
+                     **({"more": more} if more else {})})
+        if len(kept) == LANE_RUN_RESULTS:
+            break
+    return kept
+
+
+def _cut(words: str) -> str:
+    return words if len(words) <= LANE_RUN_TEXT else words[:LANE_RUN_TEXT - 1] + "…"
+
+
+def _whole(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < 2 ** 53 else None
+
+
+def _amount(value: object) -> bool:
+    return type(value) in (int, float) and 0 <= value < 2 ** 53
+
+
+def lane_runs(folder: Path, journal: Iterable[dict]) -> dict[str, dict]:
+    """Where each run still going on this machine is, by story: the file beside the record that names the story's latest
+    unanswered start, cut to the run's id, start, counts, results, check in hand, wait for slots and last advance. Its
+    process, head and anything else the file holds are left out. A run with no such file, as one started on another
+    seat has none, isn't here: its entry alone says it goes."""
+    runs = {}
+    for story, start in open_runs(journal).items():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", story):
+            continue
+        path = Path(folder) / LANE_RUNS / f"{story}.json"
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > LANE_RUN_LIMIT_BYTES:
+                continue
+            said = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError, RecursionError):
+            continue
+        if (not isinstance(said, dict) or said.get("version") != LANE_RUN_FORMAT or not isinstance(said.get("run"), str)
+                or said["run"] != start["data"].get("run") or None in (_whole(said.get("total")), _whole(said.get("done")))):
+            continue
+        time = lambda value: value if isinstance(value, str) and len(value) <= 64 and parse_time(value) is not None else None
+        run = {"run": _cut(said["run"]), "total": said["total"], "done": said["done"], "results": run_results(said.get("results")),
+               "preparing": said.get("preparing") is True}
+        for name in ("startedAt", "advancedAt", "finishedAt"):
+            if time(said.get(name)):
+                run[name] = said[name]
+        check, waiting = said.get("check"), said.get("waiting")
+        if isinstance(check, dict) and _said(check.get("id")):
+            run["check"] = {"id": _cut(check["id"]), **({"startedAt": check["startedAt"]} if time(check.get("startedAt")) else {}),
+                            **({"usualSeconds": check["usualSeconds"]} if _amount(check.get("usualSeconds")) else {})}
+        if isinstance(waiting, dict) and _said(waiting.get("check")):
+            run["waiting"] = {"check": _cut(waiting["check"]), **({"since": waiting["since"]} if time(waiting.get("since")) else {})}
+        runs[story] = run
+    return runs
+
+
+def runs_going(folder: Path, journal: list[dict]) -> list[dict]:
+    """A member's lane runs as the hub draws them, oldest first: each run's story and kind, and, from its file, its
+    counts, how many checks failed, and the check in hand or the one waiting for slots. A run with no file here has its
+    story and kind alone."""
+    held = lane_runs(folder, journal)
+    going = []
+    for story, start in open_runs(journal).items():
+        run = held.get(story)
+        if run is not None and "finishedAt" in run:
+            continue
+        going.append({"story": story[:64], "kind": "gate" if start["data"].get("kind") == "gate" else "check",
+                      **({} if run is None else {
+                          "total": run["total"], "done": run["done"],
+                          "failed": sum(1 for result in run["results"] if result["result"] == "failed"),
+                          **({"check": run["check"]["id"]} if "check" in run else {}),
+                          **({"waiting": run["waiting"]["check"]} if "waiting" in run else {})})})
+    return going
+
+
 NEEDS_FILE = "needs-you.json"
 # What a member's hosted publisher writes beside its record, as delivery-views' hosted.py names each, and, for a hosted
 # copy, when its page's viewer last confirmed the cut the hub read.
@@ -398,7 +511,8 @@ def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Calla
     """`record_facts` for the record (`live`), archived copy or hosted copy (`copied`) in `folder`: its state.json, its
     journal.jsonl (lines that aren't JSON are skipped) and its "Needs you" list, and its `page` mark, from its hosted
     publisher's files (`hosted_page`, with `alive`) or, for a hosted copy, its last confirmation at `now`
-    (`copy_page`). A hosted copy unconfirmed that long lists none of its items. A hosted copy was last read when its
+    (`copy_page`). A record with a lane's run going on this machine is building, and carries when the run last got
+    further (`advancedAt`). A hosted copy unconfirmed that long lists none of its items. A hosted copy was last read when its
     state.json was last written. None when its state.json can't be read as JSON."""
     folder = Path(folder)
     try:
@@ -428,6 +542,10 @@ def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Calla
     else:
         facts = record_facts(state, journal, needs, live=live, read=read)
         page = hosted_page(folder, closed=facts["closed"], alive=alive)
+        going = [run for run in lane_runs(folder, journal).values() if "finishedAt" not in run] if not facts["closed"] else []
+        if going:
+            # A lane whose gate or check goes is building, and was heard from when that run last got further.
+            facts = {**facts, "building": True, "advancedAt": latest(run.get("advancedAt") for run in going)}
     return {**facts, "page": page}
 
 
@@ -461,7 +579,7 @@ def line_state(plan_state: str, facts: dict | None, release: dict | None) -> str
 def line_marks(state: str, facts: dict | None, now: datetime.datetime) -> list[dict]:
     """A running line's health marks, each {kind, since?}: `listener` (the lead's not-listening item is on its list),
     `stale` (a live record whose list wasn't rewritten for over an hour, or a hosted copy read over an hour ago),
-    `quiet` (no journal entry for 6 hours, and it waits on nobody) and `page` (its hosted page has fallen behind, with
+    `quiet` (no journal entry for 6 hours, no lane's run got further in them, and it waits on nobody) and `page` (its hosted page has fallen behind, with
     `why`). A closed line carries only its `page` mark, while its final cut isn't published; a plan-side line none."""
     if facts is None:
         return []
@@ -476,9 +594,9 @@ def line_marks(state: str, facts: dict | None, now: datetime.datetime) -> list[d
         at = parse_time(heard)
         if at is None or (now - at).total_seconds() > STALE_SECONDS:
             marks.append({"kind": "stale", **({"since": heard} if at is not None else {})})
-    last = parse_time(facts.get("lastEntry"))
-    if last is not None and (now - last).total_seconds() > QUIET_SECONDS and not facts.get("waits"):
-        marks.append({"kind": "quiet", "since": facts["lastEntry"]})
+    moved = latest((facts.get("lastEntry"), facts.get("advancedAt")))
+    if moved is not None and (now - parse_time(moved)).total_seconds() > QUIET_SECONDS and not facts.get("waits"):
+        marks.append({"kind": "quiet", "since": moved})
     return marks + page
 
 

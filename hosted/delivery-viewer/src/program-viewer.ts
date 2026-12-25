@@ -15,9 +15,9 @@ const entry = paged ? document.querySelector<HTMLScriptElement>("script[data-ren
 export function blocks(cut: ProgramCut) {
   const doc = { schemaVersion: "delivery-program/1", updated: cut.program.updated,
     program: { ...cut.program, plan: "" }, warnings: cut.warnings,
-    lines: cut.lines.map(({ source, href, stories, ...line }) => ({ ...line, found: { source } })) };
+    lines: cut.lines.map(({ source, href, stories, runs, ...line }) => ({ ...line, found: { source } })) };
   const lines = Object.fromEntries(cut.lines.map((line) => [String(line.row),
-    { stories: line.stories, live: line.href, opens: line.href ? "hosted" : null }]));
+    { stories: line.stories, ...(line.runs ? { runs: line.runs } : {}), live: line.href, opens: line.href ? "hosted" : null }]));
   return { doc, lines, view: { title: cut.program.name, themeKey: "hosted-program:theme" } };
 }
 function seed(id: string, value: unknown) {

@@ -5,6 +5,7 @@ import { headOf, item, journal, minute, record } from "./plan-fixtures.mjs";
 import { line, program, renderProgram, NOW as HUB_CUT } from "./program-fixtures.mjs";
 import { READ_AT, delivery as machineDelivery, machine, withMachine } from "./machine-fixtures.mjs";
 import { pageWithRuns } from "./support.mjs";
+import { runFile, starts, withLaneRuns } from "./lane-run-fixtures.mjs";
 
 /**
  * The deliveries' last write, and the pairs of readers that open each page, in hours after it: a day apart, and the same
@@ -16,7 +17,7 @@ export const READERS = [[72, 96], [3, 5]];
 
 const KEY = "APP-10", HEAD = headOf("integration");
 const CONFIG = { spec: "delivery-views-config/1" };
-export const SUITE_START = minute(310), CHECK_START = minute(340), REVIEW_START = minute(235), SPAN_START = minute(0);
+export const SUITE_START = minute(310), CHECK_START = minute(340), REVIEW_START = minute(235), REREVIEW_START = minute(265), RUN_START = minute(300), SPAN_START = minute(0);
 
 /** Every story landed, and the integration's suite running past its usual time: the record's own suite. */
 export function suiteDelivery() {
@@ -27,19 +28,22 @@ export function suiteDelivery() {
     meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, integration: { base: "integrate/app", target: "main", remote: "origin" } } });
 }
 
-/** One story in the merge queue's checks, one in an open review round, one being built, and the delivery still open. */
+/** One story in the merge queue's checks, one in an open review round, one whose round ended, one being built whose lane's checks run, and the delivery still open. */
 export function landingDelivery() {
   const entries = journal([[0, "lane.assigned", "B1"], [1, "lane.assigned", "C1", { lane: "lane-2" }], [2, "lane.assigned", "E1", { lane: "lane-3" }], [200, "candidate.handed", "B1"],
     [235, "review.started", "C1", { lane: "lane-2", data: { round: 1, head: headOf("C1"), lenses: ["lens.outcome-correctness"], restart: false } }],
+    [268, "changes", "G1", { lane: "lane-4", data: { startedAt: REREVIEW_START } }], starts(300, "E1"),
     [340, "check.started", "B1"]]);
   const doc = record({ queue: [item("B1", "checking")], planned: [{ subject: "C1", title: "Work C1", lane: "lane-2", stage: "review" },
-    { subject: "E1", title: "Work E1", lane: "lane-3", stage: "building" }], journal: entries,
+    { subject: "E1", title: "Work E1", lane: "lane-3", stage: "building" },
+    { subject: "G1", title: "Work G1", lane: "lane-4", stage: "review" }], journal: entries,
     meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, checking: { next: [], now: { subject: "B1", title: "Work B1", startedAt: CHECK_START,
       // Past twelve checks the sheet draws them on the run line too, whose running capsule keeps a clock of its own.
       steps: [...Array.from({ length: 12 }, (_, index) => ({ label: `lib-${index + 1}`, state: "passed", startedAt: CHECK_START, finishedAt: minute(345) })),
         { label: "app", state: "running", startedAt: minute(345), expectedSeconds: 300 }, { label: "docs", state: "pending" }] } } } });
   doc.state.lanes = [{ id: "lane-1", title: "Lane one", focus: "", state: "handed", waitingOn: null, since: minute(200) },
-    { id: "lane-2", title: "Lane two", focus: "", state: "reviewing", waitingOn: null, since: REVIEW_START }];
+    { id: "lane-2", title: "Lane two", focus: "", state: "reviewing", waitingOn: null, since: REVIEW_START },
+    { id: "lane-3", title: "Lane three", focus: "", state: "working", waitingOn: null, since: null }];
   return doc;
 }
 
@@ -50,7 +54,8 @@ const deliveryPage = (doc, needs) => {
 /** The fixture's pages: how each is drawn, the cut it holds, and what the reader opens to see every clock. */
 export const PAGES = {
   suite: { cut: CUT, page: (needs) => deliveryPage(suiteDelivery(), needs), open: [] },
-  landing: { cut: CUT, page: (needs) => deliveryPage(landingDelivery(), needs), open: [{ click: '[data-subject="C1"]' }] },
+  // The run's file last moved at the check in hand's start, before the record's last write.
+  landing: { cut: CUT, page: (needs) => withLaneRuns(deliveryPage(landingDelivery(), needs), { E1: runFile({ startedAt: RUN_START }) }), open: [{ click: '[data-subject="C1"]' }] },
   machine: { cut: READ_AT, page: () => withMachine(deliveryPage(machineDelivery()), machine()), open: [] },
   hub: { cut: HUB_CUT, page: () => renderProgram(program([line(1, "Building", { stops: [1, 3], marks: [{ kind: "quiet" }] }),
     line(2, "Waiting", { stops: [0, 2], waitingOn: ["Finance"] })], { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." })), open: [] },
@@ -74,6 +79,10 @@ export const CLOCKS = [
   { name: "the running check's card", page: "landing", since: minute(345), show: { hover: ".rl-seg.running" }, reads: said(".issue-card .ic-s") },
   { name: "the checking story's stage", page: "landing", since: CHECK_START, show: { click: '[data-subject="B1"]' }, reads: said("#detail .d-stage-time") },
   { name: "the built story's stage", page: "landing", since: minute(2), show: { click: '[data-subject="E1"]' }, reads: said("#detail .d-stage-time") },
+  { name: "the reviewed story's stage", page: "landing", since: REREVIEW_START, show: { click: '[data-subject="G1"]' }, reads: said("#detail .d-stage-time") },
+  { name: "the lane's run on its row", page: "landing", since: RUN_START, reads: (app) => [...app.querySelectorAll(".person .doing.run + .said")].map((node) => node.textContent)[0] ?? null },
+  { name: "the lane's run in its story's section", page: "landing", since: RUN_START, show: { click: '[data-subject="E1"]' }, reads: said("#detail .d-run .ck-run-time b") },
+  { name: "the run's check in hand", page: "landing", since: minute(350), show: { click: '[data-subject="E1"]' }, reads: said("#detail .d-run-hand") },
   { name: "the queue's run", page: "landing", since: CHECK_START, reads: (app) => /running (.*) when last updated/.exec(said(".checking .ck-rest, .checking .ck-chosen summary, .checking .ck-s")(app))?.[1] ?? null },
   { name: "the open review round", page: "landing", since: REVIEW_START, reads: said(".run-since") },
   { name: "a lens still reading", page: "landing", since: REVIEW_START, reads: said(".run-reading") },

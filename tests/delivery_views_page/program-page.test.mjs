@@ -6,6 +6,7 @@
 import { test } from "node:test";
 
 import { expect, openPage } from "./support.mjs";
+import { runFile } from "./lane-run-fixtures.mjs";
 import { BOARDS, HOSTED, HOSTED_TWO, NOW, line, program, record, recordFor, renderProgram, renderProgramRaw } from "./program-fixtures.mjs";
 
 const ADDRESS = "http://localhost/program/program";
@@ -1126,4 +1127,26 @@ test("a closed line names whom its release still waits on and how far its follow
     line(2, "In review", { stops: [1, 3], dashed: false })], { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
   const [both] = await open(renderProgram(qa, { records: { 1: twice } }));
   expect(rows(both.app)[0]).toEqual(["1", "Epic 1", "In QA · waiting on 2 people"]);
+});
+
+test("a line names each lane's run going on it, with its count when its file is here, and a line with none says nothing", async () => {
+  const lines = [line(1, "Building", { stops: [0, 2], dashed: false }), line(2, "Building", { stops: [0, 1], dashed: false })];
+  const doc = program(lines, { state: "Underway", headline: "Line 1 is running: 0 of 2 stops." });
+  const held = recordFor(lines[0]);
+  const began = (id, subject, run, kind) => ({ id, at: "2026-12-03T11:00:00Z", kind: "lane.run.started", lane: "lane-1", subject, data: { run, kind, head: runFile().head, total: 5 } });
+  held.journal.push(began(20, "PH-1-1", runFile().run, "check"), began(21, "PH-1-2", "c".repeat(32), "gate"));
+  held.files = { "lane-runs/PH-1-1.json": runFile({ advancedAt: "2026-12-03T11:59:00Z" }) };
+  const said = (app, row) => [...app.querySelectorAll(`.program-line[data-row="${row}"] .line-run`)].map((node) => [node.textContent, node.classList.contains("failing")]);
+  const page = renderProgram(doc, { records: { 1: held } });
+  const [{ app }] = await open(page);
+  const count = "PH-1-1 checking before hand-off · 3 of 5 · 1 failed · on tests.test_run_delivery_supervisor";
+  expect(said(app, 1)).toEqual([[count, true], ["PH-1-2 running the gates", false]]);
+  expect(said(app, 2)).toEqual([]);
+  expect(page).not.toContain("41712");
+  const [stale] = await open(page, { now: "2026-12-06T12:00:00Z" });
+  expect(said(stale.app, 1).map(([words]) => words)).toEqual([count + " · running when last updated", "PH-1-2 running the gates · running when last updated"]);
+  // Once the run ends the line says nothing of it, though its file stays.
+  held.journal.push({ id: 22, at: "2026-12-03T11:59:30Z", kind: "lane.run.finished", lane: "lane-1", subject: "PH-1-1", answers: [20], data: {} });
+  const [ended] = await open(renderProgram(doc, { records: { 1: held } }));
+  expect(said(ended.app, 1)).toEqual([["PH-1-2 running the gates", false]]);
 });

@@ -774,6 +774,42 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             hosted.watch(arguments,self.inputs)
 
+    def test_a_run_s_file_alone_publishes_within_sixty_seconds_and_at_most_once_in_thirty_and_an_entry_at_once(self):
+        file=json.loads((ROOT/'tests/delivery_views_page/lane-run-file.json').read_text());(self.state/'lane-runs').mkdir()
+        def move(done):hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'total':500,'done':done})
+        self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1');move(1)
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];cuts=[];moved=[0]
+        def sleep(seconds):
+            clock[0]+=seconds
+            snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
+            if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
+            # The file moves every second, and nothing else does until the entry at 130 seconds.
+            if clock[0]<150 and int(clock[0])>moved[0]:moved[0]=int(clock[0]);move(moved[0])
+            if clock[0]==130:self.journal('review.started',{'round':1,'head':file['head'],'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
+            if clock[0]>150:(self.state/'state.json').unlink()
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        times=[at for at,_ in cuts];alone=[at for at in times if at<=130]
+        gaps=[later-earlier for earlier,later in zip(alone,alone[1:])]
+        self.assertGreaterEqual(len(gaps),3);self.assertTrue(all(30<=gap<=60 for gap in gaps),times)
+        self.assertTrue(any(130<at<=135 for at in times),times)
+        self.assertEqual(len({value['sourceFingerprint'] for _,value in cuts}),len(cuts))
+        self.assertTrue(all(value['laneRuns']['APP-1']['total']==500 for _,value in cuts))
+
+    def test_a_run_s_file_moving_while_the_cut_is_made_never_starts_it_again(self):
+        file=json.loads((ROOT/'tests/delivery_views_page/lane-run-file.json').read_text());(self.state/'lane-runs').mkdir()
+        self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1')
+        project=hosted.public.project
+        def moving(*args,**given):
+            hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'done':4});return project(*args,**given)
+        hosted.atomic(self.state/'lane-runs'/'APP-1.json',file)
+        with mock.patch.object(hosted.public,'project',side_effect=moving):value=hosted.collect(self.inputs)
+        self.assertEqual(value['laneRuns']['APP-1']['done'],3)
+        self.assertNotEqual(hosted.collect(self.inputs)['sourceFingerprint'],value['sourceFingerprint'])
+
     def local(self):
         """The data the local live view renders from the record as it stands, the sources `collect` reads."""
         doc=render.review_state.show(self.state)

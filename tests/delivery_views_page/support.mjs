@@ -55,14 +55,15 @@ export function renderIn(root, document, extra = []) {
 /**
  * Renders a page in a throwaway repository and returns it, failing on a non-zero exit. A `plan` is placed as the
  * state directory's plan.json, `needs` as its needs-you.json and `files` as its lane-changes.json: an object as its JSON,
- * a string as its exact text.
+ * a string as its exact text. `laneRuns` maps a story to its run's file, placed as lane-runs/<story>.json.
  */
-export function renderPage(document, { config, runsCommands = null, plan = null, needs = null, files = null } = {}) {
+export function renderPage(document, { config, runsCommands = null, plan = null, needs = null, files = null, laneRuns = null } = {}) {
   const root = repository({ config, runsCommands });
   try {
-    for (const [name, value] of [["plan.json", plan], ["needs-you.json", needs], ["lane-changes.json", files]]) {
+    for (const [name, value] of [["plan.json", plan], ["needs-you.json", needs], ["lane-changes.json", files],
+      ...Object.entries(laneRuns ?? {}).map(([story, file]) => [`lane-runs/${story}.json`, file])]) {
       if (value === null) continue;
-      mkdirSync(path.join(root, "state"), { recursive: true });
+      mkdirSync(path.dirname(path.join(root, "state", name)), { recursive: true });
       writeFileSync(path.join(root, "state", name), typeof value === "string" ? value : JSON.stringify(value));
     }
     const { page, status, stderr } = renderIn(root, document);

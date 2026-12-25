@@ -1403,6 +1403,78 @@ class SuiteProgressBlockTests(unittest.TestCase):
         self.assertIsNone(block(repository.render(document).stdout.decode(), "delivery-suite"))
 
 
+class LaneRunBlockTests(unittest.TestCase):
+    """The renderer's read of the file a lane's run keeps beside the record: the story's latest unanswered start names it,
+    and only its counts, results, check in hand, wait and times are kept. The file is the run's own writer's."""
+
+    FIXTURE = ROOT / "tests" / "delivery_views_page" / "lane-run-file.json"
+
+    def setUp(self) -> None:
+        self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.file = json.loads(self.FIXTURE.read_text())
+
+    def write(self, story: str = "E1", **changes) -> None:
+        (self.state / "lane-runs").mkdir(exist_ok=True)
+        (self.state / "lane-runs" / f"{story}.json").write_text(json.dumps({**self.file, **changes}))
+
+    def started(self, *more: dict, run: str | None = None, story: str = "E1") -> dict:
+        return {"journal": [{"id": 1, "kind": "lane.run.started", "lane": "lane-3", "subject": story,
+                             "data": {"run": run or self.file["run"], "kind": "check", "head": self.file["head"], "total": 5}}, *more]}
+
+    def test_the_pages_fixture_is_what_the_runs_own_writer_writes(self) -> None:
+        scripts = str(ROOT / "skills" / "orchestrate-work" / "scripts")
+        sys.path.insert(0, scripts)
+        self.addCleanup(sys.path.remove, scripts)
+        import merge_queue as queue
+        path = self.state / "lane-runs" / "E1.json"
+        run = queue.RunProgress.begin(path, story="E1", kind="check", head=self.file["head"], total=5, pid=41712,
+                                      pidStarted="Fri Oct 30 11:00:00 2026")
+        for result in self.file["results"]:
+            failing = result.get("failing", [])
+            run.ended({"check": result["check"], "result": result["result"], "seconds": result["seconds"], "log": "/planted/log",
+                       **({"failures": failing, "more": result["more"]} if failing else {})})
+        run.write(advanced=True, preparing=False, check=self.file["check"])
+        written = json.loads(path.read_text())
+        moving = ("run", "startedAt", "advancedAt")
+        self.assertEqual({**written, **{name: self.file[name] for name in moving}}, self.file)
+        block = render.read_lane_runs_block(self.state, self.started(run=written["run"]))["E1"]
+        self.assertEqual((block["done"], block["total"]), (written["done"], written["total"]))
+        self.assertEqual(block["results"], self.file["results"])
+
+    def test_a_runs_block_holds_what_a_page_draws_and_nothing_of_the_process(self) -> None:
+        self.write(output="/planted/log", results=[{**self.file["results"][1], "log": "/planted/log",
+                                                    "failing": [f"t.{n}" for n in range(12)] + ["x" * 700]}, {"check": "odd"}, "odd"],
+                   waiting={"check": "tests.test_cart", "slots": 2, "since": "2026-10-30T11:55:00Z"})
+        block = render.read_lane_runs_block(self.state, self.started())
+        self.assertEqual(block, {"E1": {
+            "run": self.file["run"], "total": 5, "done": 3, "preparing": False, "startedAt": self.file["startedAt"],
+            "advancedAt": self.file["advancedAt"], "check": self.file["check"],
+            "waiting": {"check": "tests.test_cart", "since": "2026-10-30T11:55:00Z"},
+            "results": [{"check": "tests.test_pay", "result": "failed", "seconds": 61.5, "failing": [f"t.{n}" for n in range(10)], "more": 6}]}})
+
+    def test_a_file_that_isn_t_an_open_run_s_is_not_read(self) -> None:
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()), "no folder")
+        self.write()
+        end = {"id": 2, "kind": "lane.run.finished", "lane": "lane-3", "subject": "E1", "answers": [1], "data": {}}
+        later = {**self.started(run="other")["journal"][0], "id": 3}
+        for name, document in (("no entry", {"journal": []}), ("answered", self.started(end)), ("another run", self.started(run="other")),
+                               ("a later run on another seat", self.started(later)), ("no journal", {})):
+            with self.subTest(name):
+                self.assertIsNone(render.read_lane_runs_block(self.state, document))
+        for name, changes in (("version", {"version": "lane-run/2"}), ("counts", {"done": "3"}), ("run", {"run": 7})):
+            with self.subTest(name):
+                self.write(**changes)
+                self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        path = self.state / "lane-runs" / "E1.json"
+        path.write_text("{half")
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        path.unlink()
+        self.write("elsewhere")
+        path.symlink_to(self.state / "lane-runs" / "elsewhere.json")
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()), "a link")
+        self.assertIsNone(render.read_lane_runs_block(self.state / "x", self.started(story="../state/lane-runs/elsewhere")), "a path for a story")
+
+
 class MachineBlockTests(unittest.TestCase):
     """The machine the line map draws: the ledger, read through orchestrate-work's own reading of it and cut to what the
     page draws. The full reading is the page tests' fixture, so what they draw is what a real ledger gives."""
@@ -2390,6 +2462,12 @@ class ProgramHubRedrawTests(unittest.TestCase):
         before = stamp()
         (one / "needs-you.json").write_text("{}", encoding="utf-8")
         self.assertNotEqual(stamp(), before)
+        # A lane's run moves without the record.
+        for done in (1, 12):
+            before = stamp()
+            (one / "lane-runs").mkdir(exist_ok=True)
+            (one / "lane-runs" / "PH-11.json").write_text(json.dumps({"done": done}), encoding="utf-8")
+            self.assertNotEqual(stamp(), before)
         # A file beside the record that the hub doesn't read moves nothing.
         before = stamp()
         (one / "lane-changes.json").write_text("{}", encoding="utf-8")

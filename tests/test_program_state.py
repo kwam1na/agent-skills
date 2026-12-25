@@ -660,6 +660,28 @@ class MarksTests(unittest.TestCase):
         drawn, _ = read_record({"lanes": [lane("lane-1", "waiting", "Finance")]}, journal, needs_list())
         self.assertEqual(drawn["marks"], [])
 
+    def test_a_lane_s_run_going_here_keeps_its_line_building_and_not_quiet_while_it_gets_further(self) -> None:
+        start = {"id": 1, "kind": "lane.run.started", "at": ago(hours=8), "lane": "lane-1", "subject": "PH-1",
+                 "data": {"run": "r1", "kind": "check", "head": "a" * 40, "total": 5}}
+        end = {"id": 2, "kind": "lane.run.finished", "at": ago(hours=7), "subject": "PH-1", "answers": [1], "data": {}}
+        file = {"version": "lane-run/1", "run": "r1", "total": 5, "done": 0, "results": [], "advancedAt": ago(minutes=1)}
+
+        def read(journal: list, **changes) -> dict:
+            folder = member_folder(self, {}, journal, needs_list())
+            (folder / "lane-runs").mkdir()
+            (folder / "lane-runs" / "PH-1.json").write_text(json.dumps({**file, **changes}))
+            return ps.line(1, "Ready", ps.folder_facts(folder, live=True, now=NOW), None, NOW)
+        quiet = {"kind": "quiet", "since": ago(hours=8)}
+        self.assertEqual([read([start])[name] for name in ("state", "marks")], ["Building", []])
+        # One that hasn't got further for over six hours is quiet, since it last did.
+        self.assertEqual(read([start], advancedAt=ago(hours=7))["marks"], [{"kind": "quiet", "since": ago(hours=7)}])
+        # A file of another run, of another version, of a run that ended or of one its entry ended says nothing.
+        for name, journal, changes, since in (("another run", [start], {"run": "r0"}, 8), ("version", [start], {"version": "lane-run/2"}, 8),
+                                              ("ended", [start], {"finishedAt": ago(minutes=1)}, 8), ("answered", [start, end], {}, 7)):
+            with self.subTest(name):
+                drawn = read(journal, **changes)
+                self.assertEqual((drawn["state"], drawn["marks"]), ("Idle", [{**quiet, "since": ago(hours=since)}]))
+
 
 class RecordFactsTests(unittest.TestCase):
     def test_what_a_record_holds(self) -> None:
