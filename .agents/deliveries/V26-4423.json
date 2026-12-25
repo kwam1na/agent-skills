@@ -608,6 +608,20 @@
         "proofs": []
       },
       "at": "2026-12-25T16:16:18.044235Z"
+    },
+    {
+      "id": "finish-12",
+      "text": "A delivery that landed on the default branch reads On main on the program page, whatever its last branch was called.",
+      "label": "A landed delivery reads On main",
+      "covers": {
+        "criteria": [
+          "v26-4460-1",
+          "v26-4460-3",
+          "v26-4460-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T17:23:28.347699Z"
     }
   ],
   "authority": {
