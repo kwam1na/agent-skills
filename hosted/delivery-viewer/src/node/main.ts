@@ -104,13 +104,23 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return 0;
     }
     if (argv.length) fail('hosted.usage', 'usage: server.mjs [provision-token <repository>]');
-    const running = await serve(readConfig(env));
-    process.stdout.write(`hosted delivery service listening on ${running.origin}\n`);
-    await new Promise<void>((resolve) => {
-      const stop = () => { void running.close().then(resolve); };
-      process.once('SIGTERM', stop);
-      process.once('SIGINT', stop);
-    });
+    const config = readConfig(env);
+    // The handlers go in before anything opens, so a signal at any point from here on, the "listening" line
+    // included, stops the server cleanly instead of taking the default action. One during start-up lets start-up
+    // finish, then closes what it opened.
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => { stop = resolve; });
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
+    try {
+      const running = await serve(config);
+      process.stdout.write(`hosted delivery service listening on ${running.origin}\n`);
+      await stopped;
+      await running.close();
+    } finally {
+      process.off('SIGTERM', stop);
+      process.off('SIGINT', stop);
+    }
     return 0;
   } catch (error) {
     const detail = (error as NodeJS.ErrnoException)?.code ?? 'unexpected';

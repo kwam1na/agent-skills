@@ -230,6 +230,34 @@ describe.runIf(existsSync(builtNode))('the built portable server', () => {
     }
   });
 
+  // Guards against announcing before the handlers are in place: a server that prints "listening" first and installs
+  // its SIGTERM and SIGINT handlers after dies by the signal's default action when it arrives in between. The preload
+  // sends the signal from inside the write of that line, so the old order fails every run, not only on a busy machine.
+  const signalSelf = (signal: string, at: 'announce' | 'listen') => ({
+    nodeArgs: ['--import', new URL('./signal-self.mjs', import.meta.url).href],
+    env: { SIGNAL_SELF: signal, SIGNAL_AT: at },
+  });
+  const outcome = (started: Promise<{ exited: Promise<unknown> }>) =>
+    started.then(running => running.exited, (error: { code: number | null; signal: string | null }) => ({ code: error.code, signal: error.signal }));
+
+  it('exits 0 on a SIGTERM or SIGINT sent the moment it announces it is listening', async () => {
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+      expect([signal, await outcome(startNode(signalSelf(signal, 'announce')))]).toEqual([signal, { code: 0, signal: null }]);
+    }
+  });
+
+  // Guards against a signal during start-up taking the default action, or leaving the data directory held: the
+  // handlers are in before the data directory opens, so start-up finishes and the server then closes it.
+  it('exits 0 on a signal during start-up, closing the data directory so a second server opens it at once', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hosted-node-'));
+    try {
+      expect(await outcome(startNode({ dataDir, ...signalSelf('SIGTERM', 'listen') }))).toEqual({ code: 0, signal: null });
+      const next = await startNode({ dataDir });
+      try { expect((await fetch(`${next.origin}/`)).status).toBe(404); }
+      finally { expect(await next.stop('SIGTERM')).toEqual({ code: 0, signal: null }); }
+    } finally { rmSync(dataDir, { recursive: true, force: true }); }
+  });
+
   it('restarts after a kill with its second commit as the view', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'hosted-crash-'));
     try {
