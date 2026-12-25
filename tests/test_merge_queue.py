@@ -566,6 +566,11 @@ if how == "parents":
     sys.exit(subprocess.run([sys.executable, "-c", child, path]).returncode)
 if how == "write":
     pathlib.Path(path).write_text("written by the check\\n")
+if how == "remove":
+    pathlib.Path(path).unlink()
+if how == "write-and-die":
+    pathlib.Path(path).write_text("half done\\n")
+    os.kill(os.getpid(), 15)
 if how == "modes":
     sys.exit(0 if os.access(path + "/run.sh", os.X_OK) and not os.access(path + "/needed.txt", os.X_OK)
              and os.readlink(path + "/link") == "needed.txt" else 1)
@@ -11163,6 +11168,7 @@ class SealedRunTests(MergeQueueTestCase):
     merged = CarriedBaseMoveTests.merged
     hand_off = ReusedCheckTests.hand_off
     recorded = ReusedCheckTests.recorded
+    named_runs = CheckVisibilityTests.named_runs
     queue_facts = ReusedCheckTests.queue_facts
     pool = staticmethod(ReusedCheckTests.pool)
     run_checks_command = ReusedCheckTests.run_checks_command
@@ -11278,15 +11284,16 @@ class SealedRunTests(MergeQueueTestCase):
         head = adopter.tip("main")
         linked = self.directory / "linked"
         run("worktree", "add", "--detach", "--quiet", str(linked), "origin/main", cwd=adopter.lane)
-        for checkout in (adopter.lane, linked):
-            with self.subTest(checkout.name):
-                inside = checkout / "deep" / "tmp"
-                inside.mkdir(parents=True)
+        for checkout, inside in ((adopter.lane, adopter.lane / "deep" / "tmp"), (linked, linked / "deep" / "tmp"),
+                                 (linked, linked)):
+            with self.subTest(inside=inside):
+                inside.mkdir(parents=True, exist_ok=True)
+                before = sorted(inside.iterdir())
                 with mock.patch.object(queue.tempfile, "gettempdir", lambda: str(inside)), self.assertRaises(queue.Stop) as stopped:
                     self.run_here(adopter, head, "a")
                 self.assertEqual(stopped.exception.reason, "binding_invalid")
                 self.assertIn(f"inside the checkout {checkout}", stopped.exception.detail)
-                self.assertEqual(list(inside.iterdir()), [])
+                self.assertEqual(sorted(inside.iterdir()), before)
         self.assertEqual(self.runs(adopter), {})
 
     def test_a_prepare_step_runs_with_only_the_listed_files_too(self) -> None:
@@ -11309,6 +11316,8 @@ class SealedRunTests(MergeQueueTestCase):
                                 listed_entry("sub", "open", "docs/needed.txt", "docs/needed.txt", "vendor/**"),
                                 listed_entry("writes", "write", "docs/needed.txt", "docs/needed.txt"),
                                 listed_entry("makes", "write", "docs/made.txt", "docs/needed.txt"),
+                                listed_entry("breaks-git", "remove", ".git/HEAD", "docs/needed.txt"),
+                                listed_entry("dies", "write-and-die", "docs/needed.txt", "docs/needed.txt"),
                                 listed_entry("elsewhere", "open", "x", "docs/needed.txt", cwd="src")])
         run("fetch", "--quiet", "origin", cwd=adopter.lane)
         run("checkout", "--quiet", "--detach", "origin/main", cwd=adopter.lane)
@@ -11319,15 +11328,16 @@ class SealedRunTests(MergeQueueTestCase):
             ("nothing", "selection_invalid", f"{head} holds none of them: no/such/**, nor.txt", []),
             ("sub", "selection_invalid", "sub lists vendor/lib, a submodule", ["vendor/lib"]),
             ("writes", "dirty_checkout", "writes changed tracked files in the repository it ran in", ["docs/needed.txt"]),
+            ("breaks-git", "dirty_checkout", "breaks-git changed git's own files in the repository it ran in", []),
         ):
             with self.subTest(name), self.assertRaises(queue.Stop) as stopped:
                 self.run_here(adopter, head, name)
             self.assertEqual((stopped.exception.reason, stopped.exception.paths), (reason, paths))
             self.assertIn(words, stopped.exception.detail)
-        # A new file is no tracked one; and a check whose folder holds no listed file fails, saying so.
-        records = self.run_here(adopter, head, "makes", "elsewhere")
+        # A new file is no tracked one; a run a signal ended says nothing by what it left; and a check whose folder holds no listed file fails, saying so.
+        records = self.run_here(adopter, head, "makes", "dies", "elsewhere")
         self.assertEqual({name: record["result"] for name, record in records.items()},
-                         {"makes": "passed", "elsewhere": "failed"})
+                         {"makes": "passed", "dies": "failed", "elsewhere": "failed"})
         self.assertIn("elsewhere runs in src, where it lists no file", Path(records["elsewhere"]["log"]).read_text())
 
     def test_a_sealed_runs_report_is_read_as_a_whole_runs_is(self) -> None:
@@ -11340,6 +11350,28 @@ class SealedRunTests(MergeQueueTestCase):
         run("fetch", "--quiet", "origin", cwd=adopter.lane)
         record = self.run_here(adopter, adopter.tip("main"), "reports")["reports"]
         self.assertEqual((record["result"], record["failures"]), ("failed", ["suite.test_a"]))
+
+    def test_a_sealed_run_never_reads_a_report_its_list_holds_as_its_own(self) -> None:
+        stale = json.dumps({"version": "check-failures/1", "failures": [{"id": "suite.stale"}],
+                            "totals": {"ran": 1, "failed": 1, "skipped": 0}})
+        check = listed_entry("a", "open", "absent.txt", "reports/**",
+                             report={"path": "reports/a.json", "format": "check-failures/1"})
+        adopter = self.listing([check], files={"reports/a.json": stale})
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        with self.assertRaises(queue.Stop) as stopped:
+            self.run_here(adopter, adopter.tip("main"), "a")
+        self.assertEqual((stopped.exception.reason, stopped.exception.paths), ("dirty_checkout", ["reports/a.json"]))
+
+    def test_a_sealed_run_of_named_tests_runs_only_those(self) -> None:
+        argv = [PY, "tools/check.py", "suite", "--named", "reports/suite.json", "test_one", "pass"]
+        check = {"id": "suite", "argv": argv, "cwd": ".", "reasons": ["r"], "prerequisites": [], "files": ["tools/check.py"],
+                 "namedTests": [*argv, "{ids}"], "report": {"path": "reports/suite.json", "format": "check-failures/1"}}
+        adopter = self.listing([check], files={".gitignore": "reports/\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        [record] = queue.run_checks(adopter.lane, remote="origin", base="main", head=adopter.tip("main"), checks=["suite"],
+                                    tests=["test_one", "test_two"], sealed=True)
+        self.assertEqual((record["result"], record["only"], record["sealed"]), ("passed", ["test_one", "test_two"], True))
+        self.assertEqual(self.named_runs(adopter), ["named test_one test_two"])
 
     def test_a_run_clears_the_folders_ended_runs_left_and_leaves_a_running_ones(self) -> None:
         adopter = self.listing([listed_entry("held", "hold", "docs/needed.txt", "docs/needed.txt"),
@@ -11370,6 +11402,8 @@ class SealedRunTests(MergeQueueTestCase):
                 running = Path(holding.read_text())
                 self.assertEqual(self.run_here(adopter, head, "a")["a"]["result"], "passed")
                 self.assertTrue((running / "docs/needed.txt").is_file())
+                self.assertEqual(json.loads((running.parent / queue.SUITE_OWNER).read_text()),
+                                 {"pid": os.getpid(), "pidStarted": ours})
             finally:
                 hold.unlink()
             [record] = first.result(60)
@@ -11382,7 +11416,8 @@ class SealedRunTests(MergeQueueTestCase):
         # The check opens what docs/wants.txt names; later.txt is listed before any commit holds it.
         catalogue = [listed_entry("wants", "wants", "-", "docs/wants.txt", "docs/needed.txt", "docs/later.txt")]
         files = {"docs/wants.txt": "docs/needed.txt\n"}
-        readers = [{"paths": ["src/**"], "checks": ["wants"]}, {"paths": ["docs/other.txt"], "checks": ["wants"]}]
+        readers = [{"paths": ["src/**"], "checks": ["wants"]}, {"paths": ["notes/**"], "checks": ["another"]}]
+        catalogue.append(check_entry("another"))
         adopter = self.listing(catalogue, files=files, selection={"readers": readers})
         self.candidate_with(adopter, ["wants"], {"docs/wants.txt": "docs/needed.txt\nsrc/new.txt\n", "src/new.txt": "new\n",
                                                  "notes/unread.txt": "x\n"})
@@ -11391,13 +11426,17 @@ class SealedRunTests(MergeQueueTestCase):
         self.assertIn("Its output names src/new.txt, which its list leaves out.", stopped["stop"]["detail"])
         self.assertIn("The candidate adds or changes src/new.txt, which its readers name and its list leaves out.",
                       stopped["stop"]["detail"])
+        # A lane's own run says the same.
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        self.run_here(adopter, adopter.item("feature")["head"], "wants")
+        self.assertIn("The candidate adds or changes src/new.txt, which its readers name", self.said)
         row = self.rows(adopter)["wants"]
         self.assertEqual((row["state"], row["sealed"]), ("failed", True))
         self.assertIn("src/new.txt", (adopter.state / row["log"]).read_text())
         [finished] = journaled(adopter, "base.rerun.finished")
         self.assertEqual((finished["data"]["verdict"], [entry["result"] for entry in finished["data"]["results"]]),
                          ("candidate_failed", ["passed"]))
-        self.assertEqual([check.get("sealed") for check in stopped["checks"]], [True])
+        self.assertEqual({check["id"]: check.get("sealed") for check in stopped["checks"]}, {"wants": True, "another": None})
         # The file its list already names, added by the candidate, is there.
         self.candidate_with(adopter, ["wants"], {"docs/wants.txt": "docs/later.txt\n", "docs/later.txt": "later\n"}, name="next")
         self.merged(self.run_queue(adopter, "next"))
@@ -11419,11 +11458,22 @@ class SealedRunTests(MergeQueueTestCase):
 
     def test_extending_a_list_on_the_base_reaches_a_candidate_already_selected(self) -> None:
         catalogue = [listed_entry("a", "open", "docs/needed.txt", "docs/other.txt")]
-        adopter = self.listing(catalogue)
-        self.candidate_with(adopter, ["a"])
-        self.rebind(adopter, lambda binding: binding["selection"]["catalogue"][0]["files"].append("docs/needed.txt"))()
+        gains = {key: value for key, value in listed_entry("gains", "open", "docs/needed.txt").items() if key != "files"}
+        adopter = self.listing([*catalogue, gains])
+        self.candidate_with(adopter, ["a", "gains"])
+
+        def listing_more(binding: dict) -> None:
+            first, second = binding["selection"]["catalogue"]
+            first["files"].append("docs/needed.txt")
+            second["files"] = ["tools/probe.py", "docs/needed.txt"]
+
+        self.rebind(adopter, listing_more)()
         self.merged(self.run_queue(adopter, "feature"))
-        self.assertEqual(self.runs(adopter), {"a": 1})
+        self.assertEqual(self.runs(adopter), {"a": 1, "gains": 1})
+        now_binding = copy.deepcopy(adopter.binding)
+        listing_more(now_binding)
+        self.assertEqual({row.get("definition") for row in self.rows(adopter).values()},
+                         {queue.check_definition(check, now_binding) for check in now_binding["selection"]["catalogue"]})
         # One the catalogue no longer has keeps no list: it runs whole.
         self.candidate_with(adopter, ["a"], {"src/next.txt": "next\n"}, name="next")
         self.rebind(adopter, lambda binding: binding["selection"].update(catalogue=[check_entry("b")]))()
@@ -11437,6 +11487,12 @@ class SealedRunTests(MergeQueueTestCase):
         stopped = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
         self.assertIn("Its output names docs/needed.txt, which its list leaves out.", stopped["stop"]["detail"])
         self.assertEqual(self.runs(adopter), {"a": 2})
+        # So does a program the base holds and the list leaves out.
+        self.fresh()
+        adopter = self.listing([{**listed_entry("a", "open", "x"), "argv": ["./tools/probe.py"], "files": ["docs/**"]}])
+        self.candidate_with(adopter, ["a"])
+        stopped = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+        self.assertIn("Its output names tools/probe.py, which its list leaves out.", stopped["stop"]["detail"])
 
     def test_a_listed_check_whose_program_its_list_leaves_out_fails_and_names_it(self) -> None:
         program = {**listed_entry("a", "open", "x", "docs/needed.txt"), "argv": ["./tools/probe.py"], "files": ["docs/**"]}
@@ -11449,6 +11505,41 @@ class SealedRunTests(MergeQueueTestCase):
         completed = runner.run_one(runner.catalogue()["a"], checkout, queue.Context({}))
         self.assertEqual((completed.returncode, completed.timed_out), (127, False))
         self.assertIn("Its output names tools/probe.py, which its list leaves out.", completed.stderr)
+
+    def test_a_listed_check_whose_program_the_machine_lacks_says_nothing_of_the_base(self) -> None:
+        for name, argv, prepare in (("the check", ["no-such-tool-xyz"], []), ("prepare", [PY, "-c", "pass"], [["tools/absent"]])):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.listing([{**listed_entry("a", "open", "x"), "argv": argv}])
+                self.candidate_with(adopter, ["a"])
+                runner = adopter.runner()
+                runner.load()
+                # The step is missing in the sealed run alone, so the whole checkout is prepared as before.
+                real = queue.Runner.run_prepared
+
+                def preparing(runner, *more):
+                    runner.binding = {**runner.binding, "prepare": prepare}
+                    try:
+                        return real(runner, *more)
+                    finally:
+                        runner.binding = {**runner.binding, "prepare": []}
+
+                with mock.patch.object(queue.Runner, "run_prepared", preparing):
+                    stopped = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+                self.assertFalse(stopped["stop"]["queueStopped"])
+                [finished] = journaled(adopter, "base.rerun.finished")
+                self.assertEqual([entry["result"] for entry in finished["data"]["results"]], ["not_started"])
+
+    def test_the_queue_clears_what_ended_runs_left_and_refuses_a_list_before_any_check_starts(self) -> None:
+        adopter = self.listing([check_entry("first"), listed_entry("nothing", "open", "x", **{"files": ["no/such/**"]})])
+        ended = subprocess.Popen([PY, "-c", "pass"])
+        ended.wait()
+        left = self.sealed / f"{queue.SEALED_PREFIX}dead"
+        left.mkdir()
+        (left / queue.SUITE_OWNER).write_text(json.dumps({"pid": ended.pid, "pidStarted": None}))
+        self.candidate_with(adopter, ["first", "nothing"])
+        self.assertStopped(self.run_queue(adopter, "feature"), "selection_invalid")
+        self.assertEqual((self.folders(), self.runs(adopter)), ([], {}))
 
     def test_a_base_that_holds_none_of_a_checks_files_is_not_judged_by_it(self) -> None:
         adopter = self.listing([listed_entry("a", "open", "gone.txt", **{"files": ["new/**"], "argv": [PY, "new/check.py"]})])
@@ -11502,8 +11593,18 @@ class SealedRunTests(MergeQueueTestCase):
         adopter = self.path_adopter(catalogue, postSync=[{"argv": [PY, "tools/fingerprint.py", "{baseHead}"],
                                                           "paths": ["notes/fingerprint.txt"]}])
         self.candidate_with(adopter, [check["id"] for check in catalogue])
-        results, _ = self.moved(adopter, self.path_move(adopter))
+        real, planned = queue.Runner.carry_plan, []
+
+        def planning(runner, subject):
+            plan = real(runner, subject)
+            planned.append(sorted(plan["checks"]) if plan else None)
+            return plan
+
+        with mock.patch.object(queue.Runner, "carry_plan", planning):
+            results, _ = self.moved(adopter, self.path_move(adopter))
         self.merged(results)
+        # The plan sees only the base's own paths, so the check step is what runs `synced` again.
+        self.assertEqual([plan for plan in planned if plan], [["outside", "synced"]])
         self.assertEqual(self.runs(adopter), {**{name: 2 for name in (*self.PATHS, "synced")}, "outside": 1})
         [carried] = self.carried(adopter)
         self.assertEqual(carried["data"]["checks"], ["outside"])
@@ -11591,6 +11692,19 @@ class SealedRunTests(MergeQueueTestCase):
             runner.load()
             [reason] = runner.applies(record, runner.catalogue()["a"], runner.tree("refs/merge-queue/base"), runner.binding, None)
             self.assertEqual(reason, "its definition changed since the lane's run")
+
+    def test_a_sealed_pass_carries_over_a_move_that_shares_a_changed_file_its_list_leaves_out(self) -> None:
+        lines = [f"line {number}\n" for number in range(12)]
+        catalogue = [listed_entry("sealed", "open", "docs/needed.txt", "docs/needed.txt"),
+                     listed_entry("reads", "open", "docs/shared.txt", "docs/shared.txt"), check_entry("whole")]
+        # Nothing reads the shared file, so only the overlap itself keeps the whole pass from carrying.
+        adopter = self.listing(catalogue, files={"docs/shared.txt": "".join(lines)}, selection={"unread": ["docs/**"]})
+        self.candidate_with(adopter, ["sealed", "reads", "whole"], {"docs/shared.txt": "".join(["top\n", *lines])})
+        results, _ = self.moved(adopter, self.base_files(adopter, {"docs/shared.txt": "".join([*lines, "end\n"])}))
+        self.merged(results)
+        self.assertEqual(self.runs(adopter), {"sealed": 1, "reads": 2, "whole": 2})
+        [carried] = self.carried(adopter)
+        self.assertEqual(carried["data"]["checks"], ["sealed"])
 
     def test_a_row_is_carried_by_its_list_only_when_it_says_it_ran_sealed_and_under_which_definition(self) -> None:
         catalogue = [listed_entry(name, "open", "docs/needed.txt", "docs/needed.txt") for name in ("sealed", "undefined", "whole")]
@@ -11694,6 +11808,8 @@ class SealedRunTests(MergeQueueTestCase):
             ("prerequisites", entry(prerequisites=["b"]), "a: a check that lists its files takes no prerequisites"),
             ("diff scope", entry(scope="diff"), "a: a check that lists its files can't have a diff scope"),
             ("tree", entry(argv=[PY, "{treeSha}"]), "can't use {treeSha}"),
+            ("tree in namedTests", entry(namedTests=[PY, "{treeSha}", "{ids}"],
+                                         report={"path": "r.json", "format": "check-failures/1"}), "can't use {treeSha}"),
             ("scope file", entry(argv=[PY, "{scopeFile}"], scope="diff"), "can't use {scopeFile}"),
             ("tree in its profile", profiled, "can't use {treeSha}"),
             ("tree in prepare", lambda changed: changed.update(prepare=[["x", "{treeSha}"]]), "can't use {treeSha}"),
@@ -11712,6 +11828,8 @@ class SealedRunTests(MergeQueueTestCase):
         # A run's own selection is held to it too, and select takes a listed check from the catalogue alone.
         self.assertTrue([problem for problem in queue.selection_errors([listed, check_entry("c", prerequisites=["a"])], binding, None)
                          if "names a as a prerequisite" in problem])
+        self.assertTrue([problem for problem in state_tool.lead_selection_errors(
+            [listed, check_entry("c", prerequisites=["a"])], binding) if "names a as a prerequisite" in problem])
         for check in ({**listed, "files": ["other/**"]}, {**listed, "id": "own"}, {**check_entry("a")}):
             problems = state_tool.lead_selection_errors([check], binding)
             self.assertTrue([problem for problem in problems if "files are listed in the catalogue" in problem], problems)

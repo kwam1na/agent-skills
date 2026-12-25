@@ -2196,7 +2196,8 @@ or a selection that leaves it out.
   A move that conflicts stops the candidate as before, a batch is never
   carried, and a candidate whose every check runs again is journaled as
   before. The post-merge `fullHealth` run backs a carried check as it backs a
-  lead selection. A sealed pass is carried by its list instead: see "Sealed runs".
+  lead selection. A sealed pass is carried by its list instead, whatever the
+  candidate itself changed: see "Sealed runs".
 - **What was added.** The `check.selected` entry names each check added
   beyond what you named, and why: a guard, a prerequisite, or the changed path
   it reads.
@@ -2861,7 +2862,10 @@ proves the list was enough, and stands until a listed file changes.
   path when the file is new, and hand the candidate off again. A pattern may
   match nothing yet, so the list can name a file before the candidate that adds
   it lands. The queue takes a listed check from the base's catalogue each time,
-  whatever a recorded selection holds.
+  whatever a recorded selection holds. A check whose program is a file the list
+  leaves out fails the same way; one whose program the commit doesn't hold and
+  the machine lacks fails as it would in a whole checkout, and says nothing of
+  the base.
 - **What it can't show.** A check that polices a folder passes on the files its
   list names there, and never sees the rest. So give each check with a sealed
   pass a run in a whole checkout at the integration head before the default

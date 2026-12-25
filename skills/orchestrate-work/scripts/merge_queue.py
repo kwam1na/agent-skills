@@ -3688,12 +3688,13 @@ class Runner:
         """The passed checks a base move carries to the new base with no run again, or None when it carries none.
 
         The move is the base's commits since the base the synced head was checked on, its files listed without rename
-        detection, so a rename is a path removed and a path added. Nothing carries when one of them is in the
-        candidate's own diff. Otherwise every passed check carries when every file matches ``selection.unread``;
+        detection, so a rename is a path removed and a path added. No whole pass carries when one of them is in the
+        candidate's own diff. Otherwise each carries when every file matches ``selection.unread``;
         failing that, a check carries when its read set is known, every readers entry naming it being complete, and no
         file is in it, as ``path_reasons`` judges for ``applies``. The binding file is read by every check and matches
         no unread pattern. An alwaysRun check carries only on a move wholly unread. A sealed row carries when its
-        definition is still the check's and no file matches the list in it (see ``sealed_stands``). The plan names the
+        definition is still the check's and no file matches the list in it (see ``sealed_stands``), whatever the
+        candidate changed: the check step compares the two synced trees whole by the list. The plan names the
         paths and the head the rows were checked at, so the check step can judge the rest of ``applies``.
         """
         unread = (self.binding.get("selection") or {}).get("unread") or []
@@ -3709,8 +3710,9 @@ class Runner:
                        .stdout.split("\0") if path})
         own = {path for change in self.changes(checked_on, synced) for path in (change["path"], change.get("oldPath"))
                if path}
-        if not moved or own.intersection(moved):
+        if not moved:
             return None
+        overlap = bool(own.intersection(moved))
         unread_only = all(path != BINDING_PATH and matches_any(path, unread) for path in moved)
         # Readers name catalogue ids only, so an alwaysRun check's read set is never known; the rule says so anyway.
         always = {check["id"] for check in self.binding["alwaysRun"]}
@@ -3721,6 +3723,8 @@ class Runner:
             if row.get("sealed"):
                 if self.sealed_stands(row, moved):
                     carried[row["id"]] = row
+                continue
+            if overlap:
                 continue
             # The moved paths are judged here as applies judges them; the check step judges the rest (see carry).
             if row["id"] in always and not unread_only:
@@ -4898,10 +4902,7 @@ class Runner:
         one does in ``checkout``; one a signal ended is only half done, and says nothing by it."""
         entries = self.listed(check, self.commits[checkout])
         with self.sealed_repository(entries) as root:
-            completed = self.run_prepared(check, root, context, ids)
-            if completed.returncode is None and not completed.timed_out:
-                # A program that isn't there may be a file the list leaves out: a verdict here, as a shell gives it.
-                completed.returncode = 127
+            completed = self.run_prepared(check, root, checkout, context, ids)
             if failed_run(completed) and not stopped_run(completed):
                 self.say_sealed(check, checkout, context, root, completed)
             if check.get("report"):
@@ -4915,10 +4916,22 @@ class Runner:
                                "which holds only the files it lists", changed)
             return completed
 
-    def run_prepared(self, check: dict, root: Path, context: Context, ids: list[str] | None) -> Completed:
-        """The prepare steps and then the check in a sealed repository: the first that fails, or the check's own run."""
+    def run_prepared(self, check: dict, root: Path, checkout: Path, context: Context, ids: list[str] | None) -> Completed:
+        """The prepare steps and then the check in a sealed repository: the first that fails, or the check's own run.
+
+        One whose program is a file the list leaves out exits 127, as a shell has it: a verdict on the list. One whose
+        program the commit doesn't hold either could not start, as in ``checkout``."""
+        commit = self.commits[checkout]
+        outside = {path for _, _, path in self.held(commit)} - {path for _, _, path in self.listed(check, commit)}
+
+        def left_out(completed: Completed, program: str, cwd: str) -> None:
+            if (not started_run(completed) and "/" in program
+                    and posixpath.normpath(posixpath.join(cwd, program)) in outside):
+                completed.returncode = 127
+
         for argv in self.binding["prepare"]:
             completed = self.run_declared(argv, root, context, self.binding["checkTimeoutSeconds"])
+            left_out(completed, argv[0], ".")
             if completed.returncode != 0:
                 completed.stderr += (f"\nmerge-queue: prepare {argv[0]} {'timed out' if completed.timed_out else 'failed'}"
                                      f", so {check['id']} didn't start\n")
@@ -4926,8 +4939,12 @@ class Runner:
         cwd = inside(root, check["cwd"])
         if cwd is None or not cwd.is_dir():
             return Completed(1, "", f"{check['id']} runs in {check['cwd']}, where it lists no file\n", False, 0.0)
+        if check.get("report"):
+            # No run reads a report the commit holds or a prepare step left, as none does in a checkout.
+            check_failures.clear(root, check["cwd"], check["report"])
         completed = self.run_in(check, root, context, ids)
         assert completed is not None
+        left_out(completed, (check["argv"] if ids is None else check["namedTests"])[0], check["cwd"])
         return completed
 
     def copy_report(self, check: dict, root: Path, checkout: Path) -> None:
