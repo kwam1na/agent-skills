@@ -232,7 +232,20 @@ journal kind to the one skill that owns it. A change to any of the five scripts
 that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py`, `decisions.py` and
 `collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
 `tests.test_journal_shape`, which holds every journal write to the kinds that
-registry lists. A change to the delivery's setup, `.agents/run-delivery.json`,
+registry lists. A change to any file of a `core` profile skill, to a runtime module,
+core scenario or fixture `tests/test_core_boundary.py` reads, to
+`skills/run-delivery/references/config.md`, or to the catalog, a profile or the
+provenance lock brings `tests.test_core_boundary`, which holds the core skills' text
+and modules to words that name no provider, forge or tracker. A lock refresh alone
+therefore brings it. A path that test comes to read, or a skill added to the `core`
+profile, needs adding to its entry, and
+`test_a_changed_file_the_core_boundary_test_reads_brings_it` in
+`tests/test_own_deliveries.py` fails naming each one left out. A change to
+`skills/run-delivery/scripts/run_delivery.py` or to
+`skills/run-delivery/references/config.md` brings
+`tests.test_run_delivery_tool_commits`, which fails on a commit the tool builds with
+the repository's git hooks on, or a configuration page that stops saying so.
+A change to the delivery's setup, `.agents/run-delivery.json`,
 `.agents/orchestration.json` or the `prepare` script `scripts/bootstrap-test-environment.py`,
 brings `tests.test_own_deliveries`, whose `FreshClone` runs the setup check in a fresh
 clone. That entry names the configuration file and the binding, so it is a setup reader:
