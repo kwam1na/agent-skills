@@ -1142,6 +1142,25 @@ class PassBoundTests(unittest.TestCase):
         self.assertEqual(self.case.measured[-1]["passes"], {"a": 0, "b": 3})
         self.assertIn("a's grant reaches b: took more than 2 passes of b's sync loop", self.case.misses[0])
 
+    def test_the_peer_counts_from_the_first_push_that_held_the_entry_not_a_later_one(self) -> None:
+        a, b = self.case.a, self.case.b
+        since = time.monotonic()
+        time.sleep(0.02)
+        merge, cleanup = self.entry(1), self.entry(2, kind="cleanup.done")
+        self.write(a, [merge])
+        self.push(a, merge)
+        landed = time.time()
+        self.boundary(b)  # a peer pass past the first landing, which counts
+        self.write(a, [merge, cleanup])
+        self.push(a, merge, cleanup)  # a later push that holds the merge too
+        self.boundary(b)
+        self.write(b, [merge])
+        self.boundary(b)
+        self.case.reaches(b, "candidate.merged", "the merge reaches b")
+        row = self.case.measured[-1]
+        self.assertEqual(row["passes"]["b"], 2)
+        self.assertLessEqual(row["push"], round(landed - stamp(merge["at"]), 2))
+
     def test_a_push_that_lands_after_the_step_was_seen_is_not_its_landing(self) -> None:
         a, b = self.case.a, self.case.b
         merge = self.entry(1)
