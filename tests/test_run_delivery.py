@@ -22656,15 +22656,15 @@ class StoryProposalTests(unittest.TestCase):
            "    p = register(\"lead-close\")\n    p.add_argument(\"--why\")\n"
            "    args = parser.parse_args(argv)\n    return args.fn(args)\n")
     READERS = {"test_both": "from tools import app\n\napp.lead_assign(None)\n",
-               "test_name_only": "# lead_assign, as another tool has it\n",
+               "test_name_only": "from tools import other\n\nother.lead_assign(None)  # not the changed file's\n",
                "test_app_only": "from tools import app\n\napp.main([])\n",
                "test_command": "from tools import app\n\napp.main([\"lead-assign\", \"FX-1\"])\n",
                "test_neighbour": "from tools import app\n\napp.main([\"lead-accept\", \"FX-1\"])\n",
                "test_close": "from tools import app\n\napp.main([\"lead-close\"])\n",
                "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n",
-               "test_total": "from tools import app\n\n# a board's total\n",
-               "test_cached": "from tools import app\n\n# what cached returns\n",
-               "test_dunder": "from tools import app\n\n# what __init__ sets\n",
+               "test_total": "from tools import app\n\nassert app.board.total() == 2\n",
+               "test_cached": "from tools import app\n\nassert app.cached() == [1, 3]\n",
+               "test_dunder": "from tools import app\n\nassert app.__init__\n",
                "test_helper_user": "from tests import helper\n\nhelper.helper_fn()\n"}
 
     def callers_base(self, readers: dict[str, str] | None = None) -> None:
@@ -22677,6 +22677,7 @@ class StoryProposalTests(unittest.TestCase):
         self.write_binding(self.binding)
         (self.repo / "tools").mkdir(exist_ok=True)
         (self.repo / "tools/app.py").write_text(self.APP)
+        (self.repo / "tools/other.py").write_text("def loaded(name):\n    return __import__(name)\n")
         (self.repo / "tests").mkdir(exist_ok=True)
         for name, text in readers.items():
             (self.repo / f"tests/{name}.py").write_text(text)
@@ -22692,20 +22693,23 @@ class StoryProposalTests(unittest.TestCase):
 
     def callers(self, head: str) -> tuple[dict, list]:
         base = sh("git", "merge-base", "main", head, cwd=self.repo).stdout.strip()
-        return self.tool.caller_modules(self.c, base, head, self.repo)
+        found, over = self.tool.caller_modules(self.c, base, head, self.repo)
+        self.assertTrue(gc.isenabled(), "the collector is paused only while the trees are read")
+        return {name: caller.why() for name, caller in found.items()}, over
 
     def test_a_changed_handler_brings_the_modules_naming_it_and_its_file_with_why(self) -> None:
         self.callers_base()
         head = self.app_change("    return [assign_one(key) for key in args.keys]",
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, over = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertNotIn("tests.test_name_only", found, "it names lead_assign but not the file that defines it")
         self.assertNotIn("tests.test_app_only", found, "it names the file but nothing the story changes")
         self.assertEqual(over, [])
         lines = self.lines(head)
-        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py; not run at this "
-                      "tree", lines)
+        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py "
+                      "(tests/test_both.py line 3); not run at this tree", lines)
         self.assertNotIn("test_name_only", "\n".join(lines))
         self.assertNotIn("test_app_only", "\n".join(lines))
 
@@ -22715,14 +22719,16 @@ class StoryProposalTests(unittest.TestCase):
                                "    return [assign_one(key) for key in sorted(args.keys)]")
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "lead-accept is not changed")
 
     def test_a_changed_callee_brings_the_readers_of_its_direct_caller(self) -> None:
         self.callers_base()
         head = self.app_change("    return key.upper()", "    return key.strip().upper()")
         found, _ = self.callers(head)
-        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_both"],
+                         "names lead_assign, which the story changes in tools/app.py (tests/test_both.py line 3)")
         self.assertIn("tests.test_command", found, "the caller is lead-assign's handler")
         self.assertNotIn("tests.test_neighbour", found)
 
@@ -22731,7 +22737,8 @@ class StoryProposalTests(unittest.TestCase):
         head = self.app_change('    p.add_argument("keys", nargs="+")', '    p.add_argument("keys", nargs="*")')
         found, _ = self.callers(head)
         self.assertEqual(found["tests.test_command"],
-                         'holds "lead-assign", a command the story changes in tools/app.py')
+                         'runs the "lead-assign" command, which the story changes in tools/app.py '
+                         '(tests/test_command.py line 3)')
         self.assertNotIn("tests.test_neighbour", found, "the line is lead-assign's, not lead-accept's")
         self.assertNotIn("tests.test_both", found, "no handler changed, and main is never matched")
 
@@ -22739,7 +22746,8 @@ class StoryProposalTests(unittest.TestCase):
         self.callers_base()
         head = self.app_change("LIMIT = 3", "LIMIT = 4")
         found, _ = self.callers(head)
-        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py "
+                                                         "(tests/test_constant.py line 3)"})
 
     def test_an_augmented_assignment_and_a_definition_under_a_top_level_block_are_changed_names(self) -> None:
         before = ("import os\n\nEXTRA = [1]\nEXTRA += [2]\n\nif os.name == 'nt':\n    def where():\n        return 'nt'\n"
@@ -22762,7 +22770,8 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_method_brings_the_readers_of_a_method_calling_it_through_self(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("        return 1\n", "        return 2\n"))
-        self.assertEqual(found["tests.test_total"], "names total, which the story changes in tools/app.py")
+        self.assertEqual(found["tests.test_total"],
+                         "names total, which the story changes in tools/app.py (tests/test_total.py line 3)")
         self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
 
     def test_a_changed_dunder_method_is_never_matched_though_its_class_is(self) -> None:
@@ -22774,12 +22783,14 @@ class StoryProposalTests(unittest.TestCase):
     def test_a_changed_decorator_alone_is_a_changed_definition(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("@functools.lru_cache\n", "@functools.lru_cache(maxsize=1)\n"))
-        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py"})
+        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py "
+                                                       "(tests/test_cached.py line 3)"})
 
     def test_a_parser_registered_through_a_function_brings_the_modules_holding_its_command(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change('    p.add_argument("--why")', '    p.add_argument("--why", required=True)'))
-        self.assertEqual(found, {"tests.test_close": 'holds "lead-close", a command the story changes in tools/app.py'})
+        self.assertEqual(found, {"tests.test_close": 'runs the "lead-close" command, which the story changes in tools/app.py '
+                                                      '(tests/test_close.py line 3)'})
 
     def test_a_deleted_parser_line_belongs_to_the_command_above_it(self) -> None:
         self.callers_base()
@@ -22795,7 +22806,8 @@ class StoryProposalTests(unittest.TestCase):
         found, _ = self.callers(self.change("tools/app.py", text.replace("    return args.key\n",
                                                                        "    return args.key.strip()\n")))
         self.assertEqual(found["tests.test_neighbour"],
-                         'holds "lead-accept", a command the story changes in tools/app.py')
+                         'runs the "lead-accept" command, which the story changes in tools/app.py '
+                         '(tests/test_neighbour.py line 3)')
 
     def test_a_change_under_a_test_folder_brings_no_callers(self) -> None:
         self.callers_base()
@@ -22817,6 +22829,299 @@ class StoryProposalTests(unittest.TestCase):
         self.assertEqual(over, [("assign_one", 26)])
         self.assertFalse([name for name in found if name.startswith("tests.test_many_")], found)
         self.assertIn("tests.test_both", found, "its caller, which fewer modules name, is still proposed")
+        self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
+
+    def read_as(self, modules: dict[str, str], old: str, new: str) -> dict:
+        """What each of `modules` is found to do with one change to the app, by module; None for one not proposed."""
+        self.callers_base(modules)
+        found, over = self.callers(self.app_change(old, new))
+        self.assertEqual(over, [])
+        return {name: found.get(f"tests.{name}") for name in modules}
+
+    def helper_file(self, name: str, text: str) -> None:
+        """A test helper beside the readers; callers_base commits it to the base with them."""
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / f"tests/{name}.py").write_text(text)
+
+    HANDLER = ("    return [assign_one(key) for key in args.keys]", "    return [assign_one(key) for key in sorted(args.keys)]")
+    LOADED = ("import importlib.util\nfrom pathlib import Path\n\nTOOL = Path('tools/app.py')\n"
+              "SPEC = importlib.util.spec_from_file_location('app', TOOL)\ntool = importlib.util.module_from_spec(SPEC)\n")
+
+    def test_code_that_refers_to_a_changed_definition_reads_it_and_says_how(self) -> None:
+        cases = {
+            "test_from_import": ("from tools.app import lead_assign\n", "imports", 1),
+            "test_alias": ("from tools import app as subject\n\nsubject.lead_assign(None)\n", "names", 3),
+            "test_loaded": (self.LOADED + "tool.lead_assign(None)\n", "names", 7),
+            "test_loaded_by_the_tool": ("from tools import other\n\n_, tool = other, other.loaded('app')\n"
+                                        "tool.lead_assign(None)\n", "names", 4),
+            "test_patch_string": ("from unittest import mock\n\nmock.patch('tools.app.lead_assign')\n", "patches", 3),
+            "test_patch_object": (self.LOADED + "from unittest import mock\nmock.patch.object(tool, 'lead_assign')\n",
+                                  "patches", 8),
+            "test_patch_multiple": (self.LOADED + "from unittest import mock\nmock.patch.multiple(tool, lead_assign=1)\n",
+                                    "patches", 8),
+            "test_patch_parts": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(f'{M}.lead_assign')\n", "patches", 4),
+            "test_patch_joined": ("from unittest import mock\n\nM = 'tools.app'\nmock.patch(M + '.lead_assign')\n",
+                                  "patches", 4),
+            "test_patch_dict": ("from unittest import mock\nfrom tools import app\n\n"
+                                "mock.patch.dict(app.__dict__, {'lead_assign': 1})\n", "patches", 4),
+            "test_patch_wrapper": ("from unittest import mock\nfrom tools import app\n\n\ndef swap(name):\n"
+                                   "    return mock.patch.object(app, name)\n\n\nswap('lead_assign')\n", "patches", 9),
+            "test_setattr": ("from tools import app\n\n\ndef test_it(monkeypatch):\n"
+                             "    monkeypatch.setattr(app, 'lead_assign', None)\n", "patches", 5),
+            "test_getattr": ("from tools import app\n\ngetattr(app, 'lead_assign')(None)\n", "patches", 3),
+            "test_modules": ("import sys\n\nsys.modules['tools.app'].lead_assign(None)\n", "names", 3),
+            "test_reload": ("import importlib\nfrom tools import app\n\nimportlib.reload(app).lead_assign(None)\n", "names", 4),
+            "test_run_path": ("import runpy\n\nrunpy.run_path('tools/app.py')['lead_assign'](None)\n", "names", 3)}
+        found = self.read_as({name: text for name, (text, _, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: f"{kind} lead_assign, which the story changes in tools/app.py "
+                                       f"(tests/{name}.py line {line})" for name, (_, kind, line) in cases.items()})
+
+    def test_a_docstring_a_comment_an_unrelated_string_and_another_object_s_name_read_nothing(self) -> None:
+        found = self.read_as({
+            "test_doc": '"""Not lead_assign, and not "lead-assign"."""\nfrom tools import app\n\napp.main([])\n',
+            "test_comment": "from tools import app\n\napp.main([])  # lead_assign, or \"lead-assign\"\n",
+            "test_fixture": "from tools import app\n\nROWS = {'said': 'lead-assign'}\nassert app.LIMIT and ROWS\n",
+            "test_other_tool": ("import subprocess\n\n\ndef run(*argv):\n"
+                                "    return subprocess.run(['python3', 'tools/app.py', *argv])\n\n\n"
+                                "run('lead-close')\nsubprocess.run(['git', 'lead-assign'])\n"),
+            "test_file_in_prose": "# as app does\ndef check(tool):\n    tool.lead_assign(None)\n",
+            "test_own_object": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                "    def lead_assign(self):\n        return app.LIMIT\n\n    def test_it(self):\n"
+                                "        self.lead_assign()\n"),
+            "test_other_source": "from tools import app, other\n\napp.main([])\nother.lead_assign(None)\n",
+            "test_library": "import json\nfrom tools import app\n\napp.main([])\njson.lead_assign(None)\n",
+            "test_patch_other": ("from unittest import mock\nfrom tools import app, other\n\napp.main([])\n"
+                                 "mock.patch.object(other, 'lead_assign')\n"),
+            "test_patch_other_string": ("from unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                        "mock.patch('tools.other.lead_assign')\n"),
+            "test_patch_library": ("import os\nfrom unittest import mock\nfrom tools import app\n\napp.main([])\n"
+                                   "mock.patch.dict(os.environ, {'lead_assign': '1'})\n"),
+            "test_run_other": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                               "subprocess.run(['python3', 'tools/other.py', 'lead-assign'])\n"),
+            "test_run_other_module": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['python3', '-m', 'tools.other', 'lead-assign'])\n"),
+            # A `main` handed over that isn't known to be the tool's is most often a folder.
+            "test_folder_called_main": ("import subprocess\nfrom tools import app\n\n\ndef test_it(fx):\n    app.main([])\n"
+                                        "    subprocess.run(['git', 'lead-assign'], cwd=fx.main)\n"),
+            "test_said_of_main": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        app.main([])\n"
+                                  "        self.assertIn('lead-assign', self.fx.main)\n"),
+            "test_another_s_option": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
+                                      "subprocess.run(['git', 'commit', '-m', 'said', 'app', 'lead-assign'])\n"),
+            "test_inner_runs": ("from tools import app\n\n\ndef outer(said):\n    inner = lambda argv: app.main(argv)\n"
+                                "    return said, inner\n\n\nouter('lead-assign')\n"),
+            "test_other_main": "from tools import app, other\n\napp.main([])\nother.main(['lead-assign'])\n",
+            "test_other_run": ("from tools import app\nfrom tools.other import main as run\n\napp.main([])\n"
+                               "run(['lead-assign'])\n"),
+            "test_library_main": ("import unittest\nfrom tools import app\n\napp.main([])\n"
+                                  "unittest.main(argv=['app', 'lead-assign'])\n"),
+            "test_library_main_handed": ("import threading\nimport unittest\nfrom tools import app\n\napp.main([])\n"
+                                         "threading.Thread(target=unittest.main, args=(['lead-assign'],))\n"),
+            "test_plain_dict": "from tools import app\n\napp.main([])\nROWS = dict(lead_assign=1)\n",
+            "test_literal": "from tools import app\n\napp.main([])\n''.lead_assign()\n",
+            "test_only_asserts": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        self.assertIn('lead-assign', 'tools/app.py')\n"),
+            "test_given_the_module": ("import json\nfrom tools import app\n\njson.dump(app, 'lead-assign')\n")},
+            *self.HANDLER)
+        self.assertEqual(found, dict.fromkeys(found), "each holds the file's stem and the name or the quoted command")
+
+    RUNS = ("import subprocess\nimport sys\n\n\ndef flow(*argv):\n"
+            "    return subprocess.run([sys.executable, 'tools/app.py', *argv])\n\n\n")
+
+    def runs_the_command(self, cases: dict[str, tuple[str, int]]) -> None:
+        found = self.read_as({name: text for name, (text, _) in cases.items()}, *self.HANDLER)
+        self.assertEqual(found, {name: 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                       f"(tests/{name}.py line {line})" for name, (_, line) in cases.items()})
+
+    def test_a_command_counts_where_it_reaches_the_entry_point_however_it_gets_there(self) -> None:
+        runs = self.RUNS
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        cases = {
+            "test_direct": ("import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign', 'FX-1'])\n", 3),
+            "test_wrapper": (runs + "flow('lead-assign', 'FX-1')\n", 9),
+            "test_value": (runs + "argv = ['lead-assign', 'FX-1']\nflow(*argv)\n", 9),
+            "test_loop": (runs + "for command in ('lead-assign', 'lead-close'):\n    flow(command, 'FX-1')\n", 9),
+            "test_installed": ("import subprocess\n\n\ndef installed(name):\n    return '/release/' + name\n\n\n"
+                               "def flow(*argv):\n    return subprocess.run(['python3', installed('tools/app.py'), *argv])"
+                               "\n\n\nflow('lead-assign')\n", 12),
+            "test_fixture": ("from tests.running import Fixture  # app\n\nfx = Fixture()\nfx.flow('lead-assign')\n", 4),
+            "test_module_option": ("import subprocess\n\nsubprocess.run(['python3', '-m', 'tools.app', 'lead-assign'])\n", 3),
+            "test_module_option_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                           "    return subprocess.run(['python3', '-m', 'tools.app', *argv])\n\n\n"
+                                           "flow('lead-assign')\n", 8),
+            "test_args_wrapper": ("import subprocess\n\n\ndef flow(*argv):\n"
+                                  "    return subprocess.run(args=['python3', 'tools/app.py', *argv])\n\n\n"
+                                  "flow('lead-assign')\n", 8),
+            "test_appended_tool": ("import subprocess\n\n\nclass Own:\n    def setUp(self):\n        self.tools = []\n"
+                                   "        self.tools.append('tools/app.py')\n\n    def command(self, at, *argv):\n"
+                                   "        return subprocess.run(['python3', self.tools[at], *argv])\n\n"
+                                   "    def test_it(self):\n        self.command(0, 'lead-assign')\n", 13),
+            "test_appended_command": (runs + "argv = []\nargv.append('lead-assign')\nflow(*argv)\n", 10),
+            "test_bound_wrapper": ("from tests.running import Fixture  # app\n\nflow_run = Fixture().flow\n"
+                                   "flow_run('lead-assign')\n", 4),
+            "test_bound_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                                   "        self.run_app = app.main\n\n    def test_it(self):\n"
+                                   "        self.run_app(['lead-assign'])\n", 9),
+            "test_lambda": ("import subprocess\n\nflow = lambda *argv: subprocess.run(['python3', 'tools/app.py', *argv])\n"
+                            "flow('lead-assign')\n", 4),
+            "test_main_as": ("from tools.app import main as run\n\nrun(['lead-assign'])\n", 3)}
+        self.runs_the_command(cases)
+
+    def test_a_command_counts_through_the_lists_and_names_that_carry_it(self) -> None:
+        runs = self.RUNS
+        self.runs_the_command({
+            "test_built_argv": ("import subprocess\n\n\ndef built(*argv):\n    return ['python3', 'tools/app.py', *argv]\n\n\n"
+                                "subprocess.run(built('lead-assign'))\n", 8),
+            "test_returned": (runs + "def words():\n    return ['lead-assign', 'FX-1']\n\n\nflow(*words())\n", 10),
+            "test_extended": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                              "    cmd.extend(argv)\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_added": ("import subprocess\n\n\ndef flow(*argv):\n    cmd = ['python3', 'tools/app.py']\n"
+                           "    cmd += argv\n    return subprocess.run(cmd)\n\n\nflow('lead-assign')\n", 10),
+            "test_annotated": ("import subprocess\n\n\ndef flow(*argv):\n"
+                               "    cmd: list = ['python3', 'tools/app.py', *argv]\n    return subprocess.run(cmd)\n\n\n"
+                               "flow('lead-assign')\n", 9),
+            "test_on_self": ("from tools import app\n\n\nclass Own:\n    def setUp(self):\n"
+                             "        self.argv = ['lead-assign']\n\n    def test_it(self):\n        app.main(self.argv)\n", 6),
+            "test_on_class": ("from tools import app\n\n\nclass Own:\n    ARGV = ['lead-assign']\n\n"
+                              "    def test_it(self):\n        app.main(self.ARGV)\n", 5),
+            "test_args_keyword": ("import subprocess\n\nsubprocess.run(args=['python3', 'tools/app.py', 'lead-assign'])\n", 3),
+            "test_argv_object": ("import sys\nfrom unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch.object(sys, 'argv', ['app', 'lead-assign']):\n    app.main()\n", 5),
+            "test_argv_string": ("from unittest import mock\nfrom tools import app\n\n"
+                                 "with mock.patch('sys.argv', ['app', 'lead-assign']):\n    app.main()\n", 4),
+            "test_argv_assigned": ("import sys\nfrom tools import app\n\nsys.argv = ['app', 'lead-assign']\napp.main()\n", 4),
+            "test_parametrized": ("import pytest\nfrom tools import app\n\n\n"
+                                  "@pytest.mark.parametrize('command', ['lead-assign', 'lead-close'])\n"
+                                  "def test_it(command):\n    app.main([command])\n", 5)})
+
+    def test_a_command_counts_through_a_runner_bound_or_handed_over(self) -> None:
+        self.helper_file("running", "import subprocess\n\n\nclass Fixture:\n    def flow(self, *argv):\n"
+                                    "        return subprocess.run(['python3', 'tools/app.py', *argv])\n")
+        uses = "from tests.running import Fixture  # app\n\n"
+        self.runs_the_command({
+            # The first module read settles the helper for those after it, so each binding also comes later.
+            "test_a_first": (uses + "Fixture().flow('lead-assign')\n", 3),
+            "test_bound_later": (uses + "flow_run = Fixture().flow\nflow_run('lead-assign')\n", 4),
+            "test_bound_on_self_later": (uses + "\nclass Own:\n    def setUp(self):\n        self.go = Fixture().flow\n\n"
+                                         "    def test_it(self):\n        self.go('lead-assign')\n", 9),
+            "test_bound_to_its_own_name": (uses + "flow = Fixture().flow\nflow('lead-assign')\n", 4),
+            "test_held_on_self": (self.RUNS + "class Own:\n    def setUp(self):\n        self.go = flow\n\n"
+                                  "    def test_it(self):\n        self.go('lead-assign')\n", 14),
+            "test_module_option_apart": ("import subprocess\n\n\ndef run(*argv):\n    return subprocess.run(argv)\n\n\n"
+                                         "run('python3', '-m', 'tools.app', 'lead-assign')\n", 8),
+            "test_main_on_an_argument": ("from tools import app\n\n\ndef test_it(tool):\n    assert app.LIMIT\n"
+                                         "    tool.main(['lead-assign'])\n", 6),
+            "test_main_asserted": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
+                                   "    def test_it(self):\n"
+                                   "        self.assertRaises(SystemExit, app.main, ['lead-assign'])\n", 7),
+            "test_main_by_name_asserted": ("import unittest\nfrom tools.app import main\n\n\nclass Own(unittest.TestCase):\n"
+                                           "    def test_it(self):\n"
+                                           "        self.assertRaises(SystemExit, main, ['lead-assign'])\n", 7),
+            "test_main_in_a_thread": ("import threading\nfrom tools import app\n\n"
+                                      "threading.Thread(target=app.main, args=(['lead-assign'],)).start()\n", 4),
+            "test_main_partial": ("import functools\nfrom tools import app\n\n"
+                                  "functools.partial(app.main, ['lead-assign'])()\n", 4),
+            "test_main_handed": ("from tools import app\n\n\ndef cap(run, argv):\n    return run(argv)\n\n\n"
+                                 "cap(app.main, ['lead-assign'])\n", 8)})
+
+    def test_a_program_a_test_runs_from_a_string_reads_what_it_names(self) -> None:
+        found = self.read_as({
+            "test_program": ("import subprocess\n\nCODE = 'from tools import app\\napp.lead_assign(None)'\n"
+                             "subprocess.run(['python3', '-c', CODE])\n"),
+            "test_loader": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(sys.argv[1])\\n"
+                            "tool.lead_assign(None)'\nsubprocess.run(['python3', '-c', CODE, 'tools/app.py'])\n"),
+            "test_asker": ("import subprocess\n\nCODE = 'import sys, runpy\\ntool = runpy.run_path(\"tools/app.py\")\\n"
+                           "getattr(tool, sys.argv[1])()'\n\n\ndef call(name):\n"
+                           "    return subprocess.run(['python3', '-c', CODE, name])\n\n\ncall('lead_assign')\n"),
+            "test_prose": "SAID = 'tools/app.py holds lead_assign'\n"}, *self.HANDLER)
+        self.assertEqual(found["test_asker"], "names lead_assign, which the story changes in tools/app.py "
+                                              "(tests/test_asker.py line 10)", "the program looks up the name it is given")
+        self.assertEqual(found["test_program"], "names in a program it runs lead_assign, which the story changes in "
+                                                "tools/app.py (tests/test_program.py line 3)")
+        self.assertIn("(tests/test_loader.py line 3)", found["test_loader"] or "", "it loads the file its argument names")
+        self.assertIsNone(found["test_prose"], "a sentence is no program")
+
+    def test_a_test_that_reads_the_source_s_text_reads_what_its_strings_name(self) -> None:
+        reads = "from pathlib import Path\n\n\ndef test_shape():\n    text = Path('tools/app.py').read_text()\n    assert {} in text\n"
+        found = self.read_as({
+            "test_definition": reads.format("'def lead_assign('"), "test_quoted": reads.format("'lead-assign'"),
+            "test_other_name": reads.format("'def main('") + "\n\ndef test_apart():\n    assert 'lead_assign'\n",
+            "test_unread": "TOOL = 'tools/app.py'\nNAMED = 'def lead_assign('\n"}, *self.HANDLER)
+        said = "reads the source for {}, which the story changes in tools/app.py (tests/{}.py line 6)"
+        self.assertEqual(found, {"test_definition": said.format("lead_assign", "test_definition"),
+                                 "test_quoted": said.format('the "lead-assign" command', "test_quoted"),
+                                 "test_other_name": None, "test_unread": None})
+
+    def test_the_file_is_named_through_a_helper_and_a_helper_s_helper(self) -> None:
+        self.helper_file("loading", self.LOADED)
+        self.helper_file("further", "from tests.loading import tool\n")
+        found = self.read_as({
+            "test_one_helper": "from tests.loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_two_helpers": "from tests.further import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_relative": "from .loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_bare": "from loading import tool  # app\n\ntool.lead_assign(None)\n",
+            "test_as_a_module": ("import subprocess\nfrom tests import loading  # app\n\n\ndef flow(*argv):\n"
+                                 "    return subprocess.run(['python3', loading.TOOL, *argv])\n\n\nflow('lead-assign')\n"),
+            # The helper names the app and this module's text doesn't, so it was never proposed, and still isn't.
+            "test_helper_only": "from tests.loading import tool\n\ntool.lead_assign(None)\n"}, *self.HANDLER)
+        said = "names lead_assign, which the story changes in tools/app.py (tests/{}.py line 3)"
+        self.assertEqual(found, {**{name: said.format(name) for name in (
+            "test_one_helper", "test_two_helpers", "test_relative", "test_bare")}, "test_helper_only": None,
+            "test_as_a_module": 'runs the "lead-assign" command, which the story changes in tools/app.py '
+                                "(tests/test_as_a_module.py line 9)"})
+
+    def test_a_removed_definition_a_test_still_names_brings_it(self) -> None:
+        found = self.read_as({"test_both": self.READERS["test_both"]},
+                             "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n", "")
+        self.assertIn("names lead_assign", found["test_both"] or "")
+
+    USERS = {"test_both": READERS["test_both"], "test_command": READERS["test_command"],
+             "test_patch": "from unittest import mock\nfrom tools import app\n\nmock.patch.object(app, 'lead_assign')\n",
+             "test_run": "import subprocess\n\nsubprocess.run(['python3', 'tools/app.py', 'lead-assign'])\n"}
+
+    def test_a_deleted_or_moved_source_brings_the_tests_that_still_use_it(self) -> None:
+        self.callers_base(self.USERS)
+        sh("git", "mv", "tools/app.py", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: move the app")
+        moved = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(moved)[0]), {f"tests.{name}" for name in self.USERS})
+        sh("git", "rm", "-q", "tools/core.py", cwd=self.repo)
+        commit(self.repo, "FX-1: delete the app")
+        deleted = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        self.assertEqual(set(self.callers(deleted)[0]), {f"tests.{name}" for name in self.USERS})
+
+    def test_a_source_under_a_dot_folder_keeps_its_readers(self) -> None:
+        text = {name: held.replace("tools/app.py", ".ci/app.py").replace("from tools import app", "import app")
+                for name, held in self.USERS.items()}
+        self.callers_base(text)
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        sh("git", "rm", "-q", "tools/app.py", cwd=self.repo)
+        self.change(".ci/app.py", self.APP)
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+        head = self.change(".ci/app.py", self.APP.replace(*self.HANDLER))
+        self.assertEqual(set(self.callers(head)[0]), {f"tests.{name}" for name in text})
+
+    def test_an_integration_side_s_reason_says_a_command_is_one(self) -> None:
+        caller = self.tool.Caller('"lead-assign"', "tools/app.py", "tests/test_one.py", "command", 4, True)
+        self.assertEqual(caller.why_side(), 'changes the command "lead-assign" in tools/app.py, which tests.test_one runs '
+                                            "(tests/test_one.py line 4)")
+
+    def test_a_module_that_does_not_parse_is_read_as_text_and_the_proposal_says_so(self) -> None:
+        self.callers_base({"test_broken": "from tools import app\n\n# lead_assign\ndef (:\n"})
+        head = self.app_change(*self.HANDLER)
+        said = ("names lead_assign, which the story changes in tools/app.py (tests/test_broken.py doesn't parse, so it "
+                "was read as text)")
+        self.assertEqual(self.callers(head), ({"tests.test_broken": said}, []))
+        self.assertIn(f"  tests.test_broken: {said}; not run at this tree", self.lines(head))
+
+    def test_a_name_over_the_limit_as_text_is_listed_though_fewer_modules_refer_to_it(self) -> None:
+        call = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(20)}
+        said = {f"test_said_{n}": "from tools import app\n\napp.main([])  # assign_one\n" for n in range(6)}
+        self.callers_base({**call, **said})
+        head = self.app_change("    return key.upper()", "    return key.strip().upper()")
+        self.assertEqual(self.callers(head), ({}, [("assign_one", 26)]))
         self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
 
     def test_a_change_to_a_file_that_is_not_python_brings_no_callers(self) -> None:
@@ -24606,7 +24911,8 @@ class IntegrationStepTests(unittest.TestCase):
                 merge = self.caller_sides(fx, callee_ours)
                 code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
                 self.assertEqual(code, 0, out)
-                calls = "changes run_setup in tools/app.py, which tests.test_caller names"
+                calls = ("changes run_setup in tools/app.py, which tests.test_caller names "
+                         "(tests/test_caller.py line 3)")
                 adds = "changes tests/test_caller.py"
                 why = (f"feature/FX-1 {calls}; main {adds}" if callee_ours else f"feature/FX-1 {adds}; main {calls}")
                 # B's own module and the guard are on one side, or neither: only the caller is proposed.

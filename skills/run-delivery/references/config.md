@@ -1385,6 +1385,32 @@ delivery's own key. The serve command must serve that file at `/.flow-build.json
 the lease, and fails if they break this contract.
 
 
+## The checks a diff brings
+
+`check <key> --proposed`, `review-prepare`, the lead's acceptance and an integration merge's proposal name each check a
+change brings, with why. Besides the test modules the change edits and the checks `selection.readers` declares, they name
+each test module whose code reads what the change touches in a Python file outside the test folders:
+
+- **What changes** is each definition whose source differs, each definition in the same file that uses one of those, and
+  each sub-command whose parser or handler changed.
+- **What reads it** is code that names the changed file, itself or through a test helper it imports at any depth, and
+  that imports a changed definition, refers to it by name, patches it, passes a changed command to the tool's entry
+  point, holds a Python program that does, or reads the file's text beside a string that names the change. A docstring, a
+  comment or an unrelated string is no reference.
+- **The module's own text** must also hold the file's name. A module that reaches the file only through a helper and
+  never names it isn't proposed.
+
+Each reason carries the kind of reference and its line:
+
+```text
+tests.test_one: patches forge, which the story changes in tools/app.py (tests/test_one.py line 41)
+tests.test_two: runs the "open-pr" command, which the story changes in tools/app.py (tests/test_two.py line 12)
+```
+
+A name that more than 25 test modules hold is listed with its count and proposes none of them. A test module that
+doesn't parse is read by its text alone, and its reason says so. A module that polices a file without naming what changed
+in it, such as one that scans every call, isn't found this way: give it a `selection.readers` entry.
+
 ## Integration-base updates
 
 `baseMove.provenanceWriter` is a non-empty argv array for the adopting repository's provenance writer.
