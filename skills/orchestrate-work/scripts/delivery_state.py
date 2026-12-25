@@ -3745,6 +3745,12 @@ def open_lane_run(entries: list[dict], subject: str | None, run: str) -> dict | 
     return start
 
 
+def lane_run_seat(start: dict) -> str | None:
+    """The seat a run started on: the one its start names or, for a start journaled before the record was shared, the
+    seat sharing gave that entry as its origin. None on a record that isn't shared."""
+    return start["data"].get("seat") or (start.get("origin") or {}).get("seat")
+
+
 def _require_open_lane_run(directory: Path, current: dict, entries: list[dict], *, data: dict,
                            answers: list[int] | None, lane: str | None, subject: str | None) -> None:
     """A run ends once, and only the seat that started it ends it. The caller holds the state lock over this and the
@@ -3755,8 +3761,8 @@ def _require_open_lane_run(directory: Path, current: dict, entries: list[dict], 
     if start["lane"] != lane:
         raise StateError("writer_not_owned", f"run {data['run']} was {start['lane']}'s, not {lane}'s")
     collab = collab_of(current)
-    if collab is not None and start["data"].get("seat") != local_seat(directory, collab["key"]):
-        raise StateError("lane_run_not_owned", f"run {data['run']} is seat {start['data'].get('seat')}'s to end")
+    if collab is not None and lane_run_seat(start) != local_seat(directory, collab["key"]):
+        raise StateError("lane_run_not_owned", f"run {data['run']} is seat {lane_run_seat(start)}'s to end")
 
 
 @writer_operation

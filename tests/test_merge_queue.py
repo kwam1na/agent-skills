@@ -13011,6 +13011,47 @@ class RunChecksClaimTests(MergeQueueTestCase):
             {"check": "skipped", "result": "skipped"}])
         self.assertNotIn("logs", path.read_text())
 
+    def test_only_the_end_of_preparation_and_a_check_starting_or_ending_advance_a_run(self) -> None:
+        """In process, over a clock that moves at every reading, so each write shows whether it moved advancedAt. The run
+        joined has a result already, as a gate's second run-checks does, and prepares again."""
+        MachineClaimQueueTests.capacity(self, 1)
+        holder = queue.machine.Ledger(self.machine_directory, stderr=io.StringIO()).acquire("run", "full", slots=1)
+        self.addCleanup(holder.release)
+        adopter = self.adopter()
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        path, writes, minutes = self.directory / "lane-runs/APP-1.json", [], iter(range(60))
+        save = queue.RunProgress._save
+
+        def saved(progress, take=False) -> None:
+            save(progress, take)
+            said = json.loads(path.read_text())
+            writes.append(said)
+            if said["waiting"]:
+                holder.release()
+
+        with mock.patch.object(queue, "now", lambda: f"2026-01-01T00:{next(minutes):02d}:00Z"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            earlier = queue.RunProgress.begin(path, kind="gate", total=2)
+            earlier.write(preparing=False, results=[{"check": "lint", "result": "passed"}])
+            with mock.patch.object(queue.RunProgress, "_save", saved):
+                [record] = queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                            checks=["fallback"], progress=(path, earlier.document["run"]))
+        self.assertEqual(record["result"], "passed")
+        steps, last = [], earlier.document["advancedAt"]
+        for said in writes:
+            doing = "preparing" if said["preparing"] else "waiting" if said["waiting"] else \
+                "checking" if said["check"] else f"{said['done']} done"
+            step = (doing, said["advancedAt"] > last)
+            steps += [step] if step not in steps[-1:] else []
+            last = said["advancedAt"]
+        self.assertEqual(steps, [("preparing", False), ("1 done", True), ("waiting", False), ("checking", True),
+                                 ("2 done", True), ("2 done", False)])
+
+    def test_a_result_says_when_only_some_of_a_checks_tests_ran(self) -> None:
+        record = {"check": "unit", "result": "passed"}
+        self.assertEqual(queue.run_result(record), record)
+        self.assertEqual(queue.run_result({**record, "only": ["t1"]}), {**record, "partial": True})
+
     def test_a_progress_file_that_cannot_be_written_changes_nothing_and_a_later_runs_is_left_alone(self) -> None:
         adopter = self.adopter()
         head = run("rev-parse", "origin/main", cwd=adopter.operator)

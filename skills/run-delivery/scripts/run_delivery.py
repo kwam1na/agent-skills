@@ -4456,7 +4456,7 @@ class LaneRun:
         self.c, self.key, self.start = c, key, None
         close_dead_lane_runs(c, key)
         path = Path(c.state) / LANE_RUNS / f"{key}.json"
-        live = [run for run in lane_runs(path) if not run.get("finishedAt") and lane_run_alive(run)]
+        left = open_lane_runs(c, path)
         pid_started = None
         with contextlib.suppress(OSError):
             pid_started = process_started(os.getpid())
@@ -4464,8 +4464,8 @@ class LaneRun:
         self.progress = _merge_queue().RunProgress.begin(
             path, story=key, kind=kind, head=head, total=total, pid=os.getpid(),
             **({"pidStarted": pid_started} if pid_started else {}),
-            # A run of this story still going loses the file, not its end: a kill of it is still closed from here.
-            **({"displaced": live} if live else {}))
+            # A run the record still holds open loses the file, not its end: it is still closed from here.
+            **({"displaced": left} if left else {}))
         self.results: list[dict] = []
         with contextlib.suppress(Stop, KeyError):
             self.lane = c.lane_of(key)
@@ -4552,6 +4552,21 @@ def lane_runs(path: Path) -> list[dict]:
                     if isinstance(run, dict) and isinstance(run.get("run"), str) and isinstance(run.get("results"), list))]
 
 
+def open_lane_runs(c, path: Path) -> list[dict]:
+    """The runs a progress file tells of that may still need their end: one going on, one whose end was refused, and
+    every one of them when the journal can't be read."""
+    runs = lane_runs(path)
+    if not runs:
+        return []
+    tool = _validator(c.release)
+    try:
+        journal = tool.read_journal(Path(c.state))
+    except (tool.StateError, OSError, ValueError):
+        return runs
+    return [run for run in runs if tool.open_lane_run(journal, run.get("story"), run["run"]) is not None
+            or (not run.get("finishedAt") and lane_run_alive(run))]
+
+
 def lane_run_alive(run: dict) -> bool:
     """Whether the process a progress file names still runs: its pid, held by a process that started when it says. One
     whose start can't be read counts as running, so no live run is ended for it."""
@@ -4597,7 +4612,7 @@ def close_dead_lane_runs(c, key: str | None = None) -> list[str]:
                     journal = tool.read_journal(Path(c.state))
                     seat = (shared_seat(c) or (None, None, None))[2]
                 start = tool.open_lane_run(journal, said.get("story"), said["run"])
-                if start is None or start["data"].get("seat") != seat:
+                if start is None or tool.lane_run_seat(start) != seat:
                     continue
                 entry = end_lane_run(c, tool, start, said)
             except (tool.StateError, OSError, ValueError, KeyError, TypeError):

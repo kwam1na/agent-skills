@@ -1730,7 +1730,7 @@ It is local to the machine, never journalled and never carried. Its fields:
 | `waiting` | the check waiting for machine slots, `{check, slots, since}`, or null |
 | `advancedAt` | when the run last got further: it began, preparation ended, or a check started or ended. A wait for slots doesn't move it |
 | `finishedAt` | when the run ended, present once it has |
-| `displaced` | earlier runs of the story still open when a later one took the file, each as its own file last stood; left out when there are none |
+| `displaced` | earlier runs of the story with no end in the record yet when a later one took the file, still going or killed, each as its own file last stood; left out when there are none |
 
 A result is `{check, result, seconds, failing, more}`: `failing` names at most ten failing tests and `more` counts the
 rest, each present only when there are some, and `partial` is true for a run of some of a check's tests. It never holds
@@ -1742,7 +1742,7 @@ at, whatever the checkout holds by the time it ends. The file stays after the ru
 A run whose process is gone before it journaled its end is ended by whichever comes first: the story's next `gate` or
 `check`, its hand-off, or the supervisor's next pass. The entry takes the results from the file. A run with no file, or
 one that can't be read, stays open, and so does a run whose process still lives. On a shared record a seat ends only the
-runs it started. Neither the file nor the entries ever change a run: one that can't be written is said on stderr, and
+runs it started; one started before the record was shared is the first seat's. Neither the file nor the entries ever change a run: one that can't be written is said on stderr, and
 the run's result and exit code stand. The delivery's own key, which the lead checks, is no story and has neither.
 
 ### Leases

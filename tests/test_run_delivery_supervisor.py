@@ -4871,7 +4871,31 @@ class LaneRunSeatTests(partitions.SharedFixture):
         self.assertEqual((end["origin"]["seat"], end["data"]["stopped"], end["answers"]), (seat, True, [start["id"]]))
         self.assertConverged(self.a, self.b)
 
+    def test_a_run_going_when_the_record_is_shared_is_ended_by_the_first_seat_and_no_other(self) -> None:
+        tool = fresh_tool("run_delivery_for_a_run_shared_midway")
+        delivery_state.init(self.a.directory, "Shared midway")
+        delivery_state.append_journal(self.a.directory, kind="record.started", data={"base": self.base})
+        self.a.patch({"lanes": [partitions.LANE], "planned": [partitions.planned_element("APP-1")]})
+        config = lambda machine: types.SimpleNamespace(state=machine.directory, release=ROOT, delivery="APP",
+                                                       stories={"APP-1": {}}, lane_of=lambda key: "lane-1")
+        own, other = config(self.a), config(self.b)
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: own))
+        killed, going = (tool.LaneRun(own, "APP-1", kind, "a" * 40, 1) for kind in ("check", "gate"))
+        self.assertNotIn("seat", going.start["data"])
+        partitions.collab.share_record(self.a.directory, key=partitions.KEY)
+        self.a.push()
+        self.join(self.b)
+        shutil.copytree(self.a.directory / "lane-runs", self.b.directory / "lane-runs")
+        ends = lambda: [e["answers"] for e in self.a.journal() if e["kind"] == "lane.run.finished"]
+        with mock.patch.object(tool, "lane_run_alive", lambda said: said["run"] == going.progress.document["run"]):
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            self.assertEqual(len(tool.close_dead_lane_runs(own)), 1)
+        self.assertEqual(ends(), [[killed.start["id"]]])
+        going.finish()
+        self.assertEqual(ends(), [[killed.start["id"]], [going.start["id"]]])
 
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorCloseHoldTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: what holds the close, each on its own, and what lets it go."""
 
