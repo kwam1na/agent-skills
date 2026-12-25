@@ -52,7 +52,7 @@ http.client.HTTPSConnection = fixture
 """
 
 # In a sync loop's process, each pass the loop begins, logged with its record folder and the wall-clock time: the
-# first when the process starts, and one each time the loop's own poll sleep returns.
+# first when the process starts, and one each time the loop's own poll sleep returns, which `polled` marks.
 PASSES_SHIM = """
 def passes():
     import json, os, sys, time
@@ -60,16 +60,16 @@ def passes():
     if not log or sys.argv[:1] == [] or not sys.argv[0].endswith("collab.py") or sys.argv[1:2] != ["serve"]:
         return
     folder = os.path.realpath(sys.argv[sys.argv.index("--dir") + 1])
-    def mark():
+    def mark(polled):
         with open(log, "a") as out:
-            out.write(json.dumps({"dir": folder, "at": time.time()}) + "\\n")
+            out.write(json.dumps({"dir": folder, "at": time.time(), "polled": polled}) + "\\n")
     real = time.sleep
     def sleep(seconds):
         real(seconds)
         if sys._getframe(1).f_code.co_name == "serve":
-            mark()
+            mark(True)
     time.sleep = sleep
-    mark()
+    mark(False)
 passes()
 """
 
@@ -395,16 +395,19 @@ class TwoMachinesTests(PlanningRecordCase):
                       if (entry.get("origin") or {}).get("seat") == seat]
         return sorted(found, key=lambda item: item[0])
 
-    def passes(self, after: float, through: float) -> dict | None:
-        """How many passes each machine's sync loop began after `after` and by `through`, from the shim's log; None
-        where the log holds none of that machine's passes at all."""
+    def marks(self, folder: Path) -> list[dict]:
+        """The shim's marks for the sync loop of the record at `folder`, oldest first."""
         log = getattr(self, "passes_log", None)
         # The last piece after the final newline is a line a loop may still be writing.
         lines = log.read_text().split("\n")[:-1] if log is not None and log.is_file() else []
-        marks = [json.loads(line) for line in lines if line.strip()]
+        return [mark for mark in map(json.loads, filter(str.strip, lines)) if mark["dir"] == os.path.realpath(folder)]
+
+    def passes(self, after: float, through: float) -> dict | None:
+        """How many passes each machine's sync loop began after `after` and by `through`, from the shim's log; None
+        where the log holds none of that machine's passes at all."""
         counted = {}
         for name, folder in (("a", self.a), ("b", self.b)):
-            own = [mark["at"] for mark in marks if mark["dir"] == os.path.realpath(folder)]
+            own = [mark["at"] for mark in self.marks(folder)]
             counted[name] = sum(after < at <= through for at in own) if own else None
         return counted
 
@@ -427,10 +430,12 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def judged(self) -> None:
         """The row's verdict on its steps, once the delivery has run to its end: every step reached the other machine
-        within the reach bound, and the shim logged both sync loops' passes."""
+        within the reach bound, and the shim logged both sync loops' poll passes, not only each process's start."""
         self.assertFalse(self.misses, "\n".join(self.misses))
         self.assertTrue(self.measured, "no step was measured")
-        self.assertNotIn(None, self.passes(0, time.time()).values(), "the shim logged no pass of a machine's sync loop")
+        for name, folder in (("a", self.a), ("b", self.b)):
+            self.assertTrue(any(mark.get("polled") for mark in self.marks(folder)),
+                            f"the shim logged no poll pass of {name}'s sync loop")
 
     def edit(self, where: Path, old: str, new: str) -> None:
         path = where / "docs/plan.md"
@@ -885,17 +890,26 @@ class ReachBoundTests(unittest.TestCase):
 
     def passed(self, folder: Path, *ats: float) -> None:
         with open(self.case.passes_log, "a") as out:
-            out.writelines(json.dumps({"dir": os.path.realpath(folder), "at": at}) + "\n" for at in ats)
+            out.writelines(json.dumps({"dir": os.path.realpath(folder), "at": at, "polled": True}) + "\n" for at in ats)
 
     def test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record(self) -> None:
-        self.write(self.case.a, [self.merge(self.SEAT_A)])
+        # The merge was written 2s before the seat's record was read; a's loop began a pass between, b's one after.
+        now = time.time()
+        self.write(self.case.a, [self.merge(self.SEAT_A, at=now - 2)])
         self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        self.passed(self.case.a, now - 1)
+        self.passed(self.case.b, now - 3, now + 0.1)
         called = time.monotonic()
         seat, at = self.case.merged("FX-3")
         self.assertEqual(seat, self.SEAT_A)
         # The moment returned is the merging seat's, taken before the peer's copy arrived 0.3s later.
         self.assertLess(at - called, 0.2)
         self.assertEqual(self.case.misses, [])
+        # The reach is measured from that moment, its passes and last entry from the merge's own stamp.
+        row = self.case.measured[-1]
+        self.assertEqual((row["step"], row["kind"], row["passes"]), ("FX-3's merge reaches b", "merged", {"a": 1, "b": 1}))
+        self.assertAlmostEqual(row["seconds"], 0.4, delta=0.3)
+        self.assertAlmostEqual(row["fromLastEntry"], 2.4, delta=0.3)
         # The peer's copy coming later than the bound is a miss, however soon the queue merged.
         self.write(self.case.b, [])
         self.later(1.0, self.case.b, [self.merge(self.SEAT_A)])
@@ -935,10 +949,18 @@ class ReachBoundTests(unittest.TestCase):
         # As in the row: the command ended 3.5s ago, its merge was written 3s ago and seen 2.8s ago, the moment the step
         # is measured from, and the merge reaches b 0.3s from now. a's loop began a pass before the merge, one between
         # the merge and the moment, and one after; b's loop began one after.
+        # a also wrote an entry before the command, which the step doesn't count, and one after it that is no answer.
         self.case.ran = time.monotonic() - 3.5
-        self.write(self.case.a, [self.merge(self.SEAT_A, at=now - 3)])
-        self.later(0.3, self.case.b, [self.merge(self.SEAT_A, at=now - 3)])
-        self.passed(self.case.a, now - 4, now - 2.9, now - 0.5)
+        stamped = lambda entry, number, at: {**entry, "id": number, "at": self.merge(self.SEAT_A, at=at)["at"],
+                                             "origin": {"seat": self.SEAT_A, "seq": number}}
+        entries = [stamped({"kind": "lane.assigned", "subject": "FX-3", "data": {}}, 1, now - 5),
+                   stamped({"kind": "cleanup.done", "subject": None, "data": {}}, 2, now - 3.2),
+                   stamped(self.merge(self.SEAT_A), 3, now - 3)]
+        self.write(self.case.a, entries)
+        self.write(self.case.b, entries[:2])
+        self.later(0.3, self.case.b, entries)
+        # A pass begun after the step holds, 30s from now, is no pass of the step's.
+        self.passed(self.case.a, now - 4, now - 2.9, now - 0.5, now + 30)
         self.passed(self.case.b, now - 5, now - 1)
         self.case.converged("after a's queue merged b's candidate", since=time.monotonic() - 2.8)
         row = self.case.measured[-1]
@@ -948,15 +970,64 @@ class ReachBoundTests(unittest.TestCase):
         self.assertAlmostEqual(row["seconds"], 3.3, delta=0.5)
         # The answer the step waits for is recorded apart, with the seconds it took to write after the command, though
         # it was written before the step's moment.
+        self.assertEqual([(item["kind"], item["by"]) for item in row["written"]],
+                         [("cleanup.done", "a"), ("candidate.merged", "a")])
         self.assertEqual([(item["kind"], item["by"]) for item in row["answers"]], [("candidate.merged", "a")])
         self.assertAlmostEqual(row["answers"][0]["seconds"], 0.5, delta=0.1)
         # Measured past the bound, the step is a miss that names its passes.
         self.assertIn("passes {'a': 2, 'b': 1}", self.case.misses[0])
-        # A machine whose loop the shim never logged leaves the row with nothing to judge its passes by.
-        self.case.passes_log.write_text(json.dumps({"dir": os.path.realpath(self.case.a), "at": now}) + "\n")
+        # A machine whose loop the shim logged only at its start leaves the row with nothing to judge its passes by.
         self.case.misses = []
-        with self.assertRaisesRegex(AssertionError, "the shim logged no pass of a machine's sync loop"):
+        self.case.judged()
+        self.case.passes_log.write_text(json.dumps({"dir": os.path.realpath(self.case.a), "at": now, "polled": True})
+                                        + "\n" + json.dumps({"dir": os.path.realpath(self.case.b), "at": now,
+                                                              "polled": False}) + "\n")
+        with self.assertRaisesRegex(AssertionError, "the shim logged no poll pass of b's sync loop"):
             self.case.judged()
+        # Nor does a row that measured no step.
+        self.case.measured = []
+        with self.assertRaisesRegex(AssertionError, "no step was measured"):
+            self.case.judged()
+
+    def test_a_reach_past_the_bound_is_a_miss_and_one_that_never_comes_fails_at_the_backstop(self) -> None:
+        self.write(self.case.a, [self.merge(self.SEAT_A)])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        self.assertEqual(self.case.reaches(self.case.b, "candidate.merged", "the merge reaches b")["origin"]["seat"],
+                         self.SEAT_A)
+        self.assertEqual(self.case.misses, [])
+        self.assertEqual(self.case.measured[-1]["kind"], "reached")
+        # Past the 0.5s bound, the reach is a miss, which the row's verdict names at its end.
+        self.write(self.case.b, [])
+        self.later(1.0, self.case.b, [self.merge(self.SEAT_A)])
+        self.case.reaches(self.case.b, "candidate.merged", "the late merge reaches b")
+        self.assertEqual(len(self.case.misses), 1)
+        self.assertIn("the late merge reaches b: no candidate.merged reached", self.case.misses[0])
+        with self.assertRaisesRegex(AssertionError, "the late merge reaches b: no candidate.merged reached .* within 0.5s"):
+            self.case.judged()
+        # One that never comes fails at the backstop, by name.
+        self.write(self.case.b, [])
+        with self.assertRaisesRegex(AssertionError, "the lost merge reaches b: no candidate.merged reached .* within the "
+                                                    "2s backstop"):
+            self.case.reaches(self.case.b, "candidate.merged", "the lost merge reaches b")
+
+    def test_the_shim_marks_a_sync_loop_s_start_and_each_of_its_poll_passes(self) -> None:
+        tmp = self.case.passes_log.parent
+        shim = tmp / "shim"
+        shim.mkdir()
+        (shim / "sitecustomize.py").write_text(PASSES_SHIM)
+        # A stand-in `collab.py serve`: two poll sleeps in `serve`, and one in a helper, which is no pass.
+        (tmp / "collab.py").write_text("import time\n\ndef helper():\n    time.sleep(0)\n\n"
+                                       "def serve():\n    time.sleep(0)\n    helper()\n    time.sleep(0)\n\nserve()\n")
+        (tmp / "other.py").write_text((tmp / "collab.py").read_text())
+        env = {**os.environ, "PYTHONPATH": str(shim), "COLLAB_PASS_LOG": str(self.case.passes_log)}
+        for script, command in (("collab.py", "serve"), ("collab.py", "status"), ("other.py", "serve")):
+            folder = tmp / f"{script}-{command}"
+            folder.mkdir()
+            subprocess.run([sys.executable, "-B", str(tmp / script), command, "--dir", str(folder)], env=env, check=True,
+                           cwd=tmp)
+        self.assertEqual([mark["polled"] for mark in self.case.marks(tmp / "collab.py-serve")], [False, True, True])
+        self.assertEqual(self.case.marks(tmp / "collab.py-status"), [])
+        self.assertEqual(self.case.marks(tmp / "other.py-serve"), [])
 
     def test_every_step_the_row_measures_lists_its_answers(self) -> None:
         source = Path(__file__).read_text()
