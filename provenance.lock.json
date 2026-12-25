@@ -354,7 +354,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "2afbc84b8d2bdf2f2f63f6457a771f55d3a61d87b584ff1d76c64c6b4fedb3a7"
+          "sha256": "7176d7ad09e3617509617959121efea0a76a4b91385035588a604cf22be282f1"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",

@@ -24,7 +24,8 @@ Given ship keys, it also keeps every ship pull request in full, in `ships`: each
 `ship/<KEY>` exactly or starts `ship/<KEY>-`, with that key, and the repository's `defaultBranch`. `--program` reads a
 program hub's `delivery-program/1` instead of a record: its members' keys are the ship keys, its items are empty, and
 the since time, unless `--since` gives one, is the earliest first journal entry of its members' live records and
-archives. A program's window only grows, so only its ship pull requests are read and count toward the cap, and
+archives. A member with no key gives neither, and a program with no keyed member asks the forge nothing. A program's
+window only grows, so only its ship pull requests are read and count toward the cap, and
 `--ship-key` is refused beside `--program`. `release_of` reads an epic's release state from the ships, and
 `releases_of` each key's, by key.
 
@@ -693,7 +694,7 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
     keys, started, program = _ship_keys(args, cwd)
     if program:
         subjects, since = set(), _moment(args.since, "--since") if args.since else started
-        if since is None:
+        if since is None or not keys:
             return {"source": "forge", "items": [], "ships": []}
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
@@ -870,8 +871,8 @@ def _source_branch(pull: dict) -> object:
 
 
 def _program(path: str, cwd: Path | None) -> tuple[list[str], datetime.datetime | None]:
-    """A program hub's member keys, and the earliest first journal entry of its members' live records and archives,
-    or None when no member has one yet."""
+    """A program hub's member keys, and the earliest first journal entry of those members' live records and archives,
+    or None when none has one yet. A member with no key has no ship branch, so it gives neither."""
     try:
         given = Path(path)
         document = json.loads((given if given.is_absolute() else repository_root(cwd) / given).read_text(
@@ -885,7 +886,7 @@ def _program(path: str, cwd: Path | None) -> tuple[list[str], datetime.datetime 
         raise Failure(f"--program {path} is no delivery-program/1 program: {said}") from None
     keys, starts = [], []
     for line in document["lines"]:
-        if not line["member"]:
+        if not line["member"] or line["key"] is None:  # a planning card or preview no row names can have no key
             continue
         keys.append(line["key"])
         if line["found"]["source"] not in ("record", "archive"):
@@ -1300,7 +1301,7 @@ def github_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
     keys, started, program = _ship_keys(args, cwd)
     if program:
         subjects, since = set(), _moment(args.since, "--since") if args.since else started
-        if since is None:
+        if since is None or not keys:
             return {"source": "forge", "items": [], "ships": []}
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
