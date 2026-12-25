@@ -127,13 +127,20 @@ class Record:
                 "0.05", "--timeout", timeout]
 
     def start_wait(self, *arguments: str, timeout: str = "20") -> subprocess.Popen:
+        """A wait left running, from the journal's last entry as this call finds it. Given no ``--after`` it would start
+        from the entry it first reads, so one slow to start would pass over what the case journals next."""
+        entries = (self.directory / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+        after = str(json.loads(entries[-1])["id"] if entries else 0)
+        return self._started("--after", after, *arguments, timeout=timeout)
+
+    def _started(self, *arguments: str, timeout: str) -> subprocess.Popen:
         return subprocess.Popen(
             self.wait_argv(*arguments, timeout=timeout),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
     def wait(self, *arguments: str, timeout: str = "0.3") -> tuple[int, dict]:
-        process = self.start_wait(*arguments, timeout=timeout)
+        process = self._started(*arguments, timeout=timeout)
         stdout, _ = process.communicate(timeout=30)
         return process.returncode, json.loads(stdout)
 
