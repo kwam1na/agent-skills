@@ -174,7 +174,7 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
+| 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457, V26-4460 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
 | 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459, V26-4447 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
@@ -395,7 +395,7 @@ Done when:
 
 ### V26-4447. Show the plan's decisions, and every change and call made on them, on the plan chapter
 
-Lane 2, tier 1, after V26-4270 and V26-4457. Test-first. Files: `skills/delivery-views/`,
+Lane 2, tier 1, after V26-4270 and V26-4460. Test-first. Files: `skills/delivery-views/`,
 `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`,
 `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`,
 `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`,
@@ -430,7 +430,25 @@ Done when:
 
 ### V26-4460. Show a delivery on main from its own record, whatever its last branch was called
 
-Lane 1, tier 1, after V26-4457. Added mid-delivery: The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.
+Lane 1, tier 1, after V26-4457. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/delivery-views/scripts/program.py`,
+`skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/SKILL.md`, `tests/test_program_state.py`,
+`tests/test_program_view.py`, `tests/test_run_delivery.py` and `tests/test_run_delivery_supervisor.py`.
+
+Added on 2026-12-25 by the operator. The hub reads "On main" only from a merged pull request named `ship/<KEY>`, and an
+epic with its own integration base merges through a branch its lead names by hand. `integration.landed` states the fact in
+the record, but `copy_latest` runs only in the supervisor's pass, which ends at the first close, before that merge. So the
+archive's `latest` copy, which the hub reads, never holds it.
+
+Done when:
+
+- a closed member whose record says it landed on the repository's default branch reads On main, whatever its branch
+  was called and with no ship pull request;
+- a landing on any other target doesn't read On main;
+- a landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date;
+- a member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this
+  change reads right;
+- a member with ship pull requests reads as it does today, In QA and waiting ones included.
 
 ## Shared resources
 
@@ -460,6 +478,8 @@ older service refuses them. The release notes give adopters with their own hoste
 - V26-4457: `tests.test_program_view`, `tests.test_program_state` and `tests.test_delivery_views_page`.
 - V26-4458: `tests.test_delivery_views_snapshots` and `tests.test_program_view`.
 - V26-4459: `tests.test_program_view` and `tests.test_program_state`.
+- V26-4460: `tests.test_program_state`, `tests.test_program_view`, `tests.test_run_delivery` and
+  `tests.test_run_delivery_supervisor`.
 - V26-4447: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`, `tests.test_orchestration_render`,
   `tests.test_delivery_views_hosted_projection`, `tests.test_run_delivery` and `tests.test_journal_kinds`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
