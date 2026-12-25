@@ -19,7 +19,7 @@ function corpus() {
 }
 const PAGE = pageWithRuns(corpus(), {}, { config: CONFIG });
 const LIVE = served(PAGE);
-const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "models"];
+const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "machine", "models"];
 
 /** The served page with one block changed: its words given one more space, or, where the page has none, one added. */
 function changed(page, name) {

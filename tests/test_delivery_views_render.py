@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import os
@@ -22,6 +23,7 @@ from tests.delivery_views_fixtures import (
 )
 
 
+ROOT = Path(__file__).resolve().parents[1]
 FAR = 10_000
 
 
@@ -1399,6 +1401,128 @@ class SuiteProgressBlockTests(unittest.TestCase):
                          (self.HEAD, {"done": 2, "total": 3}))
         self.write(final=True)
         self.assertIsNone(block(repository.render(document).stdout.decode(), "delivery-suite"))
+
+
+class MachineBlockTests(unittest.TestCase):
+    """The machine the line map draws: the ledger, read through orchestrate-work's own reading of it and cut to what the
+    page draws. The full reading is the page tests' fixture, so what they draw is what a real ledger gives."""
+
+    FIXTURE = ROOT / "tests" / "delivery_views_page" / "machine-block.json"
+    NOW = 1_800_000_000.0
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.folder = self.root / "machine"
+        self.enterContext(mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(self.folder)}))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.views = render.state_views()
+        self.at = [self.NOW]
+        self.ledger = self.views._machine_module().Ledger(self.folder, clock=lambda: self.at[0], stderr=io.StringIO())
+
+    def claim(self, label: str, minutes: float, slots: int, usual: float | None = None, **options) -> object:
+        """A claim made so many minutes before now, whose kind usually takes `usual` minutes."""
+        self.at[0] = self.NOW - minutes * 60
+        if usual is not None:
+            measured = self.views._machine_module().Measured(0, usual * 60, None, "passed")
+            self.ledger.record_cost("/work/shop/.git", "run", label, measured)
+        claim = self.ledger.request("run", label, label=label, slots=slots, repository="/work/shop/.git", **options)
+        self.addCleanup(claim.release)
+        return claim
+
+    def filled(self) -> None:
+        self.ledger.set_capacity(10, "a test's own ledger")
+        for number in range(1, 8):
+            if number == 6:
+                continue
+            self.claim(f"forced-{number}", 480 - 60 * number, 1, delivery="APP-10",
+                       now_why=f"reason {number}").release()
+            if number == 5:
+                # One a person let in by hand, past a run that holds the line.
+                holding = self.claim("holding", 121, 10)
+                by_hand = self.claim("forced-6", 120, 1, delivery="APP-10")
+                self.ledger.admit(by_hand.id, "reason 6")
+                holding.release()
+                by_hand.release()
+        self.claim("APP-14-load", 82, 6, delivery="APP-10", story="APP-14b")
+        self.claim("Merge APP-25", 40, 3, usual=60, delivery="APP-20")
+        self.claim("14-ev", 39, 1, usual=45)
+        self.claim("Checks for APP-21", 26, 2, delivery="APP-20")
+        self.claim("Merge APP-15 and APP-16", 25, 4, delivery="APP-10")
+        self.claim("Base timing for APP-17", 6, 4, delivery="APP-10", exclusive=True)
+        self.at[0] = self.NOW
+
+    PRESSURE = {"cores": 10, "load5": 26.04, "diskFreeBytes": 9, "swapUsedBytes": 21 * 2**30}
+
+    def read(self, pressure: dict | None = None) -> dict | None:
+        with mock.patch.object(self.views, "machine_reading", return_value=pressure or self.PRESSURE), \
+                mock.patch.object(self.views, "_machine_name", return_value="Olorin"):
+            block = render.read_machine_block(self.state)
+        if block is not None and "unavailable" not in block:
+            read_at = datetime.datetime.fromisoformat(block["readAt"].replace("Z", "+00:00")).timestamp()
+            self.assertLess(abs(time.time() - read_at), 60)
+            block["readAt"] = "2027-01-15T08:00:00Z"
+        return block
+
+    def test_a_full_ledger_is_cut_to_what_the_page_draws(self) -> None:
+        self.filled()
+        (self.state / "lead-wait.json").write_text(json.dumps({
+            "pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "limits": {"loadMultiple": 2.0, "swapGrowthBytes": 4 * 2**30, "swapBaselineBytes": 14 * 2**30}}))
+        read = self.read()
+        self.assertEqual(read, json.loads(self.FIXTURE.read_text(encoding="utf-8")))
+        self.assertEqual([entry["why"] for entry in read["overrides"]], [f"reason {n}" for n in range(3, 8)])
+        self.assertEqual([entry["how"] for entry in read["overrides"]], ["now", "now", "now", "admit", "now"])
+        # No path, pid or id of the ledger's reaches the page.
+        self.assertNotIn("/work", json.dumps(read))
+        self.assertNotIn(str(os.getpid()), json.dumps(read))
+
+    def test_an_empty_ledger_gives_no_block_and_an_unreadable_one_says_why(self) -> None:
+        self.assertIsNone(self.read(), "no ledger")
+        self.assertFalse(self.folder.exists())
+        self.ledger.request("run", "gone", slots=1).release()
+        self.assertIsNone(self.read(), "an empty ledger")
+        self.claim("held", 1, 1)
+        with self.ledger.locked():
+            self.assertEqual(self.read(), {"name": "Olorin", "unavailable": self.views.LEDGER_BUSY})
+
+    def test_a_line_map_drawn_while_the_ledger_was_held_is_known_for_one(self) -> None:
+        # The live view draws such a page again once its pace allows, so it must read the page this renderer writes.
+        self.claim("held", 1, 1)
+        with self.ledger.locked():
+            busy = self.read()
+        view = self.views.LiveView(self.state, {"renderers": [
+            {"id": "line-map", "argv": ["python3"], "output": "line-map.html"}]})
+        document = {"state": {}, "journal": [{"id": 1, "kind": "decision.recorded", "text": json.dumps(busy)}]}
+        config = views_common.validate_config({"spec": views_common.CONFIG_SPEC})
+        for machine, known in ((busy, True), (self.read(), False), (None, False)):
+            page = render.render_line_map(document, {}, config, theme_key="t", history=None, machine=machine)
+            self.assertIn(self.views.LEDGER_BUSY, page)
+            (self.state / "line-map.html").write_text(page, encoding="utf-8")
+            self.assertIs(view.drew_a_busy_ledger(), known)
+
+    def test_what_a_claim_says_is_bounded_and_a_claim_that_can_t_be_read_is_still_drawn(self) -> None:
+        self.claim("x" * 900, 1, 1, now_why="y" * 900)
+        (self.folder / "claims" / "broken.json").write_text('{"slots": 3', encoding="utf-8")
+        with self.views.file_lock(self.folder / "claims" / "broken.json"):
+            read = self.read({"cores": None, "load5": None, "diskFreeBytes": None, "swapUsedBytes": None})
+        broken, long = sorted(read["running"], key=lambda claim: claim["slots"], reverse=True)
+        self.assertEqual((broken["label"], broken["slots"], broken["startedAt"], broken["expectedEnd"]),
+                         ("unreadable claim broken", 3, None, None))
+        self.assertEqual((len(long["label"]), len(read["overrides"][0]["why"])), (render.MACHINE_TEXT, render.MACHINE_TEXT))
+        self.assertEqual((read["load"], read["cores"], read["swapUsedBytes"], read["limits"]), (None, None, None, None))
+
+    def test_the_page_carries_the_block_and_no_block_changes_no_byte_of_it(self) -> None:
+        (self.root / "shop").mkdir()
+        repository = Repository(self.root / "shop", {"spec": views_common.CONFIG_SPEC})
+        document = {"state": {}, "journal": []}
+        plain = repository.render(document).stdout.decode()
+        self.assertNotIn('id="delivery-machine"', plain)
+        claim = self.claim("suite </script>", 1, 1, delivery="APP-10")
+        drawn = repository.render(document).stdout.decode()
+        self.assertEqual([each["label"] for each in block(drawn, "delivery-machine")["running"]], ["suite </script>"])
+        claim.release()
+        self.assertEqual(repository.render(document).stdout.decode(), plain)
 
 
 class ViewerSeatTests(unittest.TestCase):

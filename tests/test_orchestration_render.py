@@ -26,6 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
+from typing import Callable
 from unittest import mock
 
 import agent_skills
@@ -3976,6 +3977,260 @@ class MachineSectionTests(unittest.TestCase):
         markup = self.machine_markup(page)
         self.assertIsNotNone(markup)
         self.assertIn("lead-suite", markup)
+
+    def test_a_lock_that_can_t_be_opened_is_not_called_a_held_one(self) -> None:
+        self.claim(1, "suite")
+        lock = self.folder / machine.LEDGER_LOCK
+        lock.unlink(missing_ok=True)
+        lock.mkdir()
+        reading = render_state.machine_view()
+        self.assertEqual(set(reading), {"name", "unavailable"})
+        self.assertNotIn(render_state.LEDGER_BUSY, reading["unavailable"])
+
+    def test_a_ledger_another_process_holds_is_unavailable_after_one_try(self) -> None:
+        self.claim(2, "lead-suite", delivery="V26-3689")
+        holder = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import machine, pathlib\n"
+             "with machine.Ledger(pathlib.Path(sys.argv[2])).locked():\n print('held', flush=True); sys.stdin.read()",
+             str(SCRIPTS), str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait, 10)
+        self.addCleanup(holder.stdin.close)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        # A second try would sleep first: with none allowed, only a reading that tries once returns.
+        with mock.patch.object(time, "sleep", side_effect=AssertionError("the reading waited for the lock")):
+            reading = render_state.machine_view()
+            markdown, page = self.views()
+        self.assertEqual(reading["unavailable"], render_state.LEDGER_BUSY)
+        self.assertNotIn("running", reading)
+        for view in (markdown, page):
+            self.assertIn(f"The machine ledger is unavailable: {render_state.LEDGER_BUSY}", view)
+        holder.stdin.close()
+        holder.wait(10)
+        self.assertEqual([claim["label"] for claim in render_state.machine_view()["running"]], ["lead-suite"])
+
+    def test_a_ledger_that_breaks_its_reader_is_unavailable_and_never_stops_a_view(self) -> None:
+        self.claim(2, "lead-suite")
+        # A line of the history that is JSON and no entry.
+        (self.folder / "history.jsonl").write_text("7\n", encoding="utf-8")
+        markdown, _ = self.views()
+        self.assertIn("The machine ledger is unavailable: it can't be read", markdown)
+
+    def test_the_reading_names_the_machine_and_starts_no_process_but_the_swap_reading(self) -> None:
+        self.claim(2, "lead-suite")
+        with mock.patch.object(socket, "gethostname", return_value="Olorin.local"), \
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a view started a process")):
+            self.assertEqual(render_state.machine_view()["name"], "Olorin")
+        with mock.patch.object(socket, "gethostname", side_effect=OSError("none")):
+            self.assertIsNone(render_state.machine_view()["name"])
+
+    def lease(self, state: Path, limits: object, **changes: object) -> None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        stamp = lambda seconds: (now + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        lease = {"pid": os.getpid(), "updatedAt": stamp(changes.pop("age", 0)), "limits": limits, **changes}
+        (state / "lead-wait.json").write_text(json.dumps(lease), encoding="utf-8")
+
+    def test_the_limits_are_those_a_live_wait_reports_and_none_without_one(self) -> None:
+        self.claim(2, "lead-suite")
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        said = {"loadMultiple": 2.0, "swapGrowthBytes": 4 * 2**30, "swapBaselineBytes": 14 * 2**30}
+        limits = lambda: render_state.machine_view(state).get("limits")
+        self.assertIsNone(limits(), "no lease")
+        self.lease(state, said)
+        self.assertEqual(limits(), {"load": 16.0, "swapBytes": 18 * 2**30})
+        self.assertIsNone(render_state.machine_view().get("limits"), "a reading for no record")
+        # A wait that couldn't read the swap has no baseline, so nothing says what its growth is measured from.
+        self.lease(state, {**said, "swapBaselineBytes": None})
+        self.assertEqual(limits(), {"load": 16.0})
+        for name, given in (("today's lease", None), ("not an object", [1]), ("no number", {"loadMultiple": "2"}),
+                            ("a flag", {"loadMultiple": True}), ("not finite", {"loadMultiple": float("inf")}),
+                            ("below zero", {"loadMultiple": -1})):
+            with self.subTest(name):
+                self.lease(state, given)
+                self.assertIsNone(limits())
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait(10)
+        for name, changes in (("180 seconds old", {"age": -180}), ("ahead of a refresh", {"age": 90}),
+                              ("its pid gone", {"pid": ended.pid}), ("no pid", {"pid": None})):
+            with self.subTest(name):
+                self.lease(state, said, **changes)
+                self.assertIsNone(limits())
+        self.lease(state, said, age=-170)
+        self.assertEqual(limits()["load"], 16.0)
+        (state / "lead-wait.json").write_text("{", encoding="utf-8")
+        self.assertIsNone(limits())
+
+
+class LedgerWatchTests(unittest.TestCase):
+    """The live view's watch on the ledger's claim files, against a ledger of this test's own."""
+
+    def setUp(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.folder, self.state_dir = root / "machine", root / "state"
+        self.enterContext(mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(self.folder)}))
+        self.ledger = machine.Ledger(self.folder)
+        state_tool(self.state_dir, "init", "--headline", "Ledger watch")
+
+    def claim(self, label: str = "suite") -> object:
+        claim = self.ledger.request("run", label, label=label, slots=1, now_why="a test's own")
+        self.addCleanup(claim.release)
+        return claim
+
+    def paced(self) -> tuple[object, list[float], Callable[[float], None]]:
+        """A view whose clock the test moves, the times it drew, and a run of its watch for so many seconds."""
+        view, now, drawn = render_state.LiveView(self.state_dir, None), [1000.0], []
+        view.clock = lambda: now[0]
+        self.enterContext(mock.patch.object(render_state, "render", lambda *args, **kwargs: drawn.append(now[0])))
+        self.seen = None
+
+        def pass_time(seconds: float, each: Callable[[], None] = lambda: None) -> None:
+            for _ in range(int(seconds / render_state.LIVE_POLL_SECONDS)):
+                each()
+                self.seen = view.look(self.seen)
+                now[0] += render_state.LIVE_POLL_SECONDS
+        return view, drawn, pass_time
+
+    def test_a_claim_that_starts_ends_or_dies_redraws_and_tells_the_page_within_ten_seconds(self) -> None:
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        self.assertEqual(drawn, [1000.0])
+        claim = None
+        for name, move in (("starts", lambda: self.claim()), ("ends", lambda: claim.release()),
+                           ("starts again", lambda: self.claim("again")),
+                           # Killed, a holder leaves its file as it was, with nobody holding its lock.
+                           ("dies", lambda: claim._stack.close())):
+            with self.subTest(name):
+                draws, told, began = len(drawn), view.runs_generation, view.clock()
+                claim = move() or claim
+                pass_time(10)
+                self.assertEqual((len(drawn), view.runs_generation), (draws + 1, told + 1))
+                self.assertLessEqual(drawn[-1] - began, render_state.LEDGER_PACE_SECONDS + render_state.LIVE_POLL_SECONDS)
+        # The record never moved, so no page was sent it again.
+        self.assertEqual(view.generation, 1)
+
+    def test_a_changed_capacity_and_a_wait_that_goes_live_or_ends_redraw_too(self) -> None:
+        self.claim()
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        lease = self.state_dir / "lead-wait.json"
+
+        def write_lease(**changes) -> None:
+            lease.write_text(json.dumps({"pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "limits": {"loadMultiple": 2.0}, **changes}),
+                             encoding="utf-8")
+        for name, move, draws in (("capacity", lambda: self.ledger.set_capacity(3, "a test's own"), 1), ("live", write_lease, 1),
+                                  # The wait stamps its lease as it goes: with the same limits, nothing to draw moved.
+                                  ("stamped", lambda: write_lease(note="again"), 0),
+                                  ("other limits", lambda: write_lease(limits={"loadMultiple": 3.0}), 1),
+                                  ("ended", lease.unlink, 1)):
+            with self.subTest(name):
+                before = len(drawn)
+                move()
+                pass_time(10)
+                self.assertEqual(len(drawn) - before, draws)
+
+    def test_a_look_for_another_reason_keeps_the_ledger_s_pace(self) -> None:
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        pass_time(5)
+        self.claim()
+        pass_time(render_state.LIVE_POLL_SECONDS)
+        self.assertEqual(len(drawn), 2)
+        # The record's file is touched with nothing changed in it, as the ledger moves inside the pace.
+        self.claim("inside the pace")
+        os.utime(self.state_dir / "state.json", (1, 1))
+        with mock.patch.object(view, "refresh", wraps=view.refresh) as refreshed:
+            pass_time(1)
+            self.assertTrue(refreshed.called)
+        self.assertEqual(len(drawn), 2)
+        pass_time(5)
+        self.assertEqual(len(drawn), 3)
+
+    def test_a_record_that_quotes_a_busy_ledger_is_not_one(self) -> None:
+        said = render_state.machine_lines({"unavailable": render_state.LEDGER_BUSY})[0]
+        section = render_state.machine_markup({"unavailable": render_state.LEDGER_BUSY})
+        for text in (said, section, "\n".join(render_state.machine_markdown({"unavailable": render_state.LEDGER_BUSY})),
+                     f'id="delivery-machine">{{"name":"x","unavailable":"{render_state.LEDGER_BUSY}"}}</script>'):
+            state_tool(self.state_dir, "journal", "--kind", "decision.recorded", "--text", text, "--why", text)
+        self.claim()
+        view = render_state.LiveView(self.state_dir, None)
+        view.look(None)
+        self.assertIn(render_state.LEDGER_BUSY, (self.state_dir / "delivery.html").read_text(encoding="utf-8"))
+        self.assertIn(render_state.LEDGER_BUSY, (self.state_dir / "delivery.md").read_text(encoding="utf-8"))
+        self.assertFalse(view.drew_a_busy_ledger())
+        with self.ledger.locked():
+            render_state.LiveView(self.state_dir, None).look(None)
+        self.assertTrue(view.drew_a_busy_ledger())
+
+    def test_a_burst_of_claims_redraws_at_most_once_every_five_seconds_and_a_record_s_change_at_once(self) -> None:
+        self.assertEqual(render_state.LEDGER_PACE_SECONDS, 5.0)
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        held = []
+
+        def churn() -> None:
+            # Every look finds another claim: one starts as the last ends.
+            held.append(self.claim())
+            if len(held) > 1:
+                held[-2].release()
+        pass_time(30, churn)
+        gaps = [later - earlier for earlier, later in zip(drawn, drawn[1:])]
+        self.assertGreaterEqual(len(gaps), 5)
+        self.assertTrue(all(5.0 <= gap <= 5.5 for gap in gaps), gaps)
+        # Inside the pace, a change of the record is drawn at the next look.
+        state_tool(self.state_dir, "journal", "--kind", "decision.recorded", "--text", "Inside the pace", "--why", "A test.")
+        draws = len(drawn)
+        pass_time(render_state.LIVE_POLL_SECONDS)
+        self.assertEqual(len(drawn), draws + 1)
+
+    def test_with_no_record_a_claim_draws_nothing_and_is_looked_at_once_a_pace(self) -> None:
+        shutil.rmtree(self.state_dir)
+        view, drawn, pass_time = self.paced()
+        pass_time(1)
+        self.assertEqual(drawn, [1000.0])
+        self.claim()
+        with mock.patch.object(view, "refresh", wraps=view.refresh) as refreshed:
+            pass_time(20)
+        self.assertEqual((drawn, view.runs_generation), ([1000.0], 0))
+        self.assertLessEqual(refreshed.call_count, 1)
+
+    def test_a_view_drawn_while_the_ledger_was_held_is_drawn_again_once_it_is_free(self) -> None:
+        self.claim()
+        view, now = render_state.LiveView(self.state_dir, None), [1000.0]
+        view.clock = lambda: now[0]
+        page = lambda: (self.state_dir / "delivery.html").read_text(encoding="utf-8")
+        with self.ledger.locked():
+            seen = view.look(None)
+        self.assertIn(render_state.LEDGER_BUSY, page())
+        seen = view.look(seen)
+        self.assertIn(render_state.LEDGER_BUSY, page(), "not before the pace allows")
+        now[0] += 5
+        seen = view.look(seen)
+        self.assertNotIn(render_state.LEDGER_BUSY, page())
+        self.assertIn("suite", page())
+        with mock.patch.object(render_state, "render", side_effect=AssertionError("drawn again for nothing")):
+            now[0] += 60
+            view.look(seen)
+
+    def test_an_open_page_is_told_over_its_stream(self) -> None:
+        self.enterContext(mock.patch.object(render_state, "LEDGER_PACE_SECONDS", 0.2))
+        view = render_state.LiveView(self.state_dir, None)
+        view.refresh()
+        server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
+        for target, options in ((server.serve_forever, {"poll_interval": 0.05}), (view.watch, {})):
+            threading.Thread(target=target, kwargs=options, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.stop)
+        client = LiveClient(f"http://127.0.0.1:{server.server_address[1]}")
+        self.addCleanup(client.close)
+        client.listen()
+        self.assertIsNotNone(client.wait_for(lambda doc: True))
+        self.claim("told")
+        deadline = time.monotonic() + 10
+        while not client.runs and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(client.runs, "the page was never told")
+        self.assertIn("told", (self.state_dir / "delivery.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

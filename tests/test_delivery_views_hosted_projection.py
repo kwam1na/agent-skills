@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -889,6 +890,23 @@ class ProjectionTests(unittest.TestCase):
         for key, element in [('document', 'delivery-state'), ('runs', 'delivery-runs'), ('reviews', 'delivery-reviews'),
                              ('links', 'delivery-links'), ('needs', 'delivery-needs'), ('files', 'delivery-files')]:
             self.assertEqual(local[key], block(page, element))
+
+    def test_the_machine_the_local_page_draws_never_reaches_the_hosted_cut(self):
+        views = render.state_views()
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'machine'
+        self.enterContext(mock.patch.dict(os.environ, {'AGENT_SKILLS_MACHINE_DIR': str(folder)}))
+        self.enterContext(mock.patch.object(views, '_machine_name', return_value='planted-host'))
+        ledger = views._machine_module().Ledger(folder)
+        claim = ledger.request('run', 'planted-subject', label='planted-label', slots=1,
+                               repository='/planted/path/planted-repository/.git', delivery='PLANTED-1',
+                               story='PLANTED-2', now_why='planted-reason')
+        self.addCleanup(claim.release)
+        local = json.dumps(render.read_machine_block(folder.parent))
+        for planted in ('planted-host', 'planted-label', 'planted-repository', 'PLANTED-1', 'planted-reason'):
+            self.assertIn(planted, local, 'the local page draws it')
+        cut = json.dumps(project_full())
+        self.assertNotIn('planted', cut.lower())
+        self.assertNotIn('"machine"', cut)
 
     def test_the_full_record_publishes_its_story_facts_paths_evidence_and_integration(self):
         value = project_full()
