@@ -20,12 +20,12 @@
         "c": 15
       },
       "seconds": {
-        "today": 2.2,
-        "a strict": 3.7,
-        "a": 3.8,
-        "b strict": 3.8,
-        "b": 3.8,
-        "c": 3.3
+        "today": 2.3,
+        "a strict": 3.8,
+        "a": 3.9,
+        "b strict": 3.9,
+        "b": 4.0,
+        "c": 3.5
       },
       "overMatched": 3,
       "today": [
@@ -266,10 +266,10 @@
       },
       "seconds": {
         "today": 1.6,
-        "a strict": 2.5,
+        "a strict": 2.4,
         "a": 2.4,
-        "b strict": 2.3,
-        "b": 2.4,
+        "b strict": 2.4,
+        "b": 2.3,
         "c": 2.1
       },
       "overMatched": 1,
@@ -455,10 +455,10 @@
       "seconds": {
         "today": 1.0,
         "a strict": 1.3,
-        "a": 1.3,
-        "b strict": 1.3,
+        "a": 1.4,
+        "b strict": 1.4,
         "b": 1.4,
-        "c": 1.4
+        "c": 1.3
       },
       "overMatched": 0,
       "today": [
@@ -488,11 +488,11 @@
         "tests.test_own_deliveries": "runs the \"doctor\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_own_deliveries.py line 102)",
         "tests.test_round_brief_template_corpus": "patches git, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_round_brief_template_corpus.py line 1057)",
         "tests.test_run_delivery": "reads the source for run, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery.py line 64)",
-        "tests.test_run_delivery_hooks": "runs the \"push\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_hooks.py line 75)",
+        "tests.test_run_delivery_hooks": "runs the \"lead-init\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_hooks.py line 76)",
         "tests.test_run_delivery_hosted": "names TERMINAL, which the story changes in skills/delivery-views/scripts/hosted.py (tests/test_run_delivery_hosted.py line 58)",
         "tests.test_run_delivery_peers": "names in a program it runs Config, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_peers.py line 45)",
         "tests.test_run_delivery_plan_review": "runs the \"push\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_plan_review.py line 251)",
-        "tests.test_run_delivery_pr_review": "runs the \"push\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_pr_review.py line 119)",
+        "tests.test_run_delivery_pr_review": "runs the \"lead-init\" command, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_pr_review.py line 120)",
         "tests.test_run_delivery_supervisor": "names in a program it runs Config, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_supervisor.py line 3821)",
         "tests.test_run_delivery_tracker": "names lane_start, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_tracker.py line 719)"
       },
@@ -574,12 +574,12 @@
         "c": 13
       },
       "seconds": {
-        "today": 1.2,
+        "today": 1.3,
         "a strict": 1.7,
-        "a": 1.7,
+        "a": 1.8,
         "b strict": 1.7,
         "b": 1.7,
-        "c": 1.7
+        "c": 1.6
       },
       "overMatched": 0,
       "today": [
@@ -764,12 +764,12 @@
         "c": 12
       },
       "seconds": {
-        "today": 1.4,
-        "a strict": 1.7,
-        "a": 1.7,
-        "b strict": 1.7,
+        "today": 1.5,
+        "a strict": 1.8,
+        "a": 1.8,
+        "b strict": 1.8,
         "b": 1.8,
-        "c": 1.6
+        "c": 1.7
       },
       "overMatched": 1,
       "today": [
@@ -927,10 +927,10 @@
       "seconds": {
         "today": 3.7,
         "a strict": 5.0,
-        "a": 5.1,
-        "b strict": 5.2,
-        "b": 5.2,
-        "c": 4.1
+        "a": 5.0,
+        "b strict": 5.1,
+        "b": 5.0,
+        "c": 4.0
       },
       "overMatched": 12,
       "today": [
@@ -1075,6 +1075,7 @@
       "single": {
         "import": [],
         "name": [
+          "tests.test_delivery_posture_vectors",
           "tests.test_delivery_views_hosted_projection"
         ],
         "patch": [],
@@ -1128,7 +1129,7 @@
         "a": 64,
         "b strict": 63,
         "b": 64,
-        "c": 56
+        "c": 55
       },
       "callers": {
         "today": 56,
@@ -1136,15 +1137,15 @@
         "a": 47,
         "b strict": 43,
         "b": 45,
-        "c": 34
+        "c": 33
       },
       "seconds": {
         "today": 3.2,
         "a strict": 4.5,
         "a": 4.5,
-        "b strict": 4.5,
-        "b": 4.4,
-        "c": 4.0
+        "b strict": 4.4,
+        "b": 4.3,
+        "c": 3.8
       },
       "overMatched": 3,
       "today": [
@@ -1234,7 +1235,7 @@
         "tests.test_orchestration_state": "names journal_errors, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_orchestration_state.py line 4356)",
         "tests.test_own_deliveries": "runs the \"init\" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_own_deliveries.py line 517)",
         "tests.test_planning_record": "names ingest, which the story changes in skills/orchestrate-work/scripts/collab.py (tests/test_planning_record.py line 462)",
-        "tests.test_region_claims": "runs the \"init\" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_region_claims.py line 41)",
+        "tests.test_region_claims": "runs the \"patch\" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_region_claims.py line 595)",
         "tests.test_review_orchestration": "names model, which the story changes in skills/run-delivery/scripts/decisions.py (tests/test_review_orchestration.py line 292)",
         "tests.test_round_brief_template_corpus": "patches plan_review_dir, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_round_brief_template_corpus.py line 1280)",
         "tests.test_run_delivery": "names journal_errors, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery.py line 19012)",
@@ -1242,7 +1243,7 @@
         "tests.test_run_delivery_hosted": "names start_hosted, which the story changes in skills/run-delivery/scripts/run_delivery.py (tests/test_run_delivery_hosted.py line 253)",
         "tests.test_run_delivery_messaging": "names PRIVATE_REPLY, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_messaging.py line 1787)",
         "tests.test_run_delivery_peers": "names journal_errors, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_peers.py line 483)",
-        "tests.test_run_delivery_plan_preview": "runs the \"init\" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_plan_preview.py line 1849)",
+        "tests.test_run_delivery_plan_preview": "runs the \"init\" command, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_plan_preview.py line 2399)",
         "tests.test_run_delivery_pr_review": "patches account, which the story changes in skills/run-delivery/scripts/decisions.py (tests/test_run_delivery_pr_review.py line 344)",
         "tests.test_run_delivery_questions": "names append_journal, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_questions.py line 58)",
         "tests.test_run_delivery_supervisor": "names journal_errors, which the story changes in skills/orchestrate-work/scripts/delivery_state.py (tests/test_run_delivery_supervisor.py line 53)",
@@ -1300,6 +1301,7 @@
           "tests.test_program_hub_docs",
           "tests.test_program_state",
           "tests.test_readme",
+          "tests.test_region_claims",
           "tests.test_siblings",
           "tests.test_waits"
         ]
@@ -1312,6 +1314,7 @@
           "tests.test_delivery_views_render",
           "tests.test_lane_rows",
           "tests.test_narrator",
+          "tests.test_planning_record",
           "tests.test_siblings"
         ],
         "patch": [
@@ -1339,6 +1342,7 @@
           "tests.test_lead_add_lane",
           "tests.test_lead_plan_changes",
           "tests.test_merge_queue",
+          "tests.test_region_claims",
           "tests.test_siblings",
           "tests.test_waits"
         ]
@@ -1361,6 +1365,7 @@
         "tests.test_narrator",
         "tests.test_orchestration_adopter",
         "tests.test_orchestration_render",
+        "tests.test_planning_record",
         "tests.test_program_hub_docs",
         "tests.test_program_state",
         "tests.test_readme",
@@ -1392,10 +1397,10 @@
       },
       "seconds": {
         "today": 0.3,
-        "a strict": 1.2,
+        "a strict": 1.3,
         "a": 1.2,
         "b strict": 1.2,
-        "b": 1.3,
+        "b": 1.2,
         "c": 0.3
       },
       "overMatched": 0,
@@ -1531,11 +1536,11 @@
       },
       "seconds": {
         "today": 1.6,
-        "a strict": 2.8,
-        "a": 2.7,
-        "b strict": 2.7,
+        "a strict": 2.7,
+        "a": 2.8,
+        "b strict": 2.8,
         "b": 2.8,
-        "c": 2.5
+        "c": 2.7
       },
       "overMatched": 0,
       "today": [
@@ -1690,12 +1695,12 @@
         "c": 7
       },
       "seconds": {
-        "today": 1.8,
-        "a strict": 3.0,
-        "a": 2.9,
-        "b strict": 2.8,
-        "b": 2.7,
-        "c": 2.7
+        "today": 1.7,
+        "a strict": 2.8,
+        "a": 2.8,
+        "b strict": 2.9,
+        "b": 3.0,
+        "c": 2.8
       },
       "overMatched": 0,
       "today": [
@@ -1828,8 +1833,8 @@
         "c": 6
       },
       "seconds": {
-        "today": 1.9,
-        "a strict": 2.6,
+        "today": 1.7,
+        "a strict": 2.4,
         "a": 2.5,
         "b strict": 2.5,
         "b": 2.5,
@@ -1928,7 +1933,7 @@
         "c": 3
       },
       "seconds": {
-        "today": 1.6,
+        "today": 1.7,
         "a strict": 2.5,
         "a": 2.5,
         "b strict": 2.5,
@@ -2047,12 +2052,12 @@
         "c": 2
       },
       "seconds": {
-        "today": 1.7,
-        "a strict": 2.4,
-        "a": 2.4,
-        "b strict": 2.4,
-        "b": 2.4,
-        "c": 2.1
+        "today": 1.5,
+        "a strict": 2.3,
+        "a": 2.3,
+        "b strict": 2.3,
+        "b": 2.3,
+        "c": 2.0
       },
       "overMatched": 0,
       "today": [
@@ -2128,12 +2133,12 @@
         "c": 3
       },
       "seconds": {
-        "today": 1.7,
-        "a strict": 2.5,
-        "a": 2.5,
-        "b strict": 2.5,
-        "b": 2.5,
-        "c": 2.2
+        "today": 1.5,
+        "a strict": 2.4,
+        "a": 2.4,
+        "b strict": 2.4,
+        "b": 2.4,
+        "c": 2.1
       },
       "overMatched": 0,
       "today": [
@@ -2256,10 +2261,10 @@
         "c": 4
       },
       "seconds": {
-        "today": 2.2,
+        "today": 2.1,
         "a strict": 3.1,
         "a": 3.1,
-        "b strict": 3.2,
+        "b strict": 3.1,
         "b": 3.1,
         "c": 3.0
       },
@@ -2347,12 +2352,12 @@
         "c": 4
       },
       "seconds": {
-        "today": 1.7,
-        "a strict": 2.7,
-        "a": 2.7,
-        "b strict": 2.7,
-        "b": 2.7,
-        "c": 2.6
+        "today": 1.5,
+        "a strict": 2.6,
+        "a": 2.6,
+        "b strict": 2.6,
+        "b": 2.5,
+        "c": 2.5
       },
       "overMatched": 0,
       "today": [
@@ -2412,12 +2417,12 @@
         "c": 1
       },
       "seconds": {
-        "today": 1.8,
-        "a strict": 2.7,
-        "a": 2.7,
-        "b strict": 2.7,
-        "b": 2.7,
-        "c": 2.5
+        "today": 1.6,
+        "a strict": 2.6,
+        "a": 2.6,
+        "b strict": 2.6,
+        "b": 2.6,
+        "c": 2.4
       },
       "overMatched": 0,
       "today": [
@@ -2486,10 +2491,10 @@
         "c": 1
       },
       "seconds": {
-        "today": 1.7,
-        "a strict": 2.8,
-        "a": 2.8,
-        "b strict": 2.6,
+        "today": 1.8,
+        "a strict": 2.7,
+        "a": 2.7,
+        "b strict": 2.7,
         "b": 2.6,
         "c": 2.4
       },
@@ -2555,11 +2560,11 @@
       },
       "seconds": {
         "today": 1.7,
-        "a strict": 2.9,
-        "a": 2.9,
-        "b strict": 2.9,
-        "b": 2.7,
-        "c": 2.7
+        "a strict": 2.7,
+        "a": 2.7,
+        "b strict": 2.8,
+        "b": 2.8,
+        "c": 2.6
       },
       "overMatched": 0,
       "today": [
@@ -2626,11 +2631,11 @@
         "c": 2
       },
       "seconds": {
-        "today": 1.5,
-        "a strict": 2.3,
-        "a": 2.3,
-        "b strict": 2.4,
-        "b": 2.4,
+        "today": 1.6,
+        "a strict": 2.2,
+        "a": 2.2,
+        "b strict": 2.3,
+        "b": 2.3,
         "c": 2.2
       },
       "overMatched": 0,
@@ -2706,7 +2711,7 @@
         "today": 0.3,
         "a strict": 1.8,
         "a": 1.8,
-        "b strict": 1.7,
+        "b strict": 1.8,
         "b": 1.7,
         "c": 1.7
       },
@@ -2837,12 +2842,12 @@
         "c": 1
       },
       "seconds": {
-        "today": 1.5,
+        "today": 1.6,
         "a strict": 2.3,
-        "a": 2.3,
+        "a": 2.2,
         "b strict": 2.2,
-        "b": 2.2,
-        "c": 2.2
+        "b": 2.3,
+        "c": 2.1
       },
       "overMatched": 0,
       "today": [
@@ -4283,83 +4288,37 @@
   "forms": {
     "a strict": {},
     "a": {
-      "string given to self.assertEqual": [
-        "V26-4245 tests.test_release_integration: gh line 250",
-        "V26-3527 tests.test_release_integration: git line 163",
-        "V26-4240 tests.test_release_integration: node line 249"
-      ],
-      "local variable": [
-        "V26-4245 tests.test_lane_rows: rows line 775",
-        "V26-4245 tests.test_collab_scopes: ready line 85",
-        "V26-4245 tests.test_program_view: rows line 211",
-        "V26-3527 tests.test_lead_wait: state_tool line 39",
-        "V26-3616 tests.test_lead_add_lane: rows line 252",
-        "V26-4240 tests.test_release_integration: node line 265",
-        "V26-4345 tests.test_program_hub_docs: sys line 14",
-        "V26-4345 tests.test_program_state: sys line 28",
-        "V26-4096 tests.test_run_delivery: watch line 20587",
-        "V26-4384 tests.test_run_delivery: close_out line 17760"
-      ],
-      "attribute of another object": [
-        "V26-4245 tests.test_lane_rows: handoff line 186",
-        "V26-3527 tests.test_release_integration: run line 240",
-        "V26-3527 tests.test_profile_inventory: run line 59",
-        "V26-3527 tests.test_lead_wait: run line 55",
-        "V26-3741 tests.test_lane_rows: handoff line 186",
-        "V26-4412 tests.test_program_view: member_slug line 287"
-      ],
       "part of a longer string": [
-        "V26-4245 tests.test_lane_rows: forge line 262",
-        "V26-4245 tests.test_run_delivery_plan_review: ready line 332",
         "V26-4245 tests.test_program_view: rows line 44",
         "V26-4245 tests.test_linear_profile: handoff line 134",
-        "V26-4326 tests.test_run_delivery_gaps: handoff line 284",
+        "V26-4245 tests.test_run_delivery_plan_review: ready line 332",
+        "V26-4245 tests.test_lane_rows: forge line 262",
         "V26-4326 tests.test_linear_profile: handoff line 134",
+        "V26-4326 tests.test_run_delivery_gaps: handoff line 284",
         "V26-3527 tests.test_release_integration: run line 148",
-        "V26-3527 tests.test_profile_inventory: run line 39",
         "V26-3527 tests.test_lead_wait: run line 24",
-        "V26-3741 tests.test_lane_rows: handoff line 781",
+        "V26-3527 tests.test_profile_inventory: run line 39",
         "V26-3741 tests.test_linear_profile: handoff line 134",
+        "V26-3741 tests.test_lane_rows: handoff line 781",
         "V26-4240 tests.test_release_integration: knowledge line 48",
-        "V26-4240 tests.test_profile_inventory: knowledge line 22",
         "V26-4240 tests.test_orchestration_state: serve line 3882",
+        "V26-4240 tests.test_profile_inventory: knowledge line 22",
+        "V26-4345 tests.test_readme: checked line 74",
+        "V26-4345 tests.test_messaging_adapters: checked line 499",
         "V26-4345 tests.test_messaging_contract: markers line 338",
+        "V26-4345 tests.test_compound_learning_corpus: decision line 46",
         "V26-4345 tests.test_program_hub_docs: read line 91",
         "V26-4345 tests.test_program_state: question line 70",
-        "V26-4345 tests.test_messaging_adapters: checked line 499",
-        "V26-4345 tests.test_readme: checked line 74",
-        "V26-4345 tests.test_compound_learning_corpus: decision line 46",
         "V26-4213 tests.test_lead_add_lane: joins line 228",
-        "V26-4096 tests.test_run_delivery: watch line 18522",
-        "V26-4096 tests.test_orchestration_render: watch line 3286"
-      ],
-      "string in a Dict": [
-        "V26-4245 tests.test_lane_rows: forge line 263",
-        "V26-4245 tests.test_program_view: rows line 690",
-        "V26-3527 tests.test_lead_wait: lanes line 66",
-        "V26-4345 tests.test_messaging_contract: markers line 256",
-        "V26-4345 tests.test_program_state: question line 70",
-        "V26-4345 tests.test_messaging_adapters: markers line 75"
-      ],
-      "comment": [
-        "V26-4245 tests.test_lane_rows: rows line 571",
-        "V26-4245 tests.test_program_view: forge line 82",
-        "V26-4245 tests.test_planning_record: rows line 383",
-        "V26-4240 tests.test_release_integration: knowledge line 46",
-        "V26-4240 tests.test_profile_inventory: knowledge line 25",
-        "V26-4240 tests.test_orchestration_state: serve line 6309",
-        "V26-4345 tests.test_program_hub_docs: decision line 87",
-        "V26-4345 tests.test_program_state: ship line 84",
-        "V26-4213 tests.test_collab_partitions: joins line 1145",
-        "V26-4096 tests.test_run_delivery: watch line 20585",
-        "V26-4096 tests.test_orchestration_render: watch line 1990"
+        "V26-4096 tests.test_orchestration_render: watch line 3286",
+        "V26-4096 tests.test_run_delivery: watch line 18522"
       ],
       "argument or keyword": [
-        "V26-4245 tests.test_collab_scopes: ready line 80",
         "V26-4245 tests.test_program_view: rows line 102",
+        "V26-4245 tests.test_collab_scopes: ready line 80",
         "V26-3527 tests.test_release_integration: text line 240",
-        "V26-3527 tests.test_profile_inventory: text line 64",
         "V26-3527 tests.test_lead_wait: lanes line 64",
+        "V26-3527 tests.test_profile_inventory: text line 64",
         "V26-4240 tests.test_release_integration: node line 264",
         "V26-4345 tests.test_program_state: read line 38"
       ],
@@ -4368,15 +4327,61 @@
         "V26-4245 tests.test_plan_sync: forge line 1",
         "V26-3527 tests.test_lead_wait: run line 255",
         "V26-4240 tests.test_orchestration_state: serve line 3289",
+        "V26-4345 tests.test_messaging_adapters: checked line 1",
         "V26-4345 tests.test_program_hub_docs: read line 1",
-        "V26-4345 tests.test_program_state: read line 209",
-        "V26-4345 tests.test_messaging_adapters: checked line 1"
+        "V26-4345 tests.test_program_state: read line 209"
+      ],
+      "local variable": [
+        "V26-4245 tests.test_program_view: rows line 211",
+        "V26-4245 tests.test_collab_scopes: ready line 85",
+        "V26-4245 tests.test_lane_rows: rows line 775",
+        "V26-3527 tests.test_lead_wait: state_tool line 39",
+        "V26-3616 tests.test_lead_add_lane: rows line 252",
+        "V26-4240 tests.test_release_integration: node line 265",
+        "V26-4345 tests.test_program_hub_docs: sys line 14",
+        "V26-4345 tests.test_program_state: sys line 28",
+        "V26-4096 tests.test_run_delivery: watch line 20587",
+        "V26-4384 tests.test_run_delivery: close_out line 17760"
+      ],
+      "string in a Dict": [
+        "V26-4245 tests.test_program_view: rows line 690",
+        "V26-4245 tests.test_lane_rows: forge line 263",
+        "V26-3527 tests.test_lead_wait: lanes line 66",
+        "V26-4345 tests.test_messaging_adapters: markers line 75",
+        "V26-4345 tests.test_messaging_contract: markers line 256",
+        "V26-4345 tests.test_program_state: question line 70"
+      ],
+      "comment": [
+        "V26-4245 tests.test_program_view: forge line 82",
+        "V26-4245 tests.test_planning_record: rows line 383",
+        "V26-4245 tests.test_lane_rows: rows line 571",
+        "V26-4240 tests.test_release_integration: knowledge line 46",
+        "V26-4240 tests.test_orchestration_state: serve line 6309",
+        "V26-4240 tests.test_profile_inventory: knowledge line 25",
+        "V26-4345 tests.test_program_hub_docs: decision line 87",
+        "V26-4345 tests.test_program_state: ship line 84",
+        "V26-4213 tests.test_collab_partitions: joins line 1145",
+        "V26-4096 tests.test_orchestration_render: watch line 1990",
+        "V26-4096 tests.test_run_delivery: watch line 20585"
+      ],
+      "string given to self.assertEqual": [
+        "V26-4245 tests.test_release_integration: gh line 250",
+        "V26-3527 tests.test_release_integration: git line 163",
+        "V26-4240 tests.test_release_integration: node line 249"
+      ],
+      "attribute of another object": [
+        "V26-4245 tests.test_lane_rows: handoff line 186",
+        "V26-3527 tests.test_release_integration: run line 240",
+        "V26-3527 tests.test_lead_wait: run line 55",
+        "V26-3527 tests.test_profile_inventory: run line 59",
+        "V26-3741 tests.test_lane_rows: handoff line 186",
+        "V26-4412 tests.test_program_view: member_slug line 287"
       ],
       "string in a Subscript": [
         "V26-3527 tests.test_lead_wait: lanes line 568",
+        "V26-4345 tests.test_messaging_adapters: markers line 201",
         "V26-4345 tests.test_messaging_contract: markers line 94",
-        "V26-4345 tests.test_program_state: rows line 510",
-        "V26-4345 tests.test_messaging_adapters: markers line 201"
+        "V26-4345 tests.test_program_state: rows line 510"
       ],
       "its own attribute": [
         "V26-3616 tests.test_region_grants: one_pass line 251",
@@ -4387,9 +4392,15 @@
       "string given to self.assertIn": [
         "V26-4240 tests.test_release_integration: harness line 350"
       ],
+      "string given to self.adapter": [
+        "V26-4345 tests.test_messaging_adapters: markers line 472"
+      ],
       "string given to self.ok": [
-        "V26-4345 tests.test_messaging_contract: markers line 92",
-        "V26-4345 tests.test_messaging_adapters: markers line 201"
+        "V26-4345 tests.test_messaging_adapters: markers line 201",
+        "V26-4345 tests.test_messaging_contract: markers line 92"
+      ],
+      "string given to discord_adapter.run": [
+        "V26-4345 tests.test_messaging_adapters: markers line 457"
       ],
       "string given to self.channel.run": [
         "V26-4345 tests.test_messaging_contract: markers line 248"
@@ -4401,12 +4412,6 @@
         "V26-4345 tests.test_program_hub_docs: sys line 8",
         "V26-4345 tests.test_program_state: sys line 13"
       ],
-      "string given to self.adapter": [
-        "V26-4345 tests.test_messaging_adapters: markers line 472"
-      ],
-      "string given to discord_adapter.run": [
-        "V26-4345 tests.test_messaging_adapters: markers line 457"
-      ],
       "its own definition": [
         "V26-4169 tests.test_region_claims: one_pass line 550",
         "V26-3861 tests.test_run_delivery_messaging: write_needs line 89"
@@ -4414,44 +4419,49 @@
     },
     "b strict": {},
     "b": {
-      "part of a longer string": [
-        "V26-4245 tests.test_run_delivery_gaps: handoff line 284",
-        "V26-4245 tests.test_program_state: ship line 855",
-        "V26-4245 tests.test_collab_colead: handoff line 64",
-        "V26-4326 tests.test_waits: merging line 271",
-        "V26-4326 tests.test_program_state: ship line 665",
-        "V26-3527 tests.test_delivery_posture_vectors: run line 31",
-        "V26-4240 tests.test_plan_sync: committed line 250"
-      ],
-      "string in a Subscript": [
-        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 419",
-        "V26-4245 tests.test_program_state: rows line 699"
-      ],
-      "string in a Dict": [
-        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 417",
-        "V26-4245 tests.test_program_state: \"handoff\" line 546",
-        "V26-4245 tests.test_lead_add_lane: \"start\" line 120",
-        "V26-4326 tests.test_waits: \"merged\" line 81",
-        "V26-4326 tests.test_program_state: \"handoff\" line 357",
-        "V26-4326 tests.test_run_delivery_plan_review: \"merged\" line 968"
-      ],
-      "string given to m.get": [
-        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 420"
-      ],
       "docstring": [
-        "V26-4245 tests.test_program_state: ship line 829",
         "V26-4245 tests.test_collab_colead: rows line 1",
+        "V26-4245 tests.test_program_state: ship line 829",
         "V26-4326 tests.test_waits: merging line 241",
         "V26-4326 tests.test_program_state: ship line 639",
         "V26-3527 tests.test_delivery_posture_vectors: git line 43",
         "V26-4240 tests.test_plan_sync: forge line 1"
       ],
+      "attribute of another object": [
+        "V26-4245 tests.test_collab_colead: handoff line 55",
+        "V26-4326 tests.test_waits: handoff line 391",
+        "V26-3527 tests.test_delivery_posture_vectors: run line 47"
+      ],
+      "string given to self.runner().run_command": [
+        "V26-4245 tests.test_collab_colead: \"run\" line 479"
+      ],
+      "part of a longer string": [
+        "V26-4245 tests.test_collab_colead: handoff line 64",
+        "V26-4245 tests.test_program_state: ship line 855",
+        "V26-4245 tests.test_run_delivery_gaps: handoff line 284",
+        "V26-4326 tests.test_waits: merging line 271",
+        "V26-4326 tests.test_program_state: ship line 665",
+        "V26-3527 tests.test_delivery_posture_vectors: run line 31",
+        "V26-4240 tests.test_plan_sync: committed line 250"
+      ],
       "local variable": [
-        "V26-4245 tests.test_program_state: rows line 870",
-        "V26-4245 tests.test_lead_add_lane: rows line 274"
+        "V26-4245 tests.test_lead_add_lane: rows line 274",
+        "V26-4245 tests.test_program_state: rows line 870"
+      ],
+      "string in a Dict": [
+        "V26-4245 tests.test_lead_add_lane: \"start\" line 120",
+        "V26-4245 tests.test_program_state: handoff line 546",
+        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 417",
+        "V26-4326 tests.test_waits: \"merged\" line 81",
+        "V26-4326 tests.test_run_delivery_plan_review: \"merged\" line 968",
+        "V26-4326 tests.test_program_state: handoff line 357"
       ],
       "its own attribute": [
         "V26-4245 tests.test_program_state: rows line 926"
+      ],
+      "string in a Subscript": [
+        "V26-4245 tests.test_program_state: rows line 699",
+        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 419"
       ],
       "argument or keyword": [
         "V26-4245 tests.test_program_state: rows line 997",
@@ -4463,16 +4473,11 @@
         "V26-3527 tests.test_delivery_posture_vectors: git line 28",
         "V26-4240 tests.test_plan_sync: committed line 557"
       ],
-      "attribute of another object": [
-        "V26-4245 tests.test_collab_colead: handoff line 55",
-        "V26-4326 tests.test_waits: handoff line 391",
-        "V26-3527 tests.test_delivery_posture_vectors: run line 47"
-      ],
-      "string given to self.runner().run_command": [
-        "V26-4245 tests.test_collab_colead: \"run\" line 479"
-      ],
       "string in a Compare": [
         "V26-4245 tests.test_run_delivery_tool_commits: \"run\" line 59"
+      ],
+      "string given to m.get": [
+        "V26-4245 tests.test_run_delivery_gaps: \"followup\" line 420"
       ],
       "string in a Assign": [
         "V26-4326 tests.test_waits: \"merged\" line 296"
@@ -4488,13 +4493,13 @@
         "V26-4326 tests.test_waits: \"merged\" line 1502"
       ],
       "string given to run_git": [
-        "V26-3527 tests.test_delivery_posture_vectors: config line 89"
+        "V26-3527 tests.test_delivery_posture_vectors: \"config\" line 89"
       ],
       "string in a BinOp": [
         "V26-3527 tests.test_delivery_posture_vectors: lanes line 395"
       ],
       "string given to self.record.tool": [
-        "V26-3741 tests.test_lead_wait: \"handoff\" line 191"
+        "V26-3741 tests.test_lead_wait: handoff line 191"
       ],
       "string given to git": [
         "V26-4240 tests.test_plan_sync: \"add\" line 108"

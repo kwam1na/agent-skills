@@ -8373,10 +8373,11 @@ class TestCode:
         """What a call does with what it is given: ("runs", stem) a source, ("patches",) or ("looks up",) a
         definition by its name."""
         last = last_name(call.func)
-        # A `main` handed over with its arguments, to a thread or an assertion, runs as a call of it does.
+        # A source's `main` handed over with its arguments, to a thread or an assertion, runs as a call of it does. One
+        # this can't place doesn't count here: it is most often a folder.
         handed = [value for value in [*call.args, *(keyword.value for keyword in call.keywords)]
                   if type(value) in (ast.Name, ast.Attribute)]
-        found = {fact for value in handed for fact in self.enters(path, value)}
+        found = {fact for value in handed for fact in self.enters(path, value) if fact[1] != "*"}
         if last.startswith("assert"):
             return found
         if last in self.PATCHES and self.patching(call):

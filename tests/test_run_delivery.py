@@ -22896,6 +22896,12 @@ class StoryProposalTests(unittest.TestCase):
                                "subprocess.run(['python3', 'tools/other.py', 'lead-assign'])\n"),
             "test_run_other_module": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
                                       "subprocess.run(['python3', '-m', 'tools.other', 'lead-assign'])\n"),
+            # A `main` handed over that isn't known to be the tool's is most often a folder.
+            "test_folder_called_main": ("import subprocess\nfrom tools import app\n\n\ndef test_it(fx):\n    app.main([])\n"
+                                        "    subprocess.run(['git', 'lead-assign'], cwd=fx.main)\n"),
+            "test_said_of_main": ("import unittest\nfrom tools import app\n\n\nclass Said(unittest.TestCase):\n"
+                                  "    def test_it(self):\n        app.main([])\n"
+                                  "        self.assertIn('lead-assign', self.fx.main)\n"),
             "test_another_s_option": ("import subprocess\nfrom tools import app\n\napp.main([])\n"
                                       "subprocess.run(['git', 'commit', '-m', 'said', 'app', 'lead-assign'])\n"),
             "test_inner_runs": ("from tools import app\n\n\ndef outer(said):\n    inner = lambda argv: app.main(argv)\n"
@@ -23005,6 +23011,9 @@ class StoryProposalTests(unittest.TestCase):
             "test_main_asserted": ("import unittest\nfrom tools import app\n\n\nclass Own(unittest.TestCase):\n"
                                    "    def test_it(self):\n"
                                    "        self.assertRaises(SystemExit, app.main, ['lead-assign'])\n", 7),
+            "test_main_by_name_asserted": ("import unittest\nfrom tools.app import main\n\n\nclass Own(unittest.TestCase):\n"
+                                           "    def test_it(self):\n"
+                                           "        self.assertRaises(SystemExit, main, ['lead-assign'])\n", 7),
             "test_main_in_a_thread": ("import threading\nfrom tools import app\n\n"
                                       "threading.Thread(target=app.main, args=(['lead-assign'],)).start()\n", 4),
             "test_main_partial": ("import functools\nfrom tools import app\n\n"
