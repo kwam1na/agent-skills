@@ -443,6 +443,10 @@
         {
           "id": "v26-4460-4",
           "text": "A member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this change reads right."
+        },
+        {
+          "id": "v26-4460-5",
+          "text": "A member with ship pull requests reads as it does today, In QA and waiting ones included."
         }
       ],
       "after": [
