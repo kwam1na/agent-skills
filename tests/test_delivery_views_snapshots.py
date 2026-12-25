@@ -2228,11 +2228,11 @@ ADL_TEXT = """# Admin data layer
 | 3 | [SHFT-7750](7750.md): Three | c | 2 | integration-SHFT-7691 |
 | 4 | Later | d | 3 | |
 """
-# The delivery-cost program's shape: four keyed lines, two title-only rows, and a line after the table's for the program
-# plan's own planning card, which is a member with no key.
+# The delivery-cost program's shape: four keyed lines, two title-only rows, and a line after the table's for another
+# plan's planning card, which is a member with no key.
 KEYLESS_ROWS = ADL_TEXT + "| 5 | [SHFT-7760](7760.md): Five | e | 3 | |\n| 6 | Last | f | 5 | |\n"
-KEYLESS_CLAIM = {"key": None, "plan": ADL_PLAN, "slug": "adl", "source": "card", "phase": "planning", "page": None,
-                 "path": "/hub/members/adl"}
+KEYLESS_CLAIM = {"key": None, "plan": "docs/plans/adl/later.md", "slug": "later", "source": "card", "phase": "planning",
+                 "page": None, "path": "/hub/members/later"}
 UNKEYED = """# Admin data layer
 
 ## Epics

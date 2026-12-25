@@ -682,9 +682,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
 def match_claims(rows: list[dict], claims: Iterable[dict], plan: str, warnings: list[str],
                  problems: list[dict]) -> tuple[dict[int, dict], list[dict]]:
     """Each claim matched to the row that names its key, else to the row that links its plan: {row: its claim}, and the
-    claims no row names, in the order given. A foreign claim, for another program, is matched to nothing, and is a
-    warning and a membership problem naming both plans, or, flagged `gone`, the program plan that is no longer there:
-    the row's delivery says it belongs elsewhere, so this program's membership isn't settled."""
+    claims no row names, in the order given. A claim with no key whose plan is the program plan itself, as the card its
+    preview publishes, is no member and is left out. A foreign claim, for another program, is matched to nothing, and
+    is a warning and a membership problem naming both plans, or, flagged `gone`, the program plan that is no longer
+    there: the row's delivery says it belongs elsewhere, so this program's membership isn't settled."""
     by_key = {row["key"]: row["row"] for row in rows if row["key"]}
     by_plan = {row["plan"]: row["row"] for row in rows if row["plan"]}
     claimed, unlisted = {}, []
@@ -700,10 +701,10 @@ def match_claims(rows: list[dict], claims: Iterable[dict], plan: str, warnings: 
                              "cause": said})
             continue
         number = by_key.get(claim.get("key")) or by_plan.get(claim.get("plan"))
-        if number is None:
-            unlisted.append(claim)
-        else:
+        if number is not None:
             claimed.setdefault(number, claim)
+        elif claim.get("key") or claim["plan"] != plan:  # the program plan's own planning card is no member
+            unlisted.append(claim)
     return claimed, unlisted
 
 
