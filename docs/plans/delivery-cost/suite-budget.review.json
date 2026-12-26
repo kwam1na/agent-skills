@@ -1,0 +1,133 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/suite-budget.md",
+  "planSha256": "c9629513003961402e6a92847084675088ffb8c901d427cb144e436884388fd9",
+  "planCommit": "cffee610284bffaa22e1fef88daca745210c3539",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "00c6cf2b9a3203e1d13ce22ad0208834f695afb9",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-26T22:14:28.034159Z",
+      "finishedAt": "2026-12-26T22:22:34.353400Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "2b0ee29402afa170238f4078e05390e9fcb4cf38",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-26T22:24:13.806164Z",
+      "finishedAt": "2026-12-26T22:27:16.093861Z",
+      "open": [
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "cffee610284bffaa22e1fef88daca745210c3539",
+      "outcome": "aligned",
+      "startedAt": "2026-12-26T22:28:14.917988Z",
+      "finishedAt": "2026-12-26T22:29:11.252022Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-suite-budget.plan",
+        "candidateRef": "cffee610284bffaa22e1fef88daca745210c3539",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree dbc5b1ba351f530574c226664ecc01d7a13e5c12. Start check passed: HEAD^{tree} matched and git status --porcelain was empty. End check passed the same way.",
+          "Model class: Claude Opus 5.6. Realization basis: host-convention. Native subagent: no progress or permission signals are exposed to me.",
+          "Delta reviewed: git diff 2b0ee294..cffee610, which changes only docs/plans/delivery-cost/suite-budget.md.",
+          "Re-check of carried findings: none is open. The delta undoes none of the four closed in round 2: the S1 gate, the dropped queue story and S6's busy run are unchanged, and the added-tests figure still goes into the notes of handoff.checked.",
+          "Round 2 notes, all but one answered: S2 now covers the bytecode tests in tests/test_run_delivery.py and separates guard checks from leftover checks, S5 has a line-map test module, the lead owns the timing after each tier, and an added assertion isn't a difference. The FSEvents skip stays a P3 note: such a skip on the final run would need a rerun.",
+          "Checked decision 7 against the code: lead-accept has no --note today, so S5 adds it, and handoff.checked already takes a prose list of notes. write_timings in scripts/run-tests.py records no commit today, and S1 owns that file and its tests, so it can add one.",
+          "Checked S2 against tests/test_test_environment.py: CachedMainTests has one case that expects two kept files for one source at two paths. Dropping the path from the key changes that count, as the plan says. The changed-source case still keeps two.",
+          "Checked decision 2 against the code: expect() in tests/test_run_delivery.py raises AssertionError, so the named forms cover it.",
+          "No test, mutation or fault injection was run this round.",
+          "P3 note: this delivery runs on the installed generation, so lead-accept --note works in a real acceptance only once a release holding S5 is applied. Until then, finish line 5 rests on S5's tests.",
+          "No finding was declined.",
+          "Approval conditions: none, because this round raises no finding."
+        ]
+      },
+      "resultSha256": "685d9b26522ef06b8b3cfc665afcf844d203dce5adece8c9020cb1d5bc07c47e"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-suite-budget.plan",
+        "candidateRef": "cffee610284bffaa22e1fef88daca745210c3539",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "closed",
+            "resolution": "Closed as proposed. Decision 2 names each assertion form, `expect()` included, counts repeats, and reads the headers and literal loop rows around an assertion (docs/plans/delivery-cost/suite-budget.md:83-89). S1 plants one loss of each form, a deleted duplicate and a removed loop row, and an unchanged module passes."
+          },
+          {
+            "id": "adversarial-testing-r2-2",
+            "state": "closed",
+            "resolution": "Closed as proposed. S2 and lane 1 own `tests/test_test_environment.py`. S2 requires `CachedMainTests` to pass with only the two-path kept-file count changed, and an imported module to see what a plain start gives it. `tests.test_test_environment` and `tests.test_run_delivery` are now S2 sensors."
+          },
+          {
+            "id": "adversarial-testing-r2-3",
+            "state": "closed",
+            "resolution": "Closed by a different design that meets the condition. `scripts/added-tests.py` counts ids discovered at the head less the base's, reports how many weren't measured, and treats a file from another commit as not measured. The lane's checkout holds the file until `lead-accept --note` puts the line in the `handoff.checked` notes. S1 tests a full run, a partial run, another commit's file, no file and a base with tests, and S5 tests the note in the record, the built-in page and the line map."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA dbc5b1ba351f530574c226664ecc01d7a13e5c12 at cffee610284bffaa22e1fef88daca745210c3539. Start check passed: the tree matched and `git status --porcelain` was empty. End check passed: the same.",
+          "Delta reviewed: 2b0ee29402afa170238f4078e05390e9fcb4cf38..cffee610284bffaa22e1fef88daca745210c3539, which changes only docs/plans/delivery-cost/suite-budget.md.",
+          "All three carried findings, adversarial-testing-r2-1, adversarial-testing-r2-2 and adversarial-testing-r2-3, were re-checked against the revision and are closed. The first two were adopted as proposed. The third was adopted with a different design that covers each case its approval condition named.",
+          "No P0 or P1 found in the delta. Checked by reading the plan; no test or mutant was run this round, and no scoped checks were named.",
+          "Model class: Opus 5.6 (claude-opus-5-6). Realization basis: host-convention. The host is a native subagent with no progress or permission signals exposed.",
+          "P2 note: a timings file names the commit it ran at, but a run in a checkout with uncommitted edits would name that commit too. The runner could also record that the tree wasn't clean, and the script could then read the file as not measured. `tests.test_run_tests` should check the commit a real run records, so the script's tests don't rest only on files they compose.",
+          "P2 note: decision 2 makes the header of a condition or `with` part of an assertion's text, but S1's proof plants only a removed loop row. One changed condition header would cover that branch.",
+          "Round 2's notes were adopted: decision 2's checks are in S5's done-when, and the docs response no longer mentions a bytecode folder.",
+          "Docs response judged: adequate.",
+          "Approval conditions: none, since no finding is raised. The two P2 notes don't hold approval."
+        ]
+      },
+      "resultSha256": "764b2fdd580f91ee3d7220d9952524ca02620044e8145f46b70e127932738054"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 11, 3, 0."
+  ]
+}
