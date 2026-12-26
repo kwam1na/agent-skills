@@ -21967,7 +21967,8 @@ class BlockedGateTests(unittest.TestCase):
         self.c = types.SimpleNamespace(
             gates=copy.deepcopy(self.GATES), flow_raw={}, name="run-delivery.json", work=".orchestration",
             binding={"selection": {"guards": ["guard"]}}, in_app=None, remote="origin", base_branch="main",
-            base_ref="origin/main", delivery="FX-1", require=lambda key: key, requirements=lambda key: [])
+            base_ref="origin/main", delivery="FX-1", require=lambda key: key, requirements=lambda key: [],
+            state=self.root / "record")  # none is there, so the delivery has no integration step
         for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py")):
             patcher = mock.patch.object(self.tool, target, value)
             patcher.start()
@@ -25720,8 +25721,19 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(len(asked()), 2)
         self.assertNotIn("listed files", fx.flow("check", "FX-1", "--proposed", cwd=m)[1])
+        proven = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
         self.lead_commit(fx, "notes.txt", "one more commit\n")
         self.assertEqual(self.requested(fx, "HEAD")[0], 2)
+        # The head the request names is judged, not the checkout's own.
+        self.assertEqual(self.requested(fx, proven)[0], 0)
+        # A torn record there is named, by the request and by the proposal alike.
+        with (self.folder(fx) / "checks.jsonl").open("a") as records:
+            records.write("{")
+        for argv in (("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", proven),
+                     ("check", "FX-1", "--proposed")):
+            code, out = fx.flow(*argv, cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{(self.folder(fx) / 'checks.jsonl').resolve()} line 3 can't be read", out)
         # Without the step nothing runs it whole later, so the lane's own run is whole, and the stray fails it.
         self.without_integration(fx)
         code, out = fx.flow("check", "FX-2", "police", cwd=lane)
@@ -25764,12 +25776,20 @@ class IntegrationStepTests(unittest.TestCase):
                  ["apart", "tests.test_web"]),
                 ("a flake nothing places", flaky("elsewhere.Case.test_c"), listed),
                 ("a flake elsewhere and one nothing places", flaky(other, "elsewhere.Case.test_c"), listed),
+                ("a flake whose module only starts with a check's id", flaky("tests.test_webhook.Case.test_d"), listed),
                 ("a flake with no list", flaky(other, failed=[]), ["apart"]),
                 ("a flake naming nothing", {"result": "flaky", "failed": [], "flakes": []}, listed),
                 ("failed", {"result": "failed", "failed": [{"found": found(other)}]}, listed)):
             with self.subTest(why):
                 self.suites(fx, around[0], run, *around[1:])
                 self.assertEqual(sorted(self.owed(fx)["owed"]), still)
+        # A run stopped at its limit says so, since what it names is only what it had reached.
+        bound = fx.main / ".agents/orchestration.json"
+        bound.write_text(json.dumps({**json.loads(bound.read_text()), "fullHealthTimeoutSeconds": 1}))
+        code, out = self.suite(fx, "wait")
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.lines(fx)[-1]["result"], self.lines(fx)[-1]["timedOut"]), ("failed", True))
+        sh("git", "checkout", "-q", "--", bound, cwd=fx.main)
         # A line that can't be read could be a later failure, so no suite covers while one stands, and it is named.
         self.suites(fx, {})
         with (fx.tmp / "flow-log/FX-1.suite.jsonl").open("a") as log:
@@ -25785,7 +25805,7 @@ class IntegrationStepTests(unittest.TestCase):
     def test_the_latest_finished_whole_run_at_the_tree_decides_whether_a_check_or_a_suite(self) -> None:
         fx = self.fixture()
         self.listing(fx)
-        self.results(fx, [self.ran("police"), self.ran("tests.test_web")])
+        self.results(fx, [self.ran("police"), self.ran("tests.test_web"), self.ran("apart")])
         at = lambda day: f"2026-12-{day:02}T00:00:00Z"
         failing = lambda *ids, day, **more: {"result": "failed", "at": at(day), "failed": [
             {"found": {"failures": [{"id": name, "message": ""} for name in ids], **more}}] if ids else []}
@@ -25810,6 +25830,8 @@ class IntegrationStepTests(unittest.TestCase):
                 ("a pass, then a suite with more it doesn't name", [{"at": at(4)}], [failing(web, day=5, more=3)],
                  f"failed at {at(5)}"),
                 ("a pass, then a suite nothing places", [{"at": at(4)}], [failing("lost.test_a", day=5)], f"failed at {at(5)}"),
+                ("a pass, then a suite its limit stopped", [{"at": at(4)}], [{**failing(web, day=5), "timedOut": True}],
+                 f"failed at {at(5)}"),
                 ("a suite that fails it, then a pass", [{"at": at(5)}], [failing("police.Case.test_a", day=4)], None),
                 ("both at one instant", [{"at": at(4)}, {"at": at(4), "result": "failed"}], [], f"at {at(4)}"),
                 ("a check and a suite at one instant", [{"at": at(4), "result": "failed"}], [{"at": at(4)}], f"at {at(4)}")):
@@ -25820,6 +25842,12 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertEqual("police" in owed, said is not None, owed)
                 if said is not None:
                     self.assertIn(said, owed["police"])
+        # A check the catalogue doesn't mark inFullHealth is never covered by a suite, yet one that names it fails it.
+        self.at_integration(fx, {"check": "apart", "at": at(4)})
+        for run, still in ((failing("apart.Case.test_a", day=5), True), (failing(day=5), False),
+                           (failing("apart.Case.test_a", day=3), False)):
+            self.suites(fx, run)
+            self.assertEqual("apart" in self.owed(fx)["owed"], still, run)
 
     def test_every_place_a_sealed_pass_is_kept_owes_a_whole_run_and_nothing_else_does(self) -> None:
         fx = self.fixture()
@@ -25858,6 +25886,12 @@ class IntegrationStepTests(unittest.TestCase):
             with self.subTest(why):
                 item(**fields)
                 self.assertEqual(list(self.owed(fx)["owed"]), ["police"] if owes else [])
+        # A story only the queue names keeps its own runs too.
+        item(subject="FX-77")
+        own = fx.main / ".orchestration/review/FX-77/checks.jsonl"
+        self.logged(own, evidence)
+        self.assertIn("FX-77's own runs", self.owed(fx)["owed"]["police"])
+        own.unlink()
         # What the record has since let go: the queue's kept results, and the hand-off as journalled.
         path.write_text(untouched)
         for checks, owes in (([self.ran("police")], True), ([self.ran("police", "reused")], True),
@@ -25916,14 +25950,26 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(self.owed(fx)["owed"], {})
         kept.write_text(json.dumps({**record, "only": ["Police.test_a"]}) + "\n")
         self.assertEqual(self.owed(fx)["owed"], {}, "a run of only some of its tests is no pass of it")
+        kept.write_text(json.dumps({**record, "result": "failed"}) + "\n")
+        self.assertEqual(self.owed(fx)["owed"], {})
         kept.unlink()
+        # What lead-cleanup kept of a lane whose checkout is gone counts as it did there.
+        gone = fx.call("evidence_dir", "FX-2", cwd=fx.main, delivery="FX-1")
+        self.logged(Path(gone) / "checks.jsonl", record)
+        self.assertIn("FX-2's own runs", self.owed(fx)["owed"]["police"])
+        shutil.rmtree(gone)
         path = fx.tmp / "record/journal.jsonl"
         journal = path.read_text()
-        [last] = journal.splitlines()[-1:]
-        path.write_text(journal + json.dumps({**json.loads(last), "id": json.loads(last)["id"] + 1, "kind": "candidate.handed",
-                                              "subject": "FX-2", "lane": "lane-1", "data": {
-            "head": head, "changeRequest": "https://forge.test/pull/2", "checks": [], "evidence": [evidence]}}) + "\n")
-        self.assertIn("FX-2's hand-off", self.owed(fx)["owed"]["police"])
+        last = json.loads(journal.splitlines()[-1])
+        for result in ("failed", "passed"):
+            path.write_text(journal + json.dumps({**last, "id": last["id"] + 1, "kind": "candidate.handed", "subject": "FX-2",
+                                                  "lane": "lane-1", "data": {
+                "head": head, "changeRequest": "https://forge.test/pull/2", "checks": [],
+                "evidence": [{**evidence, "result": result}]}}) + "\n")
+            owed = self.owed(fx)["owed"]
+            self.assertEqual(list(owed), ["police"] if result == "passed" else [])
+        self.assertIn("FX-2's hand-off", owed["police"])
+        path.write_text(journal)
         self.without_integration(fx)
         said = fx.call("reuse_lines", {"head": head, "evidence": [evidence]}, ["police"], cwd=fx.main, delivery="FX-1")[0]
         self.assertIn("runs: it ran with only the files it lists", said)

@@ -5053,7 +5053,12 @@ def guard_ids(binding: dict | None) -> list[str]:
 def kept_records(folder: Path) -> list[dict]:
     """Every run record a story's review folder keeps: `check`'s, and the last gate run's, its guards' included."""
     kept = folder / CHECK_RECORDS
-    records = [json.loads(line) for line in kept.read_text(encoding="utf-8").splitlines() if line.strip()] if kept.exists() else []
+    records = []
+    for number, line in enumerate(kept.read_text(encoding="utf-8").splitlines() if kept.exists() else [], 1):
+        try:
+            records += [json.loads(line)] if line.strip() else []
+        except ValueError as error:
+            raise Stop(f"{kept} line {number} can't be read as a run record: {error}") from None
     gates = load_json(folder / "gates.json") or {}
     records += [r["record"] for r in gates.get("results", []) if isinstance(r.get("record"), dict)]
     records += [r for r in (gates.get("guards") or {}).get("records", []) if isinstance(r, dict)]
@@ -26830,6 +26835,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     tree = git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False)
     append_log("suite", c.delivery, {"commit": commit, **({"tree": tree} if tree else {}), "result": result,
                                      "exit": code, "argv": argv, "seconds": seconds, "output": out[-2000:],
+                                     **({"timedOut": True} if timed_out else {}),
                                      "platform": platform.platform(), "interpreter": version,
                                      **({"interpreterUnread": unread} if unread else {}),
                                      **({"failed": failed, "log": str(log)} if failed is not None else {}),
@@ -27175,7 +27181,7 @@ def suite_covers(args) -> None:
 def sealed_passes(c, doc: dict) -> tuple[dict[str, str], list[str]]:
     """Each check with a pass in this delivery that held only the files it lists, with where the first one found is
     kept, and what couldn't be read. The queue's rows are replaced by its next run, so its kept results and each
-    hand-off as journalled are read too, and the runs each checkout of a story keeps."""
+    hand-off as journalled are read too, and the runs each checkout of a story keeps, or lead-cleanup kept of one."""
     found: dict[str, str] = {}
     unread: list[str] = []
 
@@ -27196,8 +27202,9 @@ def sealed_passes(c, doc: dict) -> tuple[dict[str, str], list[str]]:
                  ("passed",))
     stories = {*getattr(c, "stories", {}), *(item["subject"] for item in items)}
     kept = [(path, None) for path in sorted((c.state / "results").glob("*.json"))]
-    kept += [(path, key) for checkout in checkouts_of(c.main) for key in sorted(stories)
-             if (path := checkout / c.work / "review" / key / CHECK_RECORDS).is_file()]
+    kept += [(folder / CHECK_RECORDS, key) for key in sorted(stories)
+             for folder in (*(checkout / c.work / "review" / key for checkout in checkouts_of(c.main)), evidence_dir(key))
+             if (folder / CHECK_RECORDS).is_file()]
     for path, key in kept:
         try:
             text = path.read_text(encoding="utf-8")
@@ -27218,6 +27225,8 @@ def suite_failed_checks(entry: dict, catalogue: list[str]) -> set[str] | None:
     failure it had, so any check could hold one."""
     if entry["result"] in ("passed", "over-budget"):
         return set()
+    if entry.get("timedOut"):
+        return None
     listed = [(run.get("check"), run.get("found") or {}) for run in entry.get("failed") or []]
     named = {failure["id"] for _, found in listed for failure in found.get("failures") or []}
     listed += [(None, {"failures": [flake]}) for flake in entry.get("flakes") or [] if flake["id"] not in named]
@@ -27241,8 +27250,8 @@ def whole_runs(commit: str) -> dict:
     failure, so no suite covers a check while one stands; and `problems` what keeps the answer from being whole.
 
     The latest finished whole run at the tree decides for each: a run `check <delivery>` kept, or a run of the whole
-    fullHealth, which passed the check when the catalogue says `inFullHealth` and no failure of the run, excused or not,
-    is in it, and failed the check when one is or could be."""
+    fullHealth. That run failed the check when a failure of it, excused or not, is in the check. When the catalogue says
+    `inFullHealth`, it failed the check too when one could be, and passed it when none is."""
     c = cfg()
     sealed, problems = sealed_passes(c, load_state())
     answer: dict = {"owed": {}, "gone": {}, "unread": [], "problems": problems}
@@ -27261,15 +27270,16 @@ def whole_runs(commit: str) -> dict:
             if record.get("tree") == tree and record.get("result") in ("passed", "failed")
             and not record.get("only") and not record.get("sealed")]
     held = [name for name in sealed if (catalogue.get(name) or {}).get("inFullHealth") is True]
-    suites, answer["unread"] = suite_log_runs(c) if held else ([], [])
+    suites, unread = suite_log_runs(c)
+    answer["unread"] = unread if held else []
     for entry in suites:
         if entry.get("tree") != tree or not whole_suite(binding.get("fullHealth"), entry.get("argv")):
             continue
         failed = suite_failed_checks(entry, list(catalogue))
-        for name in held:
-            if failed is None or name in failed:
+        for name in sealed:
+            if name in (held if failed is None else failed):
                 runs.append((stamp_seconds(entry["at"]), name, False, suite_run_words(entry)))
-            elif entry["result"] != "failed" and not answer["unread"]:
+            elif name in held and entry["result"] != "failed" and not unread:
                 runs.append((stamp_seconds(entry["at"]), name, True, suite_run_words(entry)))
     for name, where in sorted(sealed.items()):
         passed_in = f"it passed with only its listed files in {where}"
