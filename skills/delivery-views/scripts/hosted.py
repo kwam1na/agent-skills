@@ -24,7 +24,6 @@ import shlex
 import signal
 import socket
 import ssl
-import stat
 import subprocess
 import sys
 import tempfile
@@ -172,16 +171,15 @@ class Kept:
     thread shares it with the main loop."""
     def __init__(self):self.files={};self.derived={};self.guard=threading.RLock()
     def data(self,path,limit):
-        """`(key, bytes)` of the regular file at `path`, or `(None, None)` when there is none, refused as `regular`
-        refuses it."""
+        """`(key, bytes)` of the file at `path`, or `(None, None)` when there is none, refused as `regular` refuses it."""
         path=Path(path)
         with self.guard:
             try:seen=os.lstat(path)
             except FileNotFoundError:seen=None
             except OSError:raise PublishError('sidecar_unreadable',transient=True) from None
-            if seen is not None and stat.S_ISLNK(seen.st_mode):raise PublishError('sidecar_unsafe')
             held=self.files.get(path)
-            # An absent file is asked for each time, as `regular` asks: nothing is kept of it.
+            # An absent file is asked for each time, as `regular` asks: nothing is kept of it. A link never has the
+            # kept file's key, so `regular` refuses it, as it refuses any.
             if held is not None and seen is not None and held[0]==(seen.st_ino,seen.st_mtime_ns,seen.st_size):return held
             held=regular(path,limit,True)
             if held[0] is None:self.files.pop(path,None)

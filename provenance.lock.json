@@ -330,7 +330,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "2e3982d262fe09b4034ed345ef0f5107db5342374e3a17b14549c2001563fe72"
+          "sha256": "ee5bb27d8fc5523afd2c9b69722956dac1cfa836f05a3712d240d9e45ea4b994"
         },
         {
           "path": "skills/delivery-views/scripts/private_history.py",
