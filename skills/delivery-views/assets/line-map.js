@@ -5724,10 +5724,10 @@
       calls.forEach(function (call) { body.appendChild(callNode(doc, call, decision, decided.took)); });
       var fold = el("details", "pd-fold");
       fold.setAttribute("data-n", String(n));
-      fold.open = Boolean(decided) && calls.some(decided.took);
       boxes.push(fold);
       rows.appendChild(add(row, add(fold, add.apply(null, [el("summary", "pd-line")].concat(line)), body)));
       page.fold(fold, { key: "decision:" + n, of: row, onChange: sayAll, onOpen: sayAll });
+      if (decided && calls.some(decided.took)) { startOpen(fold, "decision:" + n); }
     });
     if (boxes.length) {
       all.addEventListener("click", function () {
@@ -5740,6 +5740,11 @@
     }
     return add(box, decided && decided.decisions.some(function (decision) { return decision.kept; }) ? wordsNote() : null, rows);
   }
+  /** Opens a fold nobody has opened or shut yet, so one that starts open stays as the reader leaves it. */
+  function startOpen(node, key) {
+    if (page.state("fold:" + key).get() === undefined) { page.open(node, true); }
+    return node;
+  }
   /** A fold the reader opens, or one that starts open until they shut it; open folds are remembered for this page. */
   function fold(name, label, count, body, startsOpen) {
     var box = el("details", "plan-fold");
@@ -5748,11 +5753,11 @@
     var summary = el("summary", null, label);
     if (count !== null) { summary.appendChild(el("span", "pf-count", String(count))); }
     add(box, summary, body);
-    box.open = startsOpen === true;
-    return page.fold(box, { key: "plan:" + name, onChange: rememberFolds, onOpen: function () {
+    page.fold(box, { key: "plan:" + name, onChange: rememberFolds, onOpen: function () {
       // Opened by a link or by the page as well as by a click, it is saved as the reader will find it.
       if (list(planFoldsSaved.get()).indexOf(name) < 0) { rememberFolds(); }
     } });
+    return startsOpen === true ? startOpen(box, "plan:" + name) : box;
   }
   /** Before and after as one text, with what was dropped struck and what was added marked, word by word. */
   function redline(before, after) {
