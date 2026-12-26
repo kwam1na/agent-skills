@@ -937,6 +937,12 @@
             "word": "Other update"
           }
         ]
+      },
+      "laneLines": {
+        "payments": {
+          "story": "V26-2358",
+          "entry": 4
+        }
       }
     },
     "delivery-runs": {

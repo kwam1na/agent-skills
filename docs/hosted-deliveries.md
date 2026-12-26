@@ -255,12 +255,34 @@ refuses a cut that carries them, with `invalid_projection`, so its page stops
 following the delivery: redeploy it from that release before a publisher whose
 forge names a `fileUrl` sends files.
 
+While a lane's gate or checks run, the cut carries that run: its counts, the check
+in hand, its results and its failing tests. A service deployed before the release
+that carries a lane's run refuses a cut that has one, with `invalid_projection`, so
+its page stops following the delivery: redeploy it from that release before a
+publisher sends such a cut.
+
+While anything runs or waits on the lead's machine, a delivery's cut and a hub's
+carry that machine: its slots, load, cores and swap, this delivery's own claims by
+story, and any other claim as its slots alone. A service deployed before the
+release that carries the machine refuses both cuts, with `invalid_projection`, so
+those pages stop following whenever the machine is busy: redeploy it from that
+release before a publisher from it runs.
+
 A plan's preview, published while the plan is still under agent review, is a cut
 like any other, published under its own key, `plan-<reviewSlug>`. Its plan
 chapter says the review is agent-only and never reads as approved, but only on
 a service built from the release that carries previews: an older one draws its
 approval line as approved, beside the "Plan preview (agent review only)"
 headline. Redeploy the service from that release before publishing previews.
+
+A cut also carries the approved plan's decisions, what each superseded part of it
+said, and each call made on them. A service deployed before the release that
+carries them still takes the cut and its page keeps following the delivery: its
+plan chapter only lacks the decisions, and names a superseded part by its journal
+number. Redeploy it when you want them shown. On a shared delivery, update every
+machine to that release together: one still on an older release can't read the
+newer plan, so its local page shows "The plan couldn't be read" in place of the
+plan chapter until it is updated.
 
 ## How a hosted page loads
 

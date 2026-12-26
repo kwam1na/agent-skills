@@ -117,7 +117,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from delivery_state import (  # noqa: E402
     CHANGES_FILE, JOURNAL_FILE, OUTBOX_DIRECTORY, PUBLISHED_FILE, QUEUE_LOCK, RECOVERY_FILE,
     RECOVERY_QUARANTINE, STATE_FILE, STATE_LOCK, StateError,
-    dumps, load_schema, machine_reading, merge_slot_path, show, slot_holder, waited_on, waits,
+    dumps, file_lock, load_schema, machine_reading, merge_slot_path, show, slot_holder, waited_on, waits,
 )
 import narrator  # noqa: E402
 
@@ -392,20 +392,111 @@ def _machine_module():
     return machine
 
 
-def machine_view() -> dict | None:
-    """The machine ledger as the views show it, read live at render time: capacity, the running claims, the waiters in
-    order and the last five overrides, with the machine's pressure; ``{unavailable}`` when it can't be read; and None,
-    for no section, when no claim is live and the history holds no override."""
-    ledger = _machine_module().Ledger()
+# What a view says of a ledger whose lock another process holds: it tries once and never waits for it.
+LEDGER_BUSY = "another process holds its lock"
+
+
+def _view_ledger():
+    """The machine's ledger as a view reads it: its lock is tried once, so a held one never holds up a render."""
+    machine = _machine_module()
+
+    class ViewLedger(machine.Ledger):
+        @contextlib.contextmanager
+        def locked(self, *, patient: bool = True):
+            self.prepare()
+            stack = contextlib.ExitStack()
+            try:
+                stack.enter_context(file_lock(self.directory / machine.LEDGER_LOCK, 0.0))
+            except StateError as error:
+                said = LEDGER_BUSY if error.code == "lock_timeout" else str(error)
+                raise machine.LedgerUnavailable(said) from None
+            with stack:
+                yield
+
+    return ViewLedger()
+
+
+def _machine_name() -> str | None:
+    """This machine's own name, without its network's: None when it says none."""
+    try:
+        return socket.gethostname().split(".")[0] or None
+    except OSError:
+        return None
+
+
+# How old a wait's lease may be and still count as live, and how far ahead of this clock its stamp may read: the same
+# as run-delivery's own reading of it.
+LEASE_LIVE_SECONDS = 180
+LEASE_AHEAD_SECONDS = 60
+
+
+def wait_limits(directory: Path, cores: object) -> dict | None:
+    """The limits the lead's live wait reports in its lease, as the figures they hold: the load over which it wakes the
+    lead, and the swap in use. ``limits`` in the lease holds ``loadMultiple``, ``swapGrowthBytes`` and
+    ``swapBaselineBytes``, what the wait was started with and the swap it measures growth from. None without a live
+    lease or a limit it can give."""
+    def number(value: object) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
+
+    try:
+        lease = json.loads((directory / LEAD_WAIT_FILE).read_text(encoding="utf-8"))
+        said = lease["limits"]
+        updated = datetime.datetime.fromisoformat(lease["updatedAt"].replace("Z", "+00:00")).timestamp()
+        if not isinstance(said, dict) or not -LEASE_AHEAD_SECONDS <= time.time() - updated < LEASE_LIVE_SECONDS \
+                or not _pid_runs(lease["pid"]):
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+    limits = {}
+    if number(said.get("loadMultiple")) and number(cores):
+        limits["load"] = said["loadMultiple"] * cores
+    if number(said.get("swapGrowthBytes")) and number(said.get("swapBaselineBytes")):
+        limits["swapBytes"] = said["swapBaselineBytes"] + said["swapGrowthBytes"]
+    return limits or None
+
+
+def machine_view(directory: Path | None = None) -> dict | None:
+    """The machine ledger as the views show it, read live at render time: the machine's name, capacity, the running
+    claims, the waiters in order and the last five overrides, with the machine's pressure and, for the record in
+    ``directory``, the limits its lead's live wait reports; ``{name, unavailable}`` when it can't be read, after one try
+    at its lock; and None, for no section, when no claim is live and the history holds no override. The one function
+    any view reads the ledger through."""
+    ledger = _view_ledger()
     if not os.path.lexists(ledger.directory):
         return None
-    reading = ledger.reading()
+    try:
+        reading = ledger.reading()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        reading = {"unavailable": f"it can't be read ({type(error).__name__})"}
     if "unavailable" in reading:
-        return {"unavailable": reading["unavailable"]}
+        return {"name": _machine_name(), "unavailable": reading["unavailable"]}
     if not (reading["running"] or reading["waiting"] or reading["overrides"]):
         return None
     probe = ledger.directory if ledger.directory.is_dir() else Path.cwd()
-    return {**reading, "pressure": machine_reading(probe)}
+    view = {**reading, "name": _machine_name(), "pressure": machine_reading(probe)}
+    limits = wait_limits(Path(directory), view["pressure"].get("cores")) if directory is not None else None
+    return {**view, "limits": limits} if limits else view
+
+
+def ledger_key() -> tuple:
+    """The machine's live claims as their files' names, sizes and times, and its capacity setting's: what moves when a
+    claim starts, ends or changes. A file nobody holds is a claim whose process died, so it counts as gone. The files
+    are only looked at: `machine_view` alone reads them, under the ledger's lock."""
+    machine = _machine_module()
+    folder = machine.machine_directory()
+    keys: list = []
+    try:
+        paths = sorted((folder / machine.CLAIMS).glob("*.json"))
+    except OSError:
+        paths = []
+    for path in [*paths, folder / machine.CAPACITY_FILE]:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.name == machine.CAPACITY_FILE or machine._held(path):
+            keys.append((path.name, stat.st_size, stat.st_mtime_ns))
+    return tuple(keys)
 
 
 def _repository_name(repository: object) -> str:
@@ -682,6 +773,36 @@ def with_waits(document: dict) -> dict:
         return {**document, **({"waits": found} if found else {}), **({"waitedOn": holding} if holding else {})}
     except (OSError, ValueError, KeyError, TypeError):
         return document
+
+
+# What puts a lane on a story: its assignment, or a run of the story's gate or checks, as after a stop sent it back.
+LANE_STORY_KINDS = ("lane.assigned", "lane.run.started")
+
+
+def with_lane_lines(document: dict) -> dict:
+    """The record with ``laneLines``: per lane, its current story and the id of the latest entry about that story, by
+    the journal's order and never its clock, whose kind says something about the story's progress; the registry flags
+    the kinds that don't (``laneLine: false``). A view says that entry in the story's own words for it. A lane whose
+    story another lane has taken, or that was never put on one, has no line, and with none at all the record is left as
+    it is."""
+    if isinstance(document.get("laneLines"), dict):
+        return document
+    try:
+        kinds = narrator.journal_words.load_registry()["kinds"]
+        story_of, lane_of, latest = {}, {}, {}
+        for entry in document["journal"]:
+            kind, lane, subject = entry.get("kind"), entry.get("lane"), entry.get("subject")
+            if not isinstance(subject, str) or not subject:
+                continue
+            if kind in LANE_STORY_KINDS and isinstance(lane, str):
+                story_of[lane], lane_of[subject] = subject, lane
+            if kind in kinds and kinds[kind].get("laneLine") is not False:
+                latest[subject] = entry["id"]
+        lines = {lane: {"story": story, "entry": latest[story]} for lane, story in story_of.items()
+                 if lane_of[story] == lane and story in latest}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return document
+    return {**document, "laneLines": lines} if lines else document
 
 
 def _waits_by(document: dict, name: str) -> dict[str, list[str]]:
@@ -2003,7 +2124,13 @@ def _let_handlers_run() -> None:
 PLAN_FILE = "plan.json"  # The line map's plan chapter reads it; the record never names it.
 # A running lead-suite's progress, which its fullHealth replaces as each unit finishes: a change redraws the line map.
 SUITE_PROGRESS_FILE = "suite-progress.json"
+# The folder beside the record holding each story's run as it goes, `<KEY>.json`: run-delivery's `gate` and `check` write it.
+LANE_RUNS_FOLDER = "lane-runs"
 LIVE_POLL_SECONDS = 0.25
+# How often, at most, what moves without the record, the machine's claims, redraws the views.
+LEDGER_PACE_SECONDS = 5.0
+# The lease the lead's wait keeps beside the record while it runs.
+LEAD_WAIT_FILE = "lead-wait.json"
 LIVE_KEEPALIVE_SECONDS = 15.0
 # An HTML view opts in to the live stream with this in its head.
 LIVE_OPT_IN = '<meta name="delivery-state-live">'
@@ -2343,6 +2470,10 @@ class LiveView:
         # Whether the views were last drawn with no record, so a record that goes is drawn once as absent.
         self.absent_drawn = False
         self.refreshed = False
+        # What the views were last drawn from that moves without the record, and when: it redraws them at its own pace.
+        self.paced_seen: object = None
+        self.paced_at = float("-inf")
+        self.clock = time.monotonic
         self.stopping = threading.Event()
 
     def watch_runs(self) -> None:
@@ -2425,13 +2556,49 @@ class LiveView:
     def watch_key(self) -> tuple:
         return (*self.record_key(), self.store_key(), self.previews_key())
 
+    def lane_runs_key(self) -> tuple:
+        """The files that say where each lane's run is, as names, sizes and times: what moves when a run starts, gets
+        further or ends. Never opened here; the lock beside each says nothing."""
+        keys = []
+        for path in sorted((self.directory / LANE_RUNS_FOLDER).glob("*.json")):
+            with contextlib.suppress(OSError):
+                stat = path.stat()
+                keys.append((path.name, stat.st_size, stat.st_mtime_ns))
+        return tuple(keys)
+
+    def paced_key(self) -> tuple:
+        """Everything that moves without the record and redraws the views at most once every `LEDGER_PACE_SECONDS`: the
+        ledger's claims, the limits a live wait reports, for one core as only their moving matters, and the lanes' runs.
+        A further such source joins this tuple, and nothing else."""
+        return ledger_key(), wait_limits(self.directory, 1), self.lane_runs_key()
+
+    def paced_due(self) -> bool:
+        return self.clock() - self.paced_at >= LEDGER_PACE_SECONDS and self.paced_key() != self.paced_seen
+
+    def drew_a_busy_ledger(self) -> bool:
+        """Whether a view just drawn says another process held the ledger, which no claim's file shows the end of. Read
+        from what draws the machine alone, the built-in views' section and the line map's block, whose own marks no
+        text of the record's can hold: each view escapes them."""
+        busy = {"unavailable": LEDGER_BUSY}
+        said = (machine_markup(busy).encode(), "\n".join(["", *machine_markdown(busy)]).encode())
+        block = re.compile(rb'<script type="application/json" id="delivery-machine">[^<]*"unavailable":"'
+                           + re.escape(LEDGER_BUSY.encode()) + rb'"[^<]*</script>')
+        for renderer in _live_renderers(_views_only(self.config)):
+            with contextlib.suppress(OSError):
+                drawn = _view_target(self.directory, renderer["output"]).read_bytes()
+                if block.search(drawn) or any(words in drawn for words in said):
+                    return True
+        return False
+
     def runs_watched(self, store: object) -> bool:
         return store is not None and store != "unwatched"
 
     def read(self) -> dict | None:
         """The record, or None while it cannot be read: half-written, unreadable, or not yet there."""
         try:
-            return with_story(show(self.directory), self.directory)
+            # An open page takes each lane's line from here. A drawn line map works out its own, and the built-in views
+            # say none, so the document they are given has no `laneLines`.
+            return with_lane_lines(with_story(show(self.directory), self.directory))
         except (StateError, OSError, ValueError):
             return None
 
@@ -2475,8 +2642,9 @@ class LiveView:
         return tuple(keys)
 
     def refresh(self) -> bool | None:
-        """Re-render the views when the record or the run store moved, then push: the record to open pages, or
-        that the runs moved. None when a record is there but could not be read."""
+        """Re-render the views when the record, the run store or, at its own pace, the machine moved, then push: the
+        record to open pages, or that what they read of the runs or the machine moved. None when a record is there but
+        could not be read."""
         shown = self.read()
         absent = shown is None and self.absent()
         if shown is None and not absent:
@@ -2491,8 +2659,13 @@ class LiveView:
         previews = self.previews()
         previews_moved = self.refreshed and previews != self.previews_seen
         program = self.program_key()
+        paced = self.paced_key()
+        paced_moved = self.refreshed and not absent and paced != self.paced_seen
         if (self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen
-                and program == self.program_seen):
+                and program == self.program_seen and not (paced_moved and self.paced_due())):
+            if absent:
+                # With no record no view draws the machine, so its claims are taken as seen.
+                self.paced_seen, self.paced_at = paced, self.clock()
             return False
         self.refreshed, self.plan_seen, self.store_seen, self.absent_drawn = True, plan, store, absent
         self.previews_seen, self.program_seen = previews, program
@@ -2511,6 +2684,8 @@ class LiveView:
                    if self.live_runs is not None else None)
         with contextlib.suppress(Exception):
             render(self.directory, _views_only(self.config), absent=absent, env=env, env_for=env_for)
+        # Drawn while another process held the ledger, the views are drawn again as soon as the pace allows.
+        self.paced_seen, self.paced_at = None if self.drew_a_busy_ledger() else paced, self.clock()
         with self.changed:
             if absent and self.document is not None:
                 # A record that went: the front page is the runs page again, and no page is sent it.
@@ -2518,26 +2693,30 @@ class LiveView:
             elif record_moved and not absent:
                 self.document, self.encoded, self.fingerprint = shown, encoded, encoded
                 self.generation += 1
-            if store_moved or previews_moved:
-                # The runs page lists the previews: a page showing it reads itself again.
+            if store_moved or previews_moved or paced_moved:
+                # The runs page lists the previews, and the line map draws the machine: a page showing either reads
+                # itself again.
                 self.runs_generation += 1
             self.changed.notify_all()
         return True
+
+    def look(self, seen: object) -> object:
+        """One look at everything watched, drawing what moved since `seen`; what the next look compares with."""
+        key = self.watch_key()
+        try:
+            if key == seen and not self.paced_due():
+                return seen
+            # Settled only once the record read cleanly, or is not there; otherwise look again next tick.
+            return key if self.refresh() is not None else seen
+        except Exception:  # noqa: BLE001 - the watcher outlives any one bad read
+            return seen
 
     def watch(self) -> None:
         seen = None
         try:
             _seam("watch-start")
             while not self.stopping.wait(LIVE_POLL_SECONDS):
-                key = self.watch_key()
-                if key == seen:
-                    continue
-                try:
-                    # Settled only once the record read cleanly, or is not there; otherwise look again next tick.
-                    if self.refresh() is not None:
-                        seen = key
-                except Exception:  # noqa: BLE001 - the watcher outlives any one bad read
-                    continue
+                seen = self.look(seen)
         except BaseException:
             # Interrupted: stop serving with it, rather than leave pages on a dead stream.
             self.stop()

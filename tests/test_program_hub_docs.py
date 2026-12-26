@@ -215,6 +215,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             "A member from another repository is behind once its page's viewer hasn't confirmed the cut the hub read "
             "for over an hour (`unconfirmed`); then none of its copy's items are listed, and its state is read without "
             "them.",
+            "A page the hub couldn't read is marked with why, a status or a fixed phrase, and what the line stands on: "
+            "`unread-card: answered 403`, since its card was written, or `unread-copy: …`, since the copy was last "
+            "confirmed.",
             "The hub never infers a wait.",
             "A Ready, Planning or Proposed line is dashed, and so is any line whose integration branch doesn't exist "
             "yet.",

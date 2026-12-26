@@ -52,11 +52,14 @@ test("each state before the line says where the story is, with the dot for movin
   expect([fixing.tone, fixing.lines[0]]).toEqual(["is-waiting", "Fixing review findings"]);
   // Approved and not handed off: how the review ended, then the lane's words, quieter.
   const ready = await stateOf(record([started(1), reduced(1, "changes", { P1: 1, P3: 2 }), started(2), reduced(2, "approve")],
-    { focus: "Full suite on the hand-off head" }));
+    { focus: "Full suite on the hand-off head", focusAt: "2026-11-17T10:06:00Z" }));
   expect([ready.tone, ready.lines]).toEqual(["is-moving",
-    ["Reviewed, getting ready to hand off", "Approved on round 2 · 3 notes raised", "Full suite on the hand-off head · 12m"]]);
-  expect(ready.lane).toBe("Full suite on the hand-off head · 12m");
-  expect(ready.app.querySelector("#detail .d-state time").getAttribute("datetime")).toBe("2026-11-17T10:00:00Z");
+    ["Reviewed, getting ready to hand off", "Approved on round 2 · 3 notes raised", "Full suite on the hand-off head · 6m"]]);
+  expect(ready.lane).toBe("Full suite on the hand-off head · 6m");
+  expect(ready.app.querySelector("#detail .d-state time").getAttribute("datetime")).toBe("2026-11-17T10:06:00Z");
+  // Words no newer than the latest entry about the story add nothing to it.
+  expect((await stateOf(record([started(1), reduced(1, "approve")], { focusAt: "2026-11-17T10:05:00Z" }))).lines)
+    .toEqual(["Reviewed, getting ready to hand off", "Approved on the first round · nothing raised"]);
   // Handed off and waiting on the lead, then checked by the queue.
   const pending = await stateOf(record([started(1), reduced(1, "approve")], { queued: { stage: "queued", pending: true } }));
   expect([pending.tone, pending.lines[0]]).toEqual(["is-waiting", "Waiting for the lead to accept"]);
@@ -72,7 +75,7 @@ test("each state before the line says where the story is, with the dot for movin
 test("the lane's words show only while the lane is on that story, and the review line only before hand-off", async () => {
   // The lane moved on to another story: its words are that story's, not this one's.
   const moved = record([started(1), reduced(1, "approve"), { at: "2026-11-17T10:06:00Z", kind: "lane.assigned", subject: "WORK-2",
-                                                             data: { title: "Next" } }]);
+                                                             data: { title: "Next" } }], { focusAt: "2026-11-17T10:07:00Z" });
   moved.state.planned.push({ subject: "WORK-2", title: "Next", lane: "lane-1", stage: "building" });
   expect((await stateOf(moved)).lines).toEqual(["Reviewed, getting ready to hand off", "Approved on the first round · nothing raised"]);
   // A round started and then ended by the story being assigned again, with no round reduced, isn't in review.
@@ -104,8 +107,8 @@ test("the lane's words show only while the lane is on that story, and the review
   // No words at all: just the state line.
   expect((await stateOf(record([], { focus: null }))).lines).toEqual(["Being built"]);
   // Handed off: the review line is gone; the lane's words stay while the lane is on it.
-  const handed = await stateOf(record([started(1), reduced(1, "approve")], { queued: { stage: "queued", pending: true }, focus: "Handed off" }));
-  expect(handed.lines).toEqual(["Waiting for the lead to accept", "Handed off · 12m"]);
+  const handed = await stateOf(record([started(1), reduced(1, "approve")], { queued: { stage: "queued", pending: true }, focus: "Handed off", focusAt: "2026-11-17T10:06:00Z" }));
+  expect(handed.lines).toEqual(["Waiting for the lead to accept", "Handed off · 6m"]);
 });
 
 test("the review line reads the recorded reports: every note fixed, deferred to a follow-up, or still open", async () => {

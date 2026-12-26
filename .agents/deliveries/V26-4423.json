@@ -1,0 +1,656 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4423",
+  "headline": "Show what is running and what it waits for",
+  "outcome": {
+    "summary": "Show what is running and what it waits for",
+    "text": "Anyone looking at a delivery can see which check is running, how far it has got and what it is waiting for:"
+  },
+  "baseBranch": "integrate/show-running",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-cost/show-running.md",
+  "laneBrief": "docs/plans/delivery-cost/show-running.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/delivery-cost/show-running.lane-notes.md"
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/scripts/machine.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/orchestrate-work/references/wait-words.json",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery_hooks.py",
+        "tests/test_merge_queue.py",
+        "tests/test_lead_wait.py",
+        "tests/test_lane_rows.py",
+        "tests/test_waits.py",
+        "tests/test_machine.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/delivery-views/*",
+        "skills/orchestrate-work/scripts/render_state.py",
+        "hosted/delivery-viewer/*",
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_page.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_orchestration_state.py",
+        "tests/test_orchestration_render.py",
+        "tests/test_program_state.py",
+        "tests/test_program_view.py",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4300": {
+      "title": "Record a lane's gate and check runs as they start and finish",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4300-1",
+          "text": "gate and check each journal one start and one end, and a run of 52 checks adds two entries."
+        },
+        {
+          "id": "v26-4300-2",
+          "text": "The progress file names the check in hand, the count, the usual time and a wait for slots, at each point of a held run."
+        },
+        {
+          "id": "v26-4300-3",
+          "text": "A run killed after its tenth check failed is closed once, by whichever of the three closers finds it first and with two of them racing, and the closing entry holds the ten results, the failed one among them."
+        },
+        {
+          "id": "v26-4300-4",
+          "text": "On a shared record, the other seat's supervisor pass closes nothing."
+        },
+        {
+          "id": "v26-4300-5",
+          "text": "A test lists exactly the kinds the registry flag leaves out of a lane's line."
+        },
+        {
+          "id": "v26-4300-6",
+          "text": "A check claim names its delivery and story, and a turn's claim names every story it lands."
+        },
+        {
+          "id": "v26-4300-7",
+          "text": "A progress file that can't be written, or a journal append that fails, doesn't change the run's result or exit code."
+        }
+      ]
+    },
+    "V26-4415": {
+      "title": "Judge a lane quiet by its run, not only by its row",
+      "lane": "lane-1",
+      "after": [
+        "V26-4300"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4415-1",
+          "text": "A run that advances for two hours raises nothing, from the wait or from \"Needs you\"."
+        },
+        {
+          "id": "v26-4415-2",
+          "text": "A lane whose two-hour run ended a minute ago raises nothing, and raises one item once the limit has passed since that end."
+        },
+        {
+          "id": "v26-4415-3",
+          "text": "A run stopped on a check raises one item whose drawn words name the check, how long it has stood and that it clears when the run advances or ends."
+        },
+        {
+          "id": "v26-4415-4",
+          "text": "A check that usually takes 50 minutes isn't called stopped at 61 or 99 minutes and is at 101. One with no usual time is called stopped just past the limit and not just before."
+        },
+        {
+          "id": "v26-4415-5",
+          "text": "A run that stops while preparing raises one item that says so."
+        },
+        {
+          "id": "v26-4415-6",
+          "text": "A run waiting for slots, a process that is gone, before and after its run is closed, and a pid reused by another process are each judged as decision 3 says."
+        },
+        {
+          "id": "v26-4415-7",
+          "text": "On a shared record, the other seat raises nothing for a live run, and the lane's own seat still does when it stops."
+        },
+        {
+          "id": "v26-4415-8",
+          "text": "A lane that ran nothing gives the same items, in the same words and at the same moments, as before this story."
+        },
+        {
+          "id": "v26-4415-9",
+          "text": "The lease holds the limits a wait was started with."
+        }
+      ]
+    },
+    "V26-4414": {
+      "title": "Stop a stale page's clocks at its last update",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4414-1",
+          "text": "A cut far older than its run's usual time shows the time from the run's start to that cut, a still mark and \"running when last updated\", and the sentence under Now agrees."
+        },
+        {
+          "id": "v26-4414-2",
+          "text": "A page that turns stale while open stops its clocks, and one that gets an update starts them again."
+        },
+        {
+          "id": "v26-4414-3",
+          "text": "A current page whose record hasn't been written for two hours, with a running supervisor, keeps its clocks running."
+        },
+        {
+          "id": "v26-4414-4",
+          "text": "One stale fixture holding every kind of running time (a suite, a queue check, an open review, an open span and the hub's quiet age) is drawn on the line map and the hub under two reader clocks a day apart. Every running time reads the same in both and equals its start to the cut, the page's own age differs, and they still agree after ticks are advanced. Plan: docs/plans/delivery-cost/show-running.md, decision 12."
+        }
+      ]
+    },
+    "V26-4299": {
+      "title": "Take a lane's line from its story's latest entry",
+      "lane": "lane-2",
+      "after": [
+        "V26-4414",
+        "V26-4300"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4299-1",
+          "text": "A test takes a story through review into a base merge and reads the drawn line after each entry, one of them dated earlier than the entry before it."
+        },
+        {
+          "id": "v26-4299-2",
+          "text": "The line, the story's section and the progress file agree on a held run's count."
+        },
+        {
+          "id": "v26-4299-3",
+          "text": "A failed check is readable on the page before any hand-off, with its failing tests."
+        },
+        {
+          "id": "v26-4299-4",
+          "text": "The lane's own words show only when newer, and a tracker post never takes the line."
+        },
+        {
+          "id": "v26-4299-5",
+          "text": "A change to a progress file alone, with no journal entry and no claim, redraws an open page within ten seconds, and publishes the hosted page within 60 seconds and at most once in 30."
+        },
+        {
+          "id": "v26-4299-6",
+          "text": "The hosted snapshot of a held run carries its count, check in hand, results and failing test ids, and the hosted page draws them, with no path."
+        },
+        {
+          "id": "v26-4299-7",
+          "text": "A run two hours in, with no entry since its start and a progress file that moved a minute ago, is drawn live with its clock running, with or without a supervisor's list. With no list and a file unmoved for over 90 minutes, the page is out of date and the clock stops at the file's last move."
+        },
+        {
+          "id": "v26-4299-8",
+          "text": "A run started on another seat is drawn from its entry, without a count."
+        },
+        {
+          "id": "v26-4299-9",
+          "text": "A record with no lane-runs/ draws as before."
+        }
+      ]
+    },
+    "V26-3685": {
+      "title": "Draw the machine on the line map",
+      "lane": "lane-2",
+      "after": [
+        "V26-4299"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3685-1",
+          "text": "The page-behaviour lane covers an empty ledger, two claims with a waiter, and an unavailable ledger."
+        },
+        {
+          "id": "v26-3685-2",
+          "text": "The hosted viewer's tests (hosted.test, hosted.build) pass."
+        },
+        {
+          "id": "v26-3685-3",
+          "text": "No fixed rule replaces the agent's judgement."
+        },
+        {
+          "id": "v26-3685-4",
+          "text": "A ledger with no claim, waiter or override draws nothing and leaves existing goldens unchanged. An unreadable one says it is unavailable, and one whose lock another process holds is shown as unavailable after one try and never holds up a render."
+        },
+        {
+          "id": "v26-3685-5",
+          "text": "Two claims, a waiter and seven overrides draw both claims, the waiter and the last five overrides."
+        },
+        {
+          "id": "v26-3685-6",
+          "text": "A claim with no expected end says so in the wait colour, and a figure over a reported limit is drawn as held."
+        },
+        {
+          "id": "v26-3685-7",
+          "text": "The panel names its machine, and with no live lease it shows load and swap and calls neither over."
+        },
+        {
+          "id": "v26-3685-8",
+          "text": "A claim without the new delivery and story fields draws as it does today."
+        },
+        {
+          "id": "v26-3685-9",
+          "text": "A claim that starts or ends redraws an open page within ten seconds, and a burst of changes redraws it at most once every five."
+        },
+        {
+          "id": "v26-3685-10",
+          "text": "Both themes, 390px and a 24-slot machine are each pinned."
+        }
+      ]
+    },
+    "V26-4270": {
+      "title": "Say when a story waits for the machine, there and on the hub",
+      "lane": "lane-2",
+      "after": [
+        "V26-3685",
+        "V26-4415"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4270-1",
+          "text": "A waiting story shows \"Waiting for the machine \u00b7 2nd in line\", and one in another's batch names it."
+        },
+        {
+          "id": "v26-4270-2",
+          "text": "The chip opens by keyboard, announces its state, and says what it needs, what holds the room and what is ahead."
+        },
+        {
+          "id": "v26-4270-3",
+          "text": "A story whose claims are running shows the slots it holds, and one with no claim shows no chip."
+        },
+        {
+          "id": "v26-4270-4",
+          "text": "The hub shows the same panel as the line map from one reading."
+        },
+        {
+          "id": "v26-4270-5",
+          "text": "On one fixture, the hosted snapshot and page show slots, capacity, load, cores, swap, this delivery's story and its place, and a foreign claim as \"another run\". A planted label, reason, machine name, repository, pid, path and foreign story key appear nowhere."
+        },
+        {
+          "id": "v26-4270-6",
+          "text": "A machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window publishes at once."
+        },
+        {
+          "id": "v26-4270-7",
+          "text": "The line map's lane rows stand in lane-number order, then lanes with no number in the record's order, and each row's name starts with its lane number. The merge order still shows in the main line's ticks, and each lane keeps its colour"
+        }
+      ]
+    },
+    "V26-4446": {
+      "title": "Don't count a lead as listening when its wakes reach nobody",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: in V26-4422 a ready story stood unstarted for two hours because the lead's follow listener logged wakes nobody heard, while every check said the lead was listening.",
+      "criteria": [
+        {
+          "id": "v26-4446-1",
+          "text": "On a host known to report only a command's end, `lead-wait --follow` refuses or falls back to the one-shot form, and says why and what to run."
+        },
+        {
+          "id": "v26-4446-2",
+          "text": "On such a host, a live follow lease doesn't count as a listener for the status line, \"Needs you\", the live view or `lead.may-stop`."
+        },
+        {
+          "id": "v26-4446-3",
+          "text": "A wake unread past a configured limit is an item in \"Needs you\" and is marked overdue at the operator's level, even while a listener's lease is live, and `lead-wake` clears it."
+        },
+        {
+          "id": "v26-4446-4",
+          "text": "On a host that passes a running command's lines on, `--follow` behaves as it does today."
+        },
+        {
+          "id": "v26-4446-5",
+          "text": "The guide and the skill say which form Claude Code uses, and the printed commands match."
+        }
+      ],
+      "after": [
+        "V26-4415"
+      ]
+    },
+    "V26-4457": {
+      "title": "Read a member's hosted page under a client name of its own, and say on its row when the read is refused",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4457-1",
+          "text": "A member's page is read from a server that refuses Python's default client name, and its row shows the page's own count and state."
+        },
+        {
+          "id": "v26-4457-2",
+          "text": "The client name is the same on every machine and holds no user, host or repository name."
+        },
+        {
+          "id": "v26-4457-3",
+          "text": "A read refused with a status names that status in `program-view`'s warning."
+        },
+        {
+          "id": "v26-4457-4",
+          "text": "A row standing on its member's card, or on an earlier copy, because the page couldn't be read says so on the hub, with the reason and the time its facts are from."
+        }
+      ],
+      "after": [
+        "V26-4446"
+      ]
+    },
+    "V26-4458": {
+      "title": "Take a program's forge snapshot while some of its rows have no key",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: the program page showed epic 1 at 0 of 18 and stale while 5 of its stories had merged.",
+      "criteria": [
+        {
+          "id": "v26-4458-1",
+          "text": "A program with keyed and keyless member lines gets a forge snapshot that covers each keyed one."
+        },
+        {
+          "id": "v26-4458-2",
+          "text": "A program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them."
+        },
+        {
+          "id": "v26-4458-3",
+          "text": "A keyed member that has reached the default branch reads so on the hub while other lines have no key."
+        }
+      ]
+    },
+    "V26-4459": {
+      "title": "Don't list a program plan as one of its own epics",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: both program pages list the program plan itself as an epic.",
+      "criteria": [
+        {
+          "id": "v26-4459-1",
+          "text": "A program whose own planning card claims it draws only its table's rows and its real members, and counts only those."
+        },
+        {
+          "id": "v26-4459-2",
+          "text": "With nothing else unplaced, that program's membership reads complete."
+        },
+        {
+          "id": "v26-4459-3",
+          "text": "A member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table."
+        }
+      ],
+      "after": [
+        "V26-4458"
+      ]
+    },
+    "V26-4447": {
+      "title": "Show the plan's decisions, and every change and call made on them, on the plan chapter",
+      "lane": "lane-2",
+      "why": "The operator added it on 2026-12-25: after approval the plan chapter hides the plan's decisions, and names a change to them only by a journal number.",
+      "criteria": [
+        {
+          "id": "v26-4447-1",
+          "text": "A superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number."
+        },
+        {
+          "id": "v26-4447-2",
+          "text": "Every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced."
+        },
+        {
+          "id": "v26-4447-3",
+          "text": "A call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story."
+        },
+        {
+          "id": "v26-4447-4",
+          "text": "A call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title."
+        },
+        {
+          "id": "v26-4447-5",
+          "text": "Routine tool-recorded decisions do not appear on the plan chapter."
+        },
+        {
+          "id": "v26-4447-6",
+          "text": "Every case is pinned in the delivery views' page tests, with the Line Map tokens."
+        },
+        {
+          "id": "v26-4447-7",
+          "text": "A decision the plan added, reworded, renumbered or removed after the delivery started says so on the chapter, and a call stays with the decision it was made on."
+        }
+      ],
+      "after": [
+        "V26-4270",
+        "V26-4460"
+      ]
+    },
+    "V26-4460": {
+      "title": "Show a delivery on main from its own record, whatever its last branch was called",
+      "lane": "lane-1",
+      "why": "The operator added it on 2026-12-25: V26-4422 merged into main and the program page never showed it, because the page looks only for a branch named ship/<KEY>.",
+      "criteria": [
+        {
+          "id": "v26-4460-1",
+          "text": "A closed member whose record says it landed on the repository's default branch reads On main, whatever its branch was called and with no ship pull request."
+        },
+        {
+          "id": "v26-4460-2",
+          "text": "A landing on any other target doesn't read On main."
+        },
+        {
+          "id": "v26-4460-3",
+          "text": "A landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date."
+        },
+        {
+          "id": "v26-4460-4",
+          "text": "A member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this change reads right."
+        },
+        {
+          "id": "v26-4460-5",
+          "text": "A member with ship pull requests reads as it does today, In QA and waiting ones included."
+        }
+      ],
+      "after": [
+        "V26-4457"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "While a lane's `gate` or `check` runs, the line map and the hub show its count, the check in hand, its estimate and any wait for slots, and a failed check shows before any hand-off.",
+      "covers": {
+        "criteria": [
+          "v26-4300-2",
+          "v26-4299-2",
+          "v26-4299-3"
+        ],
+        "proofs": []
+      },
+      "label": "While a lane's `gate` or `check` runs",
+      "generatedLabel": "While a lane's `gate` or `check` runs"
+    },
+    {
+      "id": "finish-2",
+      "text": "A run that advances raises no `laneQuiet`; one that stops raises it naming the check; and a lane that ran nothing raises it exactly as at `fafc5cf7`.",
+      "covers": {
+        "criteria": [
+          "v26-4415-1",
+          "v26-4415-3",
+          "v26-4415-8"
+        ],
+        "proofs": []
+      },
+      "label": "A run that advances raises no `laneQuiet`",
+      "generatedLabel": "A run that advances raises no `laneQuiet`"
+    },
+    {
+      "id": "finish-3",
+      "text": "After each journal entry about a story, its lane's line says that entry and its time, with no announcement by the lane.",
+      "covers": {
+        "criteria": [
+          "v26-4299-1"
+        ],
+        "proofs": []
+      },
+      "label": "After each journal entry about a story",
+      "generatedLabel": "After each journal entry about a story"
+    },
+    {
+      "id": "finish-4",
+      "text": "With every slot held and a story waiting, the line map and the hub show the load, swap, slots, claims and waiters, and the story's chip gives its place in line and what holds the room. On the local pages the panel names its machine. A load or swap figure over a limit the live wait reports is drawn as held; with no live wait the figures show and nothing is called over. A ledger with no claim, waiter or recorded override draws nothing, and one that can't be read says so.",
+      "covers": {
+        "criteria": [
+          "v26-3685-4",
+          "v26-3685-5",
+          "v26-3685-6",
+          "v26-3685-7",
+          "v26-4270-1",
+          "v26-4270-2",
+          "v26-4270-4"
+        ],
+        "proofs": []
+      },
+      "label": "With every slot held and a story waiting",
+      "generatedLabel": "With every slot held and a story waiting"
+    },
+    {
+      "id": "finish-5",
+      "text": "The hosted page shows the same within decision 11: a planted label, reason, machine name, repository, pid, path and foreign story key appear nowhere in its snapshot.",
+      "covers": {
+        "criteria": [
+          "v26-4299-6",
+          "v26-4270-5"
+        ],
+        "proofs": []
+      },
+      "label": "The hosted page shows the same within decision 11",
+      "generatedLabel": "The hosted page shows the same within decision 11"
+    },
+    {
+      "id": "finish-6",
+      "text": "On a cut days old, no running time on the line map or the hub exceeds the time from the run's start to that cut, and nothing is drawn as live.",
+      "covers": {
+        "criteria": [
+          "v26-4414-1",
+          "v26-4414-4",
+          "v26-4299-7"
+        ],
+        "proofs": []
+      },
+      "label": "On a cut days old",
+      "generatedLabel": "On a cut days old"
+    },
+    {
+      "id": "finish-7",
+      "text": "A run of 52 checks adds two journal entries.",
+      "covers": {
+        "criteria": [
+          "v26-4300-1"
+        ],
+        "proofs": []
+      },
+      "label": "A run of 52 checks adds two journal entries",
+      "generatedLabel": "A run of 52 checks adds two journal entries"
+    },
+    {
+      "id": "finish-8",
+      "text": "An adopter that upgrades with no change of configuration still renders, and an older record without the new kinds, file or claim fields draws as before.",
+      "covers": {
+        "criteria": [
+          "v26-4299-9",
+          "v26-3685-8"
+        ],
+        "proofs": []
+      },
+      "label": "An adopter that upgrades with no change of configuration still renders",
+      "generatedLabel": "An adopter that upgrades with no change of configuration still renders"
+    },
+    {
+      "id": "finish-9",
+      "text": "A lead whose wakes reach nobody is never counted as listening, and a wake left unread past its limit reaches the operator.",
+      "label": "A wake nobody reads reaches the operator",
+      "covers": {
+        "criteria": [
+          "v26-4446-1",
+          "v26-4446-2",
+          "v26-4446-3"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T10:03:02.018480Z"
+    },
+    {
+      "id": "finish-10",
+      "text": "A member running on another machine shows its own page's count on the program page, or says why it can't, and a program with rows that have no key still learns which members have reached the default branch.",
+      "label": "The program page is true to each member",
+      "covers": {
+        "criteria": [
+          "v26-4457-1",
+          "v26-4457-4",
+          "v26-4458-1",
+          "v26-4458-3"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T15:48:16.683474Z"
+    },
+    {
+      "id": "finish-11",
+      "text": "After approval the plan chapter shows every plan decision with each call made on it, and names any call kept for the operator that the lead made.",
+      "label": "The plan chapter keeps its decisions",
+      "covers": {
+        "criteria": [
+          "v26-4447-1",
+          "v26-4447-2",
+          "v26-4447-3",
+          "v26-4447-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T16:16:18.044235Z"
+    },
+    {
+      "id": "finish-12",
+      "text": "A delivery that landed on the default branch reads On main on the program page, whatever its last branch was called.",
+      "label": "A landed delivery reads On main",
+      "covers": {
+        "criteria": [
+          "v26-4460-1",
+          "v26-4460-3",
+          "v26-4460-4"
+        ],
+        "proofs": []
+      },
+      "at": "2026-12-25T17:23:28.347699Z"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Kwamina",
+    "grantedOn": "2026-12-25"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/show-running, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "the lead, on the operator's word to make this program's judgement calls"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

@@ -232,7 +232,8 @@ def card_page(line: dict) -> str | None:
     return found.get('page') if found.get('source') == 'card' and isinstance(found.get('page'), str) else None
 
 
-def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=()) -> dict:
+def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=(),
+                    machine: dict | None = None) -> dict:
     """A program hub's public cut from its document as the hub reads it (`render.refreshed_program`), what each line
     draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
     whose hosted identity this publisher holds. A member read from its card opens the page its card names, which is
@@ -242,7 +243,9 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
     row names it, and the program its closed count, attention list, membership and release readiness: a document an
     earlier build wrote, without them, gives its closed count, an empty list and neither of the others. Readiness holds
     branch names, plan paths, build ids and an error's last line: free text, left out where it names a local address,
-    that passes the configured-secret check with the rest of the cut."""
+    that passes the configured-secret check with the rest of the cut. `machine` is the hub's own block
+    (`render.program_machine`), cut to what may leave the machine, with the members' stories the lines draw. It is part
+    of the fingerprint only as cut, so a reading that says the same is the same cut."""
     sheet = render._program_model().program_state
     lines = []
     for line in doc['lines']:
@@ -258,9 +261,15 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                       **({'followUp': dict(line['followUp'])} if isinstance(line.get('followUp'), dict) else {}),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
+                      # The lanes' runs going now, left out when none goes, so a cut with none is an older service's too.
+                      **({'runs': copy.deepcopy(going)} if (going := (drawn.get(str(line['row'])) or {}).get('runs')) else {}),
                       'href': (hosted.get(line['key']) or card_page(line) or line.get('hosted')) if line['key']
                       else None})
     program = doc['program']
+    machine = None if program['state'] == 'Complete' else _public_machine(
+        machine, {story['subject'] for line in lines for story in line['stories']})
+    if machine is not None:
+        source_fingerprint = hashlib.sha256(encode([source_fingerprint, machine])).hexdigest()
     value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint,
                            'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
@@ -269,7 +278,8 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                               'attention': program.get('attention') or {'needs': [], 'waiting': []},
                               **({'membership': program['membership']} if 'membership' in program else {}),
                               **({'ready': program['ready']} if 'ready' in program else {})},
-                           'lines': lines, 'warnings': list(doc['warnings'])})
+                           'lines': lines, 'warnings': list(doc['warnings']),
+                           **({'machine': machine} if machine is not None else {})})
     _public_program_attention(value['program'], value['lines'])
     _public_ready(value['program'])
     validate_program(value, secret_values=secret_values)
@@ -570,6 +580,69 @@ def _public_needs(needs):
     return safe
 
 
+def _public_results(results):
+    """A lane run's results less each failing test's id that names a place on this machine, counted under `more`."""
+    kept = []
+    for result in results if isinstance(results, list) else []:
+        if isinstance(result, dict) and isinstance(result.get('failing'), list):
+            names = [name for name in result['failing'] if not _local_detail(name)]
+            hidden = len(result['failing']) - len(names)
+            result = {key: value for key, value in result.items() if key != 'failing' or names}
+            if names:
+                result['failing'] = names
+            if hidden:
+                result['more'] = (result['more'] if type(result.get('more')) is int else 0) + hidden
+        kept.append(result)
+    return kept
+
+
+def _public_lane_runs(runs):
+    """The lanes' runs going now, as `render.read_lane_runs_block` cut them, with their public results."""
+    return None if runs is None else {story: {**run, 'results': _public_results(run.get('results'))} for story, run in runs.items()}
+
+
+# A figure is told to the nearest whole load and half gigabyte, so a machine doing the same work is the same cut.
+SWAP_STEP = 2 ** 29
+
+
+def _public_machine(machine, stories):
+    """The machine as a hosted page may tell it, from the local pages' own block (`render.read_machine_block`): slots,
+    capacity, load, cores and swap, the page's own claims by those of `stories` they name, and any other claim as the
+    slots it takes, all of them for one that has the machine to itself, in its place in line. Built from what is named here, so nothing a claim comes to hold later leaves
+    the machine by default. None when nothing runs or waits."""
+    if not isinstance(machine, dict):
+        return None
+    if 'unavailable' in machine:
+        return {'unavailable': True}
+    if not machine['running'] and not machine['waiting']:
+        return None
+
+    def claim(one, *times):
+        if one.get('ours') is not True:
+            return {'slots': max(one['slots'], machine['capacity']) if one.get('exclusive') is True else one['slots']}
+        named = one.get('stories') or [one.get('story')]
+        return {'ours': True, 'stories': [story for story in named if story in stories], 'slots': one['slots'],
+                'exclusive': one.get('exclusive') is True, **{name: one.get(name) for name in times}}
+
+    load, swap = machine.get('load'), machine.get('swapUsedBytes')
+    running = [claim(one, 'startedAt', 'expectedEnd', 'usualSeconds') for one in machine['running']]
+    return {'capacity': machine['capacity'], 'used': sum(one['slots'] for one in running), 'load': None if load is None else round(load),
+            'cores': machine.get('cores'), 'swapUsedBytes': None if swap is None else round(swap / SWAP_STEP) * SWAP_STEP,
+            'running': running,
+            'waiting': [claim(one, 'enqueuedAt') for one in machine['waiting']]}
+
+
+def _with_public_runs(document):
+    """The document with each ended lane run's entry carrying its public results alone."""
+    journal = document.get('journal')
+    if not isinstance(journal, list):
+        return document
+    return {**document, 'journal': [
+        {**entry, 'data': {**entry['data'], 'results': _public_results(entry['data'].get('results'))}}
+        if isinstance(entry, dict) and entry.get('kind') == 'lane.run.finished' and isinstance(entry.get('data'), dict)
+        else entry for entry in journal]}
+
+
 def _public_ready(program):
     """A failed build's or suite's last line is free text: one naming a local address keeps its item, without the line."""
     ready = program.get('ready')
@@ -633,11 +706,20 @@ def _public_program_attention(program, lines):
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
-            secret_values=(), program: dict | None = None) -> dict:
+            secret_values=(), program: dict | None = None, lane_runs: dict | None = None,
+            machine: dict | None = None) -> dict:
     """The cut the local live view renders from, for one current delivery, less the credentials. It never carries
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
-    same viewer, as `view.program`."""
-    document = _without_merge_nonces(document)
+    same viewer, as `view.program`. `machine` is the local page's own block, cut to what may leave the machine; a closed
+    delivery's cut has none."""
+    state = document.get('state') if isinstance(document.get('state'), dict) else {}
+    stories = {item['subject'] for name in ('queue', 'planned') for item in state.get(name) or []
+               if isinstance(item, dict) and isinstance(item.get('subject'), str)}
+    # Closed as the page reads it: work after a close reopens the delivery.
+    last = [entry['kind'] for entry in document.get('journal') or []
+            if isinstance(entry, dict) and entry.get('kind') in ('delivery.closed', *render.REOPENING)][-1:]
+    machine = None if last == ['delivery.closed'] else _public_machine(machine, stories)
+    document = _with_public_runs(_without_merge_nonces(document))
     needs = _public_needs(needs)
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
@@ -654,7 +736,7 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
-                   program=program)
+                   program=program, lane_runs=_public_lane_runs(lane_runs))
     _without_capabilities(sources)
     program = sources.pop('program')
     data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)
@@ -668,6 +750,8 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if program is not None:
         kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
+    if machine is not None:
+        data = {**data, 'machine': machine}
     # A diagnostic past the bound would refuse every later cut, so the cut says how long it is; the record keeps it.
     value = bounded({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
                      'sourceFingerprint': source_fingerprint, **copy.deepcopy(data)})

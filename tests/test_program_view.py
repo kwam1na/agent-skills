@@ -9,14 +9,20 @@ from __future__ import annotations
 
 import copy
 import datetime
+import hashlib
+import http.client
+import http.server
 import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 import unittest.mock
+import urllib.error
 from pathlib import Path
 
 import agent_skills
@@ -358,6 +364,39 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(len(doc["lines"]), 2)
         self.assertEqual(self.counts(doc), {"complete": True, "listed": 2, "unlisted": 0, "unfound": 0, "stale": 0})
 
+    def test_the_program_plan_s_own_planning_card_is_no_member_and_another_plan_s_still_is(self) -> None:
+        # The delivery-cost program's shape: six rows, two with no key, and the card its own plan's preview published.
+        text = table(*(f"| {n} | [PH-{n}](PH-{n}.md): Epic {n} | s | none |" if n not in (2, 6) else
+                       f"| {n} | Epic {n} | s | none |" for n in range(1, 7)))
+        keys = ("PH-1", "PH-3", "PH-4", "PH-5")
+        repo = Repository({PLAN: text, **{f"{FOLDER}/{key}.md": "# Epic\n" for key in keys}},
+                          {key: {"source": "record", "path": f"/r/{key}/state"} for key in keys})
+        own = {"key": None, "plan": PLAN, "slug": "data-layer", "source": "card", "phase": "planning", "page": HOSTED,
+               "path": "/hub/members/data-layer"}
+        other = {**own, "plan": f"{FOLDER}/later.md", "slug": "later", "path": "/hub/members/later"}
+        plain = repo.build(text)
+        self.assertEqual(self.counts(plain), {"complete": True, "listed": 4, "unlisted": 0, "unfound": 0, "stale": 0})
+        # With its own card the program reads as it does without: its lines, its counts, its warnings, its membership.
+        self.assertEqual(repo.build(text, claims=[own]), plain)
+        # A plan or a delivery no row names is drawn and marked, its number unmoved by the program's own card.
+        keyed = {"key": "PH-8", "plan": PLAN, "slug": "data-layer", "source": "record", "path": "/r/PH-8/state"}
+        for claim, title, named in (
+                (other, "later.md", f"the card of {FOLDER}/later.md claims {PLAN} but no Epics row names or links "
+                                    f"{FOLDER}/later.md"),
+                (keyed, "PH-8", f"PH-8's record claims {PLAN} but no Epics row names PH-8"),
+                # Neither its card nor its file name is what leaves the program's own out: no key and its whole path are.
+                ({**own, "key": "PH-8"}, "PH-8", f"PH-8's card claims {PLAN} but no Epics row names PH-8"),
+                ({**own, "plan": f"{FOLDER}/part/plan.md"}, "plan.md",
+                 f"the card of {FOLDER}/part/plan.md claims {PLAN} but no Epics row names or links "
+                 f"{FOLDER}/part/plan.md")):
+            with self.subTest(why=named):
+                doc = repo.build(text, claims=[own, claim])
+                self.assertEqual([(line["row"], line["title"], line["member"], line["marks"])
+                                  for line in doc["lines"][6:]],
+                                 [(7, title, True, [{"kind": "unlisted", "why": named}])])
+                self.assertEqual(self.counts(doc),
+                                 {"complete": False, "listed": 4, "unlisted": 1, "unfound": 0, "stale": 0})
+
     def test_a_claim_for_another_program_leaves_its_row_as_it_reads_and_is_a_problem_naming_both(self) -> None:
         doc, plain = membership("foreign"), membership("linked")
         program.validate(copy.deepcopy(doc))
@@ -581,6 +620,36 @@ class MembershipTests(unittest.TestCase):
         # A member with no release from its ship pull requests: no release, whatever its state.
         self.assertIsNone(lines[3]["release"])
 
+    def test_a_keyed_member_on_the_default_branch_reads_so_beside_lines_with_no_key(self) -> None:
+        # The hub's round: the document it wrote, the forge snapshot taken from it, and the document built again. A
+        # planning card whose plan no row links is a member with no key, and ADMIN's row 4 a line with none.
+        from tests import test_delivery_views_snapshots as forge
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "journal.jsonl").write_text(json.dumps({"at": "2026-12-01T08:00:00Z", "id": 1}) + "\n")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "archive", "path": str(folder)}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
+        claims = [{"key": None, "plan": f"{FOLDER}/PH-9-later.md", "slug": "later", "source": "card",
+                   "phase": "planning", "page": None, "path": "/hub/members/later"}]
+        doc = repo.build(claims=claims)
+        self.assertEqual([(line["key"], line["member"], line["state"]) for line in doc["lines"]][-2:],
+                         [(None, False, "Proposed"), (None, True, "Planning")])
+        self.assertEqual(by_row(doc)[1]["state"], "Closed")
+        (folder / "program.json").write_text(json.dumps(doc))
+        transport = forge.Transport(
+            (forge.GH_REPO, 200, {"default_branch": "main"}),
+            (forge.GH_REPO + "/pulls?", 200, [forge.gh_pull(1, "ship/PH-1-main", "main",
+                                                            created="2026-12-02T09:00:00Z")]))
+        with unittest.mock.patch.dict("os.environ", {"AGENT_SKILLS_MACHINE_DIR": str(folder / "machine")}):
+            code, out, err = forge.snapshot.run(
+                ["--kind", "github", "--owner", "example-org", "--repo", "example-repo", "--program",
+                 str(folder / "program.json"), "--subject-pattern", "PH-[0-9]+", "--token-env", "GITHUB_TOKEN"],
+                environ={"GITHUB_TOKEN": forge.TOKEN}, transport=transport)
+        self.assertEqual((code, err, transport.mismatches), (0, "", []))
+        repo.releases = forge.snapshot.releases_of(json.loads(out), ["PH-1", "PH-2", "PH-3"])
+        line = by_row(repo.build(claims=claims))[1]
+        self.assertEqual((line["state"], line["release"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}))
+
     def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_asks_the_operator_to_merge(self):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
                           {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"}})
@@ -680,6 +749,72 @@ class MembershipTests(unittest.TestCase):
         again = repo.build(text, previous=doc, updated="2026-12-03T14:00:00Z")
         self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
         self.assertEqual(by_row(again)[1]["state"], "In QA")
+
+    ONE = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |")
+
+    def landed(self, *targets: str, source: str = "archive", release: dict | None = None) -> tuple[Repository, dict]:
+        """PH-1 closed with its landings, as its record says, and PH-2 closed and on main by its ship pull request."""
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                          {"PH-1": {"source": source, "path": "/a/PH-1/state",
+                                    **({"phase": "closed", "page": HOSTED} if source == "card" else {})},
+                           "PH-2": {"source": "archive", "path": "/a/PH-2/state"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3], landed=list(targets)), "PH-2": facts(closed=True)}
+        repo.releases = {"PH-1": release or {"state": None, "branch": None, "waiting": False},
+                         "PH-2": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build(self.ONE)
+        program.validate(copy.deepcopy(doc))
+        return repo, doc
+
+    def test_a_closed_member_landed_on_the_default_branch_reads_on_main_and_completes_the_program(self) -> None:
+        on_main = {"state": "On main", "branch": None, "waiting": False}
+        for source in ("record", "archive", "card"):  # a card's is the copy of its hosted page
+            with self.subTest(source=source):
+                _, doc = self.landed("main", source=source)
+                self.assertEqual((by_row(doc)[1]["state"], by_row(doc)[1]["release"]), ("On main", on_main))
+                self.assertEqual(doc["program"]["state"], "Complete")
+        # Landed anywhere else, or nowhere, it stays Closed, and one line short of main doesn't complete the program.
+        for targets in ((), ("dev-alt-3",), ("integrate/x",)):
+            with self.subTest(targets=targets):
+                _, doc = self.landed(*targets)
+                self.assertEqual((by_row(doc)[1]["state"], doc["program"]["state"]), ("Closed", "Releasing"))
+
+    def test_a_member_with_ship_pull_requests_reads_as_they_say_whatever_its_record_landed_on(self) -> None:
+        for release, state in (({"state": "In QA", "branch": "dev-alt-8", "waiting": False}, "In QA"),
+                               ({"state": "In QA", "branch": "dev-alt-8", "waiting": True}, "In QA"),
+                               ({"state": None, "branch": None, "waiting": True}, "Closed")):
+            with self.subTest(release=release):
+                _, doc = self.landed("main", release=release)
+                self.assertEqual((by_row(doc)[1]["state"], by_row(doc)[1]["release"]), (state, release))
+
+    def test_a_line_on_main_by_its_record_stays_there_once_its_folder_goes(self) -> None:
+        repo, first = self.landed("main")
+        repo.found.pop("PH-1")
+        repo.records.pop("PH-1")
+        doc = repo.build(self.ONE, previous=first)
+        self.assertEqual((by_row(doc)[1]["state"], doc["program"]["state"]), ("On main", "Complete"))
+        # An open ship pull request says it isn't done.
+        repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": True}
+        self.assertEqual(by_row(repo.build(self.ONE, previous=doc))[1]["state"], "Closed")
+        # One merged into a QA branch says where it is, and a line built In QA is Closed once the forge reports neither.
+        repo.releases["PH-1"] = {"state": "In QA", "branch": "dev-alt-8", "waiting": False}
+        in_qa = repo.build(self.ONE, previous=doc)
+        self.assertEqual(by_row(in_qa)[1]["state"], "In QA")
+        repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": False}
+        self.assertEqual(by_row(repo.build(self.ONE, previous=in_qa))[1]["state"], "Closed")
+
+    def test_a_member_of_another_repository_is_not_on_main_by_a_landing_on_a_branch_named_alike(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
+        repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
+        repo.records = {"PH-12": facts(closed=True, landed=["main"], readAt=AT)}
+        self.assertEqual(by_row(repo.build(CROSS, repository="admin"))[3]["state"], "Closed")
+        # Nor is one no row names, found by its card on another repository's remote, beside one of this repository's.
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"})
+        repo.records = {key: facts(closed=True, landed=["main"], readAt=AT) for key in ("PH-30", "PH-31", "PH-32")}
+        claims = [{"key": key, "plan": f"{FOLDER}/{key}.md", "slug": key.lower(), "source": "card", "phase": "closed",
+                   "page": HOSTED, "path": f"/hub/members/{key}", "peer": peer}
+                  for key, peer in (("PH-30", False), ("PH-31", True), ("PH-32", False))]
+        self.assertEqual({line["key"]: line["state"] for line in repo.build(self.ONE, claims=claims)["lines"]
+                          if line["key"] in repo.records}, {"PH-30": "On main", "PH-31": "Closed", "PH-32": "On main"})
 
     def test_a_kept_closed_line_takes_its_release_from_the_forge_now(self) -> None:
         """PH-1 closed into QA with its ship pull request open; its archive goes, and the pull request is merged into
@@ -2025,6 +2160,30 @@ class ProgramWaitTests(unittest.TestCase):
                          [{"row": 1, "key": "PH-1", "what": "Its hosted page is out of date (failed)", "since": AT,
                            "waitingOn": "lead", "token": f"1@page@{AT}@mark"}])
 
+    def test_a_page_that_could_not_be_read_wakes_once_its_facts_are_an_hour_old(self) -> None:
+        # The hour a copy's items stand for, from the state sheet: the two can't drift apart.
+        written, hour = NOW.timestamp(), program.program_state.STALE_SECONDS
+        token = f"1@page@{AT}@mark"
+        for standing in ("copy", "card"):
+            with self.subTest(standing=standing):
+                doc = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": f"unread-{standing}: answered 403"}}})
+                self.assertEqual(flow().attention_tokens(doc, written + hour, hour), {})
+                self.assertEqual(flow().attention_tokens(doc, written + hour + 1, hour), {token: [{
+                    "row": 1, "key": "PH-1", "what": "Its hosted page couldn't be read (answered 403)", "since": AT,
+                    "waitingOn": "lead", "token": token}]})
+        # Its publisher's own trouble wakes at once, as before.
+        failed = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": "failed"}}})
+        self.assertIn(token, flow().attention_tokens(failed, written, hour))
+        # The wait asks by its own clock, against that hour, and wakes for the page once.
+        recent = self.doc(**{"PH-1": {"page": {"kind": "page", "why": "unread-card: answered 403",
+                                               "since": flow().utc_stamp(1_800_000_000 - hour + 90)}}})
+        self.assertEqual(self.wait([recent] * 2, follow=True), (None, []))
+        code, said = self.wait([recent] * 4)
+        self.assertEqual((code, len(said)), (0, 1))
+        code, said = self.wait([doc] * 3)
+        self.assertEqual([item["token"] for item in json.loads(said[0])["items"]], [token])
+        self.assertEqual(self.wait([doc] * 20, timeout=300)[0], 3)
+
     def test_two_needs_under_one_token_are_two_items_told_apart_by_their_entry(self) -> None:
         twice = [{**self.QUESTION, "entry": 12}, {**self.QUESTION, "text": "Approve the second merge", "entry": 19}]
         tokens = flow().attention_tokens(self.doc(**{"PH-2": {"needs": twice}}))
@@ -2162,6 +2321,198 @@ class ProgramWaitTests(unittest.TestCase):
         said: list[str] = []
         flow().program_wake(self.c, PLAN, say=said.append)
         self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
+
+
+class RefusedPageTests(unittest.TestCase):
+    """A member's hosted page, read from a server on this machine that refuses Python's default client name, as the
+    service in front of a hosted page does; and what a row says while its page can't be read."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        state = {"planned": [{"subject": f"PH-{n}", "stage": "settled" if n <= 45 else "building" if n == 46 else "planned"}
+                             for n in range(41, 59)]}
+        cls.cut = json.dumps({"schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": state, "journal": [
+            {"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}]}}).encode()
+        cls.digest = hashlib.sha256(cls.cut).hexdigest()
+        cls.asked, cls.refusing = [], []
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                client = self.headers.get("User-Agent") or ""
+                cls.asked.append(client)
+                status = cls.refusing[0] if cls.refusing else 403 if not client or client.startswith("Python-urllib") else 200
+                body = b"error code: 1010" if status != 200 else cls.cut if "/snapshots/" in self.path else json.dumps(
+                    {"digest": cls.digest, "sourceConfirmedAt": int(time.time() * 1000) - 300_000}).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:
+                pass
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        cls.addClassCleanup(cls.server.server_close)
+        thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.page = f"http://127.0.0.1:{cls.server.server_address[1]}/d/" + "a" * 64
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.hub = Path(temporary.name)
+        self.folder = self.hub / "members/PH-12"
+        self.asked.clear()
+        self.refusing.clear()
+        self.model = flow().program_model(types.SimpleNamespace(release=PRODUCT_ROOT))
+
+    def read(self, **given) -> tuple[dict | None, str | None]:
+        return flow().program_hosted(self.hub, "PH-12", self.page, **given)
+
+    def card(self, **given) -> dict:
+        """The member's card, kept beside the hub as program_card keeps it, and the line's found that names it."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "card.json").write_text(json.dumps({
+            "spec": "member-card/1", "key": "PH-12", "plan": "docs/plans/payroll.md", "program": None, "slug": "payroll",
+            "phase": "running", "page": self.page, "at": "2026-12-01T09:30:00Z", "stops": [0, 18], **given}))
+        return {"source": "card", "phase": "running", "page": HOSTED, "path": str(self.folder)}
+
+    def row(self, found: dict) -> dict:
+        """The member's row in a hub built from `found`, its facts read as program-view reads them."""
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
+        repo.facts = lambda key, held: facts(live=True) if key == "PH-1" else flow().program_facts(self.model, held)
+        repo.hosted = lambda key, page: found if found["source"] == "hosted" else None
+        repo.card = lambda key, link, repository: found if key == "PH-12" and found["source"] == "card" else None
+        doc = repo.build(CROSS, repository="admin", updated=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        program.validate(copy.deepcopy(doc))
+        return by_row(doc)[3]
+
+    def test_a_page_that_refuses_pythons_client_name_is_read_and_the_row_shows_its_count_and_state(self) -> None:
+        found, warning = self.read()
+        self.assertIsNone(warning)
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]),
+                         ("Building", [5, 18], []))
+        # A card from the start stands aside for the page's own count.
+        self.assertEqual(self.row(self.card())["stops"], [5, 18])
+
+    def test_the_client_name_is_one_fixed_name_that_says_nothing_of_who_or_where(self) -> None:
+        self.read()
+        self.assertEqual(set(self.asked), {"delivery-hub/1"})
+        self.assertEqual(flow().HOSTED_CLIENT, "delivery-hub/1")
+
+    def test_each_way_a_page_is_not_read_is_named_in_the_warning(self) -> None:
+        for status in (403, 404, 302, 503):
+            self.refusing[:] = [status]
+            with self.subTest(status=status):
+                self.assertEqual(self.read(), (None, f"PH-12's hosted page couldn't be read (answered {status}), so its "
+                                                     "line stays plan-side"))
+        self.assertFalse(self.folder.exists(), "a page never read left a folder")
+        timed = f"no answer in {flow().HOSTED_SECONDS} seconds"
+        for error, said in ((TimeoutError(), timed), (urllib.error.URLError(TimeoutError()), timed),
+                            (urllib.error.URLError(ConnectionRefusedError()), "it couldn't be reached"),
+                            (ConnectionResetError(), "it couldn't be reached"),
+                            (http.client.IncompleteRead(b""), "it couldn't be reached")):
+            def failing(url: str, limit: int, error=error) -> bytes:
+                raise error
+            with self.subTest(error=repr(error)), unittest.mock.patch.object(flow(), "hosted_read", failing):
+                self.assertIn(f"couldn't be read ({said}), so", self.read()[1])
+        # An error's own text never reaches the warning or the row: both are published with the hub.
+        secret = f"{SECRET} https://someone@host.example/home/someone"
+        for error in (OSError(secret), ValueError(secret), urllib.error.URLError(secret), http.client.InvalidURL(secret),
+                      UnicodeDecodeError("utf-8", b"x", 0, 1, secret),
+                      urllib.error.HTTPError(secret, 403, secret, None, None)):
+            def telling(url: str, limit: int, error=error) -> bytes:
+                raise error
+            found = self.card()
+            with self.subTest(error=type(error).__name__), unittest.mock.patch.object(flow(), "hosted_read", telling):
+                warning = self.read(standing="stands on its card")[1]
+                [why] = [mark["why"] for mark in self.row(found)["marks"] if mark["kind"] == "page"]
+                self.assertRegex(why, r"\Aunread-card: (answered 403|answered with no JSON|it couldn't be (reached|read))\Z")
+                self.assertNotIn("host.example", warning + why)
+                self.assertNotIn(SECRET, warning + why)
+        with unittest.mock.patch.object(flow(), "hosted_read", lambda url, limit: b"<html>"):
+            self.assertIn("(answered with no JSON)", self.read()[1])
+
+    def test_a_row_standing_on_its_card_says_the_page_was_refused_and_the_cards_time_until_it_is_read(self) -> None:
+        found = self.card()
+        self.refusing[:] = [403]
+        said = self.read(standing="stands on its card")
+        self.assertEqual(said, (None, "PH-12's hosted page couldn't be read (answered 403), so its line stands on its card"))
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"]), ("Idle", [0, 18]))
+        self.assertIn({"kind": "page", "since": "2026-12-01T09:30:00Z", "why": "unread-card: answered 403"}, row["marks"])
+        # Without a read it says what the last one said; read, it is the page's row and says nothing.
+        self.assertEqual(self.read(fetch=False), (None, None))
+        self.assertIn("page", [mark["kind"] for mark in self.row(found)["marks"]])
+        self.refusing.clear()
+        self.read()
+        row = self.row(found)
+        self.assertEqual((row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]), ([5, 18], []))
+
+    def test_a_row_standing_on_an_earlier_copy_says_so_with_when_the_page_last_confirmed_it(self) -> None:
+        found, _ = self.read()
+        confirmed = json.loads((self.folder / "hosted-current.json").read_text())["sourceConfirmedAt"]
+        self.refusing[:] = [403]
+        again, warning = self.read()
+        self.assertEqual((again, warning), (found, "PH-12's hosted page couldn't be read (answered 403), so its line keeps "
+                                                   "what it last read"))
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"]), ("Building", [5, 18]))
+        self.assertIn({"kind": "page", "why": "unread-copy: answered 403",
+                       "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(confirmed / 1000))}, row["marks"])
+        # The page answers again, further on: the mark goes and the row shows the page's own count.
+        cut = json.loads(self.cut)
+        for story in cut["document"]["state"]["planned"][:7]:
+            story["stage"] = "settled"
+        later = json.dumps(cut).encode()
+        self.addCleanup(setattr, type(self), "cut", self.cut)
+        self.addCleanup(setattr, type(self), "digest", self.digest)
+        type(self).cut, type(self).digest = later, hashlib.sha256(later).hexdigest()
+        self.refusing.clear()
+        self.assertEqual(self.read(), (found, None))
+        row = self.row(found)
+        self.assertEqual((row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]), ([7, 18], []))
+
+    def test_a_member_run_on_another_machine_reads_on_main_from_its_pages_copy_once_that_holds_the_landing(self) -> None:
+        """PH-1 delivers from this repository on another machine: here it is a card and the copy of its page."""
+        self.addCleanup(setattr, type(self), "cut", self.cut)
+        self.addCleanup(setattr, type(self), "digest", self.digest)
+        found = {**self.card(phase="closed", closedAt=AT, finishMet=True), "phase": "closed"}
+        states = []
+        for landing in ([], [{"id": 3, "kind": "integration.landed", "at": AT, "data": {"target": "main", "head": "a" * 40}}]):
+            cut = {"schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": {"planned": []}, "journal": [
+                {"id": 1, "kind": "candidate.merged", "at": AT}, {"id": 2, "kind": "delivery.closed", "at": AT}, *landing]}}
+            type(self).cut = json.dumps(cut).encode()
+            type(self).digest = hashlib.sha256(self.cut).hexdigest()
+            self.assertIsNone(self.read()[1])
+            repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": found})
+            repo.facts = lambda key, held: flow().program_facts(self.model, held)
+            states.append(by_row(repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |")))[1]["state"])
+        self.assertEqual(states, ["Closed", "On main"])
+
+    def test_a_card_whose_page_is_refused_says_the_status_whoever_finds_it(self) -> None:
+        """Through program_card, for a row's member, and program_claims, for a delivery no row names."""
+        self.refusing[:] = [403]
+        card = {"spec": "member-card/1", "key": "PH-12", "plan": f"{FOLDER}/PH-12-payroll.md", "program": PLAN,
+                "slug": "payroll", "phase": "running", "page": HOSTED, "at": "2026-12-01T09:30:00Z", "stops": [0, 18]}
+        c = types.SimpleNamespace(root=self.hub, main=self.hub, state_rel=str(self.hub / "none"), deliveries_rel="deliveries",
+                                  flow_raw={"cleanup": {"archive": str(self.hub / "archive/{delivery}")}},
+                                  release=PRODUCT_ROOT, delivery=None)
+        real, warned = flow().program_hosted, []
+        at_server = lambda hub, key, page, **given: real(hub, key, self.page, **given)
+        said = "PH-12's hosted page couldn't be read (answered 403), so its line stands on its card"
+        with unittest.mock.patch.object(flow(), "program_hosted", at_server), \
+                unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [] if "peers" in ref else [card]):
+            found, warning = flow().program_card(c, self.hub, "PH-12", card["plan"], None)
+            self.assertEqual((found["source"], warning), ("card", said))
+            claims = flow().program_claims(c, self.hub, PLAN, {}, warn=warned.append)
+            other = {**card, "key": "PH-13", "slug": "ledger", "plan": f"{FOLDER}/PH-13-ledger.md"}
+            with unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [other] if "peers" in ref else [card]):
+                self.assertEqual({claim["key"]: claim["peer"] for claim in flow().program_claims(c, self.hub, PLAN, {})},
+                                 {"PH-12": False, "PH-13": True})
+        self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [said]))
 
 
 class FollowUpRecordTests(unittest.TestCase):

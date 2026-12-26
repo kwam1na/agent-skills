@@ -62,12 +62,33 @@ unknown; planned work has no start label, and a mutable lane focus time never
 supplies a work item's start. The journey's intermediate milestone label uses
 its own row so it cannot collide with the finish label.
 
-Each lane's row says how old its words are, from the `focusAt` the state tool
-keeps. An active row older than an hour also says it may be out of date; a row at
-rest isn't marked, since an old "merged" is still true. A row with no readable
-time, as in a record written before the tool kept one, says "No time recorded"
-rather than reading as fresh. Words the record derives from the line, for a lane with
-no focus of its own, carry no age.
+Each lane's row is the latest entry about its current story, in the registry's
+words, with its time. Latest means last in the journal, not by clock, and an entry
+whose kind says nothing of the story's progress (`laneLine: false` in the kind
+registry), such as a tracker post, never takes the row. The state tool's renderer
+picks it, as the document's `laneLines`, so every view shows the same one. The
+lane's own focus is a second line, only while its `focusAt` is newer than that entry.
+
+While a lane's `check` or `gate` runs, its run takes the row: "Checking before
+hand-off · 31 of 52 · on tests.test_pay", with how many failed, or what it waits
+for. The count comes from `lane-runs/<story>.json`, which the run keeps beside the
+record, and only while the file names the run that the story's latest unanswered
+`lane.run.started` names. A run started on another machine is drawn from its entry,
+without a count. The story's section adds the run's clock, the check in hand against its
+usual time and each failure with its test ids. It keeps an ended run's result, and
+what failed, until the story is handed off or runs again. The hub names each line's
+runs the same way. The page says nothing of the run's process.
+
+A lane with no such entry shows its focus, with how old it is. An active row older
+than an hour also says it may be out of date; a row at rest isn't marked, since an
+old "merged" is still true. A row with no readable time, as in a record written
+before the tool kept one, says "No time recorded" rather than reading as fresh. Words
+the record derives from the line, for a lane with no focus of its own, carry no age.
+
+A run's `advancedAt` counts as an update of the record, so a page isn't out of date
+while a long run gets further. It moves when the run starts, is ready, or starts or
+ends a check, and not while it waits. The live server redraws for the file alone, at most
+every five seconds.
 
 ## Dependencies
 
@@ -112,10 +133,11 @@ python3 -B .agent-skills/current/skills/delivery-views/scripts/views_common.py c
 page: the delivery told in six chapters (now, the line, who, what's left, what
 happened, parked), and a seventh, the plan, when the delivery has one (see
 "The plan chapter" below), and one more, across repositories, while the record
-names sibling deliveries (see "What the views show of siblings" below), with a
+names sibling deliveries (see "What the views show of siblings" below), and the
+machine while its ledger holds anything (see "The machine" below), with a
 detail panel for each piece of work. Its style and
 program are the skill's `assets/line-map.css`, `assets/line-map.js`,
-`assets/run-summary.css` and `assets/run-summary.js`, with the page controller,
+`assets/machine.js`, `assets/run-summary.css` and `assets/run-summary.js`, with the page controller,
 `assets/page.js`, inlined into the page before them, and
 it loads only its three typefaces from Google Fonts. It
 opts in to the live stream, so `live` serves it at `/view/<output>` and the
@@ -169,6 +191,16 @@ process: it says what a person notices. "Updates stopped 7 days ago" and "Last
 update 20 minutes ago", each "· may be out of date", join "No update for 3
 hours"; Needs you is "Hidden while updates are stopped, until the lead restarts
 them"; a close that stopped partway is one "the lead finishes by resuming".
+
+A page that may be out of date stops its clocks at its last update: the latest of
+the record's last write, the supervisor's list and, on the hosted page, the
+publisher's last confirmation. It is out of date once a supervisor's list says it
+stopped or is overdue, or, with no current list, once nothing was heard for 90
+minutes; a running supervisor's current list keeps it current under a long run.
+Then every running time ends at that update, a run says "running when last
+updated", Now's sentence says the same, and no mark turns. The page's own age
+keeps the reader's clock, and the clocks start again when an update arrives. A
+closed delivery isn't expected to update, so it is never out of date.
 
 - **The marks.** Each is `done`, `live`, `stop` or `todo`, drawn by its shape:
   filled ink, a ring with a halo, the stop colour, a faint ring. The live one is
@@ -230,6 +262,10 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
 The line draws one row per lane and one main line they merge into, and keeps
 the same shape at any delivery size:
 
+- **The rows** stand in lane-number order, then lanes with no number in the
+  record's order, whichever lane lands first. A row's name starts with its lane's
+  number, "Lane 2 · Views", and never says it twice. The ticks keep the merge
+  order, and each lane its colour.
 - **A lane row** is one width whatever its story count: its landed stories fold
   into one bar sized by their count, with how many under it, then at most three
   open stories keep a stop, in the lane's order, and the rest fold into "+n",
@@ -520,6 +556,11 @@ one of them; clicking it again clears that. The focus stays across re-reads whil
 its row is still listed. A cut published by an older watcher, with no attention
 list, draws its lines and no attention list.
 
+Waits and quiet times are measured to now while the hub is current. Once nothing
+was heard for 90 minutes, from its report, any member's list or journal or,
+hosted, its publisher's last confirmation, they stop at that last update and the report's age says it "may be
+out of date". A Complete program never goes out of date.
+
 The Lines list has a row per line in plan order, under a quiet label for each
 group the program plan declares, in the order it first names them, with how many
 of its lines have closed; with no groups declared the list is flat. Over it is
@@ -550,7 +591,8 @@ that run-delivery's `program-view` keeps at `<main checkout>/<work
 directory>/program/<name>/program.json` (`--program <path>` names one directly).
 Every live server serves it locally at `/program/<name>`. The page asks again
 every 3 seconds, and the server answers 304 while `program.json`, every member's
-record and the minute stand still. Each record and archive line is read afresh
+record and the minute stand still. A claim that starts, ends or changes on the
+machine redraws it too. Each record and archive line is read afresh
 from its member's record on every draw. Where each member was found, its
 release and how the lines stack stay as `program-view` built them.
 
@@ -573,7 +615,7 @@ A line has exactly one state, the first that holds:
 
 | State | When |
 | --- | --- |
-| On main | It closed, and a ship pull request merged into the default branch. |
+| On main | It closed, and a ship pull request merged into the default branch, or its record says it landed there. |
 | In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
 | Ended | It closed without every finish line met. |
 | Closed | It closed with every finish line met. |
@@ -586,6 +628,13 @@ A line has exactly one state, the first that holds:
 | Ready | Its plan file's review record says every lens aligned. |
 | Planning | It has a plan file. |
 | Proposed | It has no plan file yet, or no key. The page words it "Not planned". |
+
+A line reads On main from its record when no ship pull request says anything
+of it, merged or open: its record holds an `integration.landed` whose target
+is the default branch, whatever branch it was merged from, and no story merged
+after that landing. A landing on any other branch leaves it Closed. Only a
+member of this repository is read so, from its record, its archive or the copy
+of its hosted page; another repository's default branch isn't known here.
 
 A closed line is final: it needs nothing, waits on nobody and carries no mark
 but `page`, while its final cut isn't published. Its open ship pull request is
@@ -640,8 +689,13 @@ the attention list:
   its items: they are true locally whatever its page says. A member from another
   repository is behind once its page's viewer hasn't confirmed the cut the hub
   read for over an hour (`unconfirmed`); then none of its copy's items are
-  listed, and its state is read without them. A closed line carries this mark
-  alone.
+  listed, and its state is read without them. A page the hub couldn't read is
+  marked with why, a status or a fixed phrase, and what the line stands on:
+  `unread-card: answered 403`, since its card was written, or `unread-copy: …`,
+  since the copy was last confirmed. It is worded "page couldn't be read
+  (answered 403), so this is its card from 25 Dec 14:02 UTC" and clears once the
+  page is read. A recent copy keeps its items for that hour. A closed line
+  carries this mark alone.
 - **unfound:** a keyed member the hub looked for and hasn't seen yet, on a
   Proposed line, with `why`: what it looked for and where, worded "Not found:
   not seen yet: no record, archive or preview here, no card on origin, and no
@@ -651,7 +705,8 @@ the attention list:
 - **unlisted:** a line no Epics row names, drawn after the table's lines from a
   delivery that claims the program (`listed: false`), with `why`, worded "Not
   in the Epics table: KEY's record claims … but no Epics row names KEY". It
-  sits beside the line's other marks, whatever its state.
+  sits beside the line's other marks, whatever its state. The program plan's
+  own planning card, from previewing that plan, is no member and draws no line.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
@@ -685,6 +740,65 @@ and each closed line's open ship pull request, and `waiting`, one row per named
 party across the lines with the rows it holds, longest wait first.
 
 The hosted hub is described under **The hosted program hub**.
+
+## The machine
+
+The line map draws the machine every delivery on it shares, as a chapter before
+Who, and the program hub draws the same panel under its lines. `render.py` takes
+orchestrate-work's `machine_view`, the one function that reads the ledger, cuts it
+to what the page draws and embeds it as the `delivery-machine` block. Both pages
+draw that block with `assets/machine.js`; a page without that script shows no
+machine and is otherwise whole. With no claim, waiter or override there is no
+block and no panel, and a closed delivery's page or a complete program's hub has
+none.
+
+- **The headline** says how many slots are taken and how many runs wait, under
+  the machine's name.
+- **Running now** is a grid with a column a slot, each claim across the slots it
+  holds: its label, delivery, story and repository, how long it has run and how
+  long its kind usually takes. "no expected end" takes the wait colour. A claim
+  too narrow for its words has them on a row under the grid. With more than 16
+  slots, or on a phone, each claim is a bar as wide as its share.
+- **Load and swap** are figures alone, unless the lead's live wait reports its
+  limits in `lead-wait.json`, as `limits: {loadMultiple, swapGrowthBytes,
+  swapBaselineBytes}`. A figure over its limit, load over `loadMultiple` times
+  the cores or swap over the baseline plus the growth, takes the stop colour and
+  names the limit. With no live wait the page calls neither over. They are as old
+  as the last reading, so the line ends by saying how long ago that was.
+- **Waiting** lists the waiters in the ledger's order, and a wait past 15 minutes
+  takes the wait colour. One sentence then says which runs free the room the
+  first waiter needs and when, or that nobody knows when.
+- **Last runs started past the line** are the last five overrides, with their
+  reasons.
+
+**A story says when it waits for the machine**, on its lane's row and in its panel:
+"Waiting for the machine · 2nd in line", its place among the ledger's waiters, or
+"· with <story>" when it lands in that story's batch. The chip is a button that
+opens to "Why it's waiting": the slots its step needs, what holds the room and for
+how long, and what is ahead of it. The place is the ledger's order, so a run short
+enough to end first may still go before it, and the reason says so. A story whose
+claims are running says what they hold, "Holding 7 of 10 slots · no expected end",
+or "Holding the whole machine".
+Only a live claim made by this repository and this delivery gives a chip: one that
+records no repository, or names another delivery, gives none.
+
+The ledger's lock is tried once and never waited on: "The machine's ledger is
+unavailable." with the reason stands until a later reading gets it. The live server
+watches the claims, the capacity and the wait's limits. One that starts, ends or
+changes redraws an open page within ten seconds, at most once every five. On a page that may be out of date the panel says
+"when last updated", its times stop with the page's other clocks, and it foretells
+nothing.
+
+**The hosted pages** show it as "The lead's machine", as the hosted cut's
+`machine`: the slots taken and their number, the load, cores and swap, and each
+claim in order. This delivery's claims, or on the hub its members', keep their
+story keys, slots and times. Any other claim is its slots alone, which the page
+calls "Another run", and all the slots for one that has the machine to itself: no label, reason, delivery, story, repository, machine name,
+process id or path of it is published, and neither are the overrides or the
+limits. Load is published to a whole number and swap to the nearest half
+gigabyte, so a machine doing the same work isn't published again. A change to the
+machine alone is published within 60 seconds and at most once in 30, and a journal
+entry in between is published at once.
 
 ## The plan chapter
 
@@ -723,6 +837,10 @@ any value.
 | `evidence` | `{<subject>: {<producer kind>: {state, head?, at?, reason?, items?}}}`, `state` one of `done`, `todo` or `waived`. `done` and `waived` need `head`; `waived` also needs `reason`. |
 | `approvals` | Optional, ordered `{id?, text, state: done \| waiting, who?, blocking?}`. `id` is unique; `blocking` is false when absent. |
 | `outOfScope` | Optional list of texts. |
+| `decisions` | Optional: the approved plan's decisions, at most 100, ordered `{n, head, body?, kept?, said?, was?, added?, keptSince?}`. `n` is the plan's own number for it, given once; `head` and `body` are a preview decision's, as the plan reads now; `kept` marks one the plan kept for the operator; The rest say what has changed since the delivery started: `said` is what the plan said then, as `body` holds it, where the words differ; `was` is the number it had then; `added` marks one the plan has gained, with the day its text gives, or `true`; `keptSince` marks one kept for the operator only since. A producer matches a decision by its number and title, never by its number alone. |
+| `removedDecisions` | Optional, ordered `{n, head, body?, kept?}`: the decisions the plan held when the delivery started and holds no longer, a reused number's old decision among them. |
+| `superseded` | Optional: what the plan said under each heading a later decision supersedes, at most 100 `{heading, text?, decisions?}`, each heading once. `decisions` numbers the decisions that section kept for the operator, and `added`, as a decision's, marks a heading the plan has gained since. |
+| `wordsFrom` | Optional, and only `current`: the plan as the delivery started couldn't be read, so what it said and what it kept for the operator are its current words. The chapter says so. |
 | `planReview` | Optional: how the plan came to be approved. `{lenses, state, endedReason?, rounds}`, below. |
 | `closeOut` | Optional: `{fullHealth: "skipped", posture: "focused", source, reason}`, when the close-out's `fullHealth` run was skipped under the base's declared posture. It renders as skipped, and no approval state stands in for it. |
 | `preview` | Optional, written only by a plan's preview builder, never by a delivery's producer: `{plan, commit, approval: agents-only \| handed \| endorsed, delivery?, layout: delivery \| other, decisions, endorsements?}`. `delivery` is given exactly when `approval` is `handed`; `decisions` holds at most 100 decisions, each one text or `{head, body?}`: a headline, and beneath it at most 20 paragraphs and `{items}` lists of at most 20 bullets, every text at most 600 characters. With it, the plan chapter says the review is agent-only and never reads as approved. A planning record's plan, the one shared delivery record that exists from a plan's first draft, always carries `endorsements`, possibly empty: each seat's latest endorsement, `{seat, label, commit}`, at most 20, never with `handed`. `endorsed` means every approver seat endorsed `commit`, and needs at least one endorsement; its line reads "Endorsed by <labels> · N review rounds · <ending>". An endorsement of an older commit is shown as stale. A reader that knows its record isn't shared refuses `endorsements`. |
@@ -791,6 +909,39 @@ key, and the page works without storage. Now gains the outcome's summary and
 unit; and What's left shows one meter per finish line instead of its
 finish-line list, so the meters appear there and not in this chapter. At
 phone width each unit becomes a card, with its proofs as labelled pills.
+
+Between the approval and what needs the engineer, the chapter says what changed
+since the plan was approved. It reads the journal's decisions that name a plan
+decision in `decides` or a heading in `supersedes`, and never attaches a call
+by its words. A tool's routine decision names neither, so it stays in the story.
+
+- **A call that was the operator's and the lead made**, `by` `lead` on a decision
+  marked `kept`, is named in one line under the title, with "Review it". With
+  several, the latest is quoted and the others are linked.
+- **Changed since you approved it** has a row for each plan decision with a
+  `changed` call and each superseded heading: its name, what is true now, why, and
+  the day. It opens to what the plan said, why, any change before the latest, the
+  later calls that act on it, who decided and when, with a link to the entry in the
+  story. A row carries a dot in the wait colour when the superseded section kept
+  decisions for the operator, or the lead made a call on one of them. A superseded
+  story's row and the finish line link to theirs.
+- **Decisions** is a fold of every plan decision by the plan's own number, with
+  how many have calls. A decision shows where its last call left it, "Settled",
+  "Changed", "Not met" or "Widened", and the day, and opens to the plan's rule and
+  each call: what, why, who and when. A decision that isn't as the plan had it when
+  the delivery started says so: "Added Dec 25", "Reworded since the start", with
+  the words then before the words now, "Was decision 7", or "No longer in the
+  plan". A call stays with the decision whose number and title it recorded, so a
+  plan renumbered since doesn't move it to another; one with no `titles` goes by
+  its number. Each starts shut, except one kept for the
+  operator that the lead made a call on: it and the fold start open, in the wait
+  colour.
+
+An entry with no `by` names no decider. A call that gives no `outcome` reads "Call
+made". On a shared record the page says "the operator" for "you". A plan with no
+`decisions` draws no Decisions fold, and one with no `superseded` leaves out what
+the plan said. With `wordsFrom`, "Plan said" reads "Plan says now", and one line
+says that the plan as the delivery started couldn't be read.
 
 A criterion is **proven**; a finish line is **met**, as the record says.
 
@@ -1171,7 +1322,7 @@ ship pull requests are kept, and only they count toward the 500 cap.
 `program-view` runs the binding's `forgeSnapshot` this way for the hub. Read
 from the ships, an epic is On main once a ship pull request merged into the
 default branch. Otherwise it is In QA at the `dev-alt-*` branch merged into
-last. An open or draft ship pull request marks it waiting either way.
+last. One with no ship pull request is read from its record (above). An open or draft ship pull request marks it waiting either way.
 
 ## Adopting the views
 
@@ -1539,7 +1690,9 @@ or generation disappears. It never calls generic renderers or tracker publishers
 
 Changes coalesce for 2 seconds with a 10-second maximum deferral. One collection
 or upload runs at a time; a full source check confirms unchanged content every
-30 seconds. Collection and upload child processes have total deadlines of 60
+30 seconds. A lane's run file isn't among the watched changes, since it moves
+through every check: that check publishes what it says, so a run's progress goes out
+at most every 30 seconds, and its journal entries at once. Collection and upload child processes have total deadlines of 60
 and 30 seconds. Transient failures retry with jittered backoff from 2 to 60
 seconds. Permanent errors stop network retries until explicit `retry`; credential
 changes require `stop` then `start` so the uploader receives the new environment.
@@ -1561,7 +1714,14 @@ journal entry with its facts, the integration step,
 the plan, Needs you, review evidence with its briefs and results, the files view and
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same
-delivery. The one rule kept is that no credential is published. The uploader
+delivery, but for the suite's progress, which stays local, and the machine, which is
+cut to what "The machine" above says. Of a lane's run it carries, as `laneRuns`, the counts, check
+ids, results, failing test ids and times, and no process id, log or path: a failing id
+that names a place on the machine is counted instead. Only a cut made while a run goes has
+`laneRuns`, and a hub's line `runs`. A service deployed before the release that
+carries them, or before the one that carries `machine`, refuses such a cut with
+`invalid_projection`, so redeploy it first.
+The one rule on the record's prose is that no credential is published. The uploader
 scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
 API key, credential, authorization or cookie, at any depth, is refused; either

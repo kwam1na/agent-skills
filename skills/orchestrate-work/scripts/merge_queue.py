@@ -1380,6 +1380,96 @@ def breaks_since_repair(journal: list[dict]) -> list[dict]:
     return [entry for entry in journal if entry["id"] > since and entry["kind"] == "base.broken"]
 
 
+# A lane run's progress file, lane-runs/<KEY>.json beside the record: its version, and how long a writer waits for it.
+RUN_PROGRESS = "lane-run/1"
+RUN_PROGRESS_LOCK_SECONDS = 2.0
+
+
+def read_run_progress(path: Path) -> dict | None:
+    """What a progress file says, or None when it is missing or isn't one."""
+    try:
+        said = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(said, dict) or said.get("version") != RUN_PROGRESS or not isinstance(said.get("run"), str)
+            or not isinstance(said.get("results"), list)):
+        return None
+    return said
+
+
+def run_result(record: dict) -> dict:
+    """One finished check as a lane run's file and closing entry carry it: its id, result and seconds, and at most
+    STOP_FAILURES of its failing tests with how many more there are. Never its log, whose path is this machine's."""
+    ids = [name[:2048] for name in record.get("failures") or [] if isinstance(name, str) and name]
+    more = max(0, len(ids) - STOP_FAILURES) + (record.get("more") or 0)
+    return {"check": record["check"], "result": record["result"],
+            **({"seconds": record["seconds"]} if "seconds" in record else {}),
+            **({"partial": True} if record.get("only") else {}),
+            **({"failing": ids[:STOP_FAILURES]} if ids else {}), **({"more": more} if more else {})}
+
+
+class RunProgress:
+    """What a lane's run says while it goes, in a file written whole, by rename, at each step. Two processes write it in
+    turn: the ``gate`` or ``check`` whose run it is, and the run-checks it starts. It shows where the run is and is
+    evidence of nothing: a write that fails is dropped, and never fails the run.
+
+    A story has one file, its latest run's: once a later run has taken it, an earlier one writes no more.
+    """
+
+    def __init__(self, path: Path, document: dict) -> None:
+        self.path = path
+        self.document = document
+
+    @classmethod
+    def begin(cls, path: Path, **facts: object) -> "RunProgress":
+        """A run's file from its start, still preparing, taking the path from whatever run it named."""
+        at = now()
+        progress = cls(path, {"version": RUN_PROGRESS, "run": uuid.uuid4().hex, "startedAt": at, "total": 0, "done": 0,
+                              "results": [], "preparing": True, "check": None, "waiting": None, "advancedAt": at,
+                              **facts})
+        progress._save(take=True)
+        return progress
+
+    @classmethod
+    def join(cls, path: Path, run: str | None, total: int) -> "RunProgress":
+        """run-checks' side: the run ``run`` that the file names, or whatever run it names when none is given. A run of
+        its own when the file is missing or unreadable."""
+        said = read_run_progress(path)
+        if said is not None:
+            # Another run's file is kept as this run's own document, so `_save` sees the difference and writes nothing.
+            return cls(path, said if run in (None, said["run"]) else {**said, "run": run})
+        return cls.begin(path, **({"run": run} if run else {}), kind="check", total=total)
+
+    def write(self, *, advanced: bool = False, **changes: object) -> None:
+        """Change the document and write it. ``advanced`` moves ``advancedAt``: a check started or ended, a claim was
+        admitted, or preparation ended. Nothing else counts as advancing."""
+        self.document.update(changes)
+        self.document["done"] = len(self.document["results"])
+        self.document["total"] = max(self.document["total"], self.document["done"])
+        if advanced:
+            self.document["advancedAt"] = now()
+        self._save()
+
+    def ended(self, record: dict) -> None:
+        """A check ended, or was skipped because one it needs didn't pass."""
+        self.write(advanced=True, check=None, results=[*self.document["results"], run_result(record)])
+
+    def sync(self) -> None:
+        """Take what the other process of this run wrote."""
+        said = read_run_progress(self.path)
+        if said is not None and said["run"] == self.document["run"]:
+            self.document = said
+
+    def _save(self, take: bool = False) -> None:
+        with contextlib.suppress(OSError, ValueError, TypeError, delivery_state.StateError):
+            self.path.parent.mkdir(exist_ok=True)
+            # Held over the read and the rename, so an earlier run's write never lands on a later run's file.
+            with delivery_state.file_lock(self.path.with_suffix(".lock"), RUN_PROGRESS_LOCK_SECONDS):
+                there = None if take else read_run_progress(self.path)
+                if there is None or there["run"] == self.document["run"]:
+                    delivery_state._write_atomically(self.path, delivery_state.dumps(self.document))
+
+
 def slot_doing(subcommand: str, subjects: list[str]) -> dict | None:
     """What a queue command holds the base's merge slot for, as its holder and waiter files say: a release, or the
     check or merge of its first candidate."""
@@ -1470,6 +1560,10 @@ class Runner:
         self.check_claim: machine.Claim | None = None
         self.now_why: str | None = None
         self.wait_seconds: float | None = None
+        # Whose run-checks' claims are, by delivery and story, and the progress file it keeps, when it is given them.
+        self.claim_names: dict[str, str | None] = {}
+        self.progress_file: tuple[Path, str | None] | None = None
+        self.progress: RunProgress | None = None
         # The clock and sleep a forge step's retries read, which tests replace.
         self.clock: Callable[[], float] = time.monotonic
         self.sleep: Callable[[float], None] = time.sleep
@@ -2470,6 +2564,9 @@ class Runner:
                 raise Stop("binding_invalid", f"{check['id']} uses {', '.join(varying)}, which a run at a commit "
                                               "has no value for; run-checks gives only {treeSha}, {workRoot} and "
                                               "{scopeFile}")
+        if self.progress_file is not None:
+            self.progress = RunProgress.join(*self.progress_file, total=len(ordered))
+        self.tell(preparing=True)
         runs = self.work_root / "runs"
         runs.mkdir(parents=True, exist_ok=True)
         self.state_directory = runs
@@ -2506,8 +2603,15 @@ class Runner:
                     what = said if completed.timed_out else f"failed: {said}"
                     raise Stop("prepare_failed", f"prepare {argv[0]} {what} in the fresh checkout of {commit}; "
                                                  f"{kept.replace('the state directory', str(runs))}")
+            self.tell(advanced=True, preparing=False)
             outcomes: dict[str, str] = {}
             records = []
+
+            def keep(record: dict) -> None:
+                records.append(record)
+                if self.progress is not None:
+                    self.progress.ended(record)
+
             for check in ordered:
                 record = {"check": check["id"], "definition": check_definition(check, binding), "head": commit,
                           "tree": tree, "where": "runner"}
@@ -2516,7 +2620,7 @@ class Runner:
                     record["only"] = only
                 if any(outcomes[name] != "passed" for name in check["prerequisites"]):
                     outcomes[check["id"]] = "skipped"
-                    records.append({**record, "result": "skipped", "at": now()})
+                    keep({**record, "result": "skipped", "at": now()})
                     continue
                 limit = self.limit_of(check, context)
                 slowest = self.near_limit(check, limit)
@@ -2551,9 +2655,11 @@ class Runner:
                                              f"{round(completed.seconds)} seconds\n")
                     record.update(self.named_failures(check, checkout, completed))
                     record["log"] = str(runs / self.save_log(check["id"], completed))
-                records.append(record)
+                keep(record)
             return records
         finally:
+            # However it ended, this run-checks prepares, runs and waits for nothing more.
+            self.tell(preparing=False, check=None, waiting=None)
             self.git("worktree", "remove", "--force", str(checkout), check=False)
             shutil.rmtree(directory, ignore_errors=True)
 
@@ -3901,6 +4007,11 @@ class Runner:
         return self.run_declared(argv, cwd, context, self.limit_of(check, context),
                                  profile=self.profile_environment(check), ids=ids)
 
+    def tell(self, **changes: object) -> None:
+        """Write what changed to run-checks' progress file, when it keeps one."""
+        if self.progress is not None:
+            self.progress.write(**changes)
+
     def limit_of(self, check: dict, context: Context) -> int:
         """The limit a run of ``check`` in ``context`` takes, from check_limit with its scope's paths counted: a base
         re-run's context names the base's scope, so it counts the base's."""
@@ -3912,10 +4023,21 @@ class Runner:
         waiting while the machine is full unless run-checks was told --now or capped its wait; a capped wait that ends
         unadmitted raises ``machine.GaveUp``."""
         ledger = self.ledger()
+
+        def enqueued(claim: machine.Claim) -> None:
+            if not claim.admitted:
+                self.tell(waiting={"check": check["id"], "slots": claim.record["slots"],
+                                   "since": claim.record["enqueuedAt"]})
+
         claim = ledger.acquire("check", check["id"], label=check["id"], slots=1, repository=self._machine_repository,
-                               now_why=self.now_why, wait_seconds=self.wait_seconds)
+                               now_why=self.now_why, wait_seconds=self.wait_seconds, enqueued=enqueued,
+                               **self.claim_names)
         self.check_claim = claim
         try:
+            if self.progress is not None:
+                usual = ledger.estimate(self._machine_repository, "check", check["id"])["seconds"]
+                self.tell(advanced=True, waiting=None, check={
+                    "id": check["id"], "startedAt": now(), **({"usualSeconds": usual} if usual is not None else {})})
             completed = self.run_one(check, checkout, context, ids)
             if completed is not None and ids is None:
                 self.record_cost(check, completed)
@@ -5638,8 +5760,10 @@ def require_queue(state_directory: Path) -> None:
 
 
 def turn_names(subjects: list[str]) -> dict:
-    """A turn's claim's label and story: the story only while the turn takes one candidate."""
-    return {"label": f"queue turn: {', '.join(subjects)}", "story": subjects[0] if len(subjects) == 1 else None}
+    """A turn's claim's label and stories: every story it lands in ``stories``, and in ``story`` the one it takes while
+    it takes only one."""
+    return {"label": f"queue turn: {', '.join(subjects)}", "story": subjects[0] if len(subjects) == 1 else None,
+            "stories": list(subjects)}
 
 
 def takeable(state: dict, journal: list[dict]) -> list[str]:
@@ -5901,14 +6025,19 @@ def serve(
 
 def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str],
                now_why: str | None = None, wait_seconds: float | None = None,
-               tests: list[str] | None = None) -> list[dict]:
+               tests: list[str] | None = None, delivery: str | None = None, story: str | None = None,
+               progress: tuple[Path, str | None] | None = None) -> list[dict]:
     """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run.
 
     Each check claims machine slots around its run and waits while the machine is full, unless ``now_why`` steps off
-    that default or ``wait_seconds`` caps the wait, which raises ``machine.GaveUp`` when it ends unadmitted."""
+    that default or ``wait_seconds`` caps the wait, which raises ``machine.GaveUp`` when it ends unadmitted. Each claim
+    names ``delivery`` and ``story``. ``progress`` is the file this run says where it is in, and the lane run it is a
+    part of."""
     runner = Runner(repository, repository, remote=remote, base=base)
     runner.now_why = now_why
     runner.wait_seconds = wait_seconds
+    runner.claim_names = {"delivery": delivery, "story": story}
+    runner.progress_file = progress
     try:
         return runner.run_records(head, checks, tests)
     finally:
@@ -5955,17 +6084,28 @@ def main(argv: list[str] | None = None) -> int:
                                          "ids, comma-separated; the record says only")
     running.add_argument("--wait-seconds", type=float, help="the most each check waits for the machine; a wait that "
                                                             "ends unadmitted exits 75 and runs nothing more")
+    running.add_argument("--delivery", help="the delivery each check's machine claim names")
+    running.add_argument("--story", help="the story each check's machine claim names")
+    running.add_argument("--progress", type=Path, metavar="FILE",
+                         help="write where the run is to FILE as each check claims, starts and ends; a file that can't "
+                              "be written never fails the run")
+    running.add_argument("--progress-run", metavar="ID", help="with --progress: the run FILE belongs to; a file that "
+                                                              "names a later run is left alone")
     args = parser.parse_args(argv)
     if args.command == "run-checks":
         if args.now and not args.why:
             parser.error("--now needs --why")
         if args.why and not args.now:
             parser.error("--why goes with --now")
+        if args.progress_run and not args.progress:
+            parser.error("--progress-run goes with --progress")
         try:
             records = run_checks(args.repo, remote=args.remote, base=args.base, head=args.head,
                                  checks=[name for name in args.checks.split(",") if name],
                                  now_why=args.why if args.now else None, wait_seconds=args.wait_seconds,
-                                 tests=None if args.tests is None else [name for name in args.tests.split(",") if name])
+                                 tests=None if args.tests is None else [name for name in args.tests.split(",") if name],
+                                 delivery=args.delivery, story=args.story,
+                                 progress=(args.progress.absolute(), args.progress_run) if args.progress else None)
         except machine.GaveUp as error:
             # Its waiting lines and this one are on stderr; stdout carries no record.
             sys.stderr.write(f"{error}\n")

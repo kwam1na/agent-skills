@@ -59,6 +59,11 @@ test("each stage has its mark, drawn in the state glyph grammar, and a landed pi
   expect(done.app.querySelector("#detail .d-stage .d-stage-icon")?.getAttribute("class")).toBe("d-stage-icon is-checked");
 });
 
+// A page whose clocks have stopped holds every mark still, by rules that turn animations off and draw nothing.
+const holdsStill = (rule) => rule.selectorText.split(",").every((part) => part.trim().startsWith('#app[data-clock="stopped"] '))
+  && rule.style.length > 0 && Array.from({ length: rule.style.length }, (_, index) => rule.style[index]).every((property) => /^animation/.test(property))
+  && /animation: none/.test(rule.cssText);
+
 test("the stage marks that turn do so only for a reader who has not asked for less motion", () => {
   const page = pageWithRuns(record(), {}, { config: CONFIG });
   const dom = new JSDOM(page);
@@ -66,7 +71,7 @@ test("the stage marks that turn do so only for a reader who has not asked for le
   const walk = (rules, media) => {
     for (const rule of rules) {
       if (rule.cssRules && rule.media) { walk(rule.cssRules, rule.media.mediaText); continue; }
-      if (rule.selectorText && /d-stage-icon/.test(rule.selectorText) && (rule.style.getPropertyValue("animation") || rule.style.getPropertyValue("animation-name"))) {
+      if (rule.selectorText && /d-stage-icon/.test(rule.selectorText) && !holdsStill(rule) && (rule.style.getPropertyValue("animation") || rule.style.getPropertyValue("animation-name"))) {
         turning.push([rule.selectorText, media]);
       }
     }
@@ -108,7 +113,7 @@ test("each stage's mark in the detail panel is drawn as the legend draws the sto
   const walk = (rules, media) => {
     for (const rule of rules) {
       if (rule.cssRules) { walk(rule.cssRules, rule.media ? rule.media.mediaText : rule.conditionText || "nested"); continue; }
-      if (!rule.selectorText || !/d-stage-icon/.test(rule.selectorText)) { continue; }
+      if (!rule.selectorText || !/d-stage-icon/.test(rule.selectorText) || holdsStill(rule)) { continue; }
       const parts = rule.selectorText.split(",").map((part) => part.trim());
       const properties = Array.from({ length: rule.style.length }, (_, index) => rule.style[index]);
       if (parts.some((part) => !/^(svg)?\.d-stage-icon(\.is-[a-z]+)?(::after)?$/.test(part))

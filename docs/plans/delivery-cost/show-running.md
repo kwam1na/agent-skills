@@ -125,6 +125,16 @@ Read from main at `fafc5cf7`.
    and a current list never goes stale under a long run. Every running time on
     the line map and the hub reads it. A run then says "running when last updated", its mark is still, and the sentence
     under Now agrees. The page's own age keeps the reader's clock, and the clocks resume when an update arrives.
+13. **A call names the plan decision it acts on.** Added on 2026-12-25 with V26-4447, whose canvas left the record open.
+    - `decision.recorded` gains three optional facts: `decides`, the plan decisions' numbers; `outcome`, one of `settled`,
+      `changed`, `not-met` and `widened`; and `by`, `lead` or `operator`. `lead-decide` takes them as `--decides N`,
+      `--outcome` and `--by`, and refuses a number the plan doesn't have. An entry with no `by` names no decider.
+    - A decision was kept for the operator when an item under the plan's `## Approval handoffs` names it as "decision N".
+      The plan's data says so, and no view parses the prose.
+    - The view attaches a call only through `decides`, never by reading its text. A record from before these facts shows
+      its decisions with no tags, and its superseded headings with what, why and when.
+    - "Changed since you approved it" has a row for each superseded heading and each plan decision with a `changed` call.
+    - Amended during delivery (plan change c33): `decision.recorded` gains a fourth optional fact, `titles`: the titles of the decisions in `decides`, in the same order. `lead-decide` fills it in, so a plan renumbered after a call doesn't hand that call to another decision; an entry without it goes by number. The approved words are the plan's at the commit the record started from, or, for a record opened to plan, at the last commit its seats endorsed before the first story was approved.
 
 ## Out of scope
 
@@ -158,13 +168,15 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 7. A run of 52 checks adds two journal entries.
 8. An adopter that upgrades with no change of configuration still renders, and an older record without the new kinds, file
    or claim fields draws as before.
+9. A lead whose wakes reach nobody is never counted as listening, and a wake left unread past its limit reaches the
+   operator.
 
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4300, V26-4415 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
-| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py` |
+| 1 | 1 | V26-4300, V26-4415, V26-4446, V26-4457, V26-4460 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
+| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270, V26-4458, V26-4459, V26-4447 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_delivery_views_snapshots.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
 
@@ -298,7 +310,8 @@ Lane 2, tier 1, after V26-3685 and V26-4415. Test-first. Files: `skills/delivery
 `tests/test_delivery_views_hosted.py`, `tests/test_program_state.py`, `tests/test_program_view.py` and
 `tests/test_orchestration_render.py`.
 
-It adds the chip, the hub's panel and the hosted figures (decisions 8 and 11).
+It adds the chip, the hub's panel and the hosted figures (decisions 8 and 11). It also orders the line map's lane rows,
+which the operator added on 2026-12-25: they followed the queue's first hand-off, so Lane 2 stood above Lane 1.
 
 Done when:
 
@@ -309,7 +322,138 @@ Done when:
 - on one fixture, the hosted snapshot and page show slots, capacity, load, cores, swap, this delivery's story and its
   place, and a foreign claim as "another run", while finish line 5's planted values appear nowhere;
 - a machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window
-  publishes at once.
+  publishes at once;
+- the line map's lane rows stand in lane-number order, then lanes with no number in the record's order, and each row's
+  name starts with its lane number, while the merge order still shows in the main line's ticks and each lane keeps its
+  colour.
+
+### V26-4446. Don't count a lead as listening when its wakes reach nobody
+
+Lane 1, tier 1, after V26-4415. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`,
+`skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_lead_wait.py`,
+`tests/test_waits.py`, `tests/test_run_delivery_hooks.py`, `tests/test_run_delivery.py` and
+`tests/test_run_delivery_supervisor.py`.
+
+Added on 2026-12-25 by the operator. In V26-4422 a ready story stood unstarted for two hours: the lead's follow
+listener logged each wake, the host never passed them on, and every check said the lead was listening.
+
+Done when:
+
+- on a host known to report only a command's end, `lead-wait --follow` refuses or falls back to the one-shot form, and
+  says why and what to run;
+- on such a host, a live follow lease doesn't count as a listener for the status line, "Needs you", the live view or
+  `lead.may-stop`;
+- a wake unread past a configured limit is an item in "Needs you" and is marked overdue at the operator's level, even
+  while a listener's lease is live, and `lead-wake` clears it;
+- on a host that passes a running command's lines on, `--follow` behaves as it does today;
+- the guide and the skill say which form Claude Code uses, and the printed commands match.
+
+### V26-4457. Read a member's hosted page under a client name of its own, and say on its row when the read is refused
+
+Lane 1, tier 1, after V26-4446. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/delivery-views/`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`tests/delivery_views_page/`, `tests/test_program_state.py`, `tests/test_program_view.py` and
+`tests/test_delivery_views_page.py`.
+
+Added on 2026-12-25 by the operator. The program page showed epic 1, which runs on another machine, at 0 of 18 and
+stale since its start, while its own page said 5 of 18. `hosted_read` sends Python's default client name, which the
+service in front of the hosted page answers with 403, so the row stood on the card written at the start.
+
+Done when:
+
+- a member's page is read from a server that refuses Python's default client name, and its row shows the page's own
+  count and state;
+- the client name is the same on every machine and holds no user, host or repository name;
+- a read refused with a status names that status in `program-view`'s warning;
+- a row standing on its member's card, or on an earlier copy, because the page couldn't be read says so on the hub, with
+  the reason and the time its facts are from.
+
+### V26-4458. Take a program's forge snapshot while some of its rows have no key
+
+Lane 2, tier 1, not blocked. Test-first. Files: `skills/delivery-views/scripts/snapshot.py`,
+`tests/test_delivery_views_snapshots.py` and `tests/test_program_view.py`.
+
+Added on 2026-12-25 by the operator. The snapshot sorts its members' keys, and a Proposed line has none, so a program with
+one stops with a `TypeError` and its lines' release states never change.
+
+Done when:
+
+- a program with keyed and keyless member lines gets a forge snapshot that covers each keyed one;
+- a program whose lines all lack a key gets a valid snapshot with no ships, and starts no forge request for them;
+- a keyed member that has reached the default branch reads so on the hub while other lines have no key.
+
+### V26-4459. Don't list a program plan as one of its own epics
+
+Lane 2, tier 1, after V26-4458. Test-first. Files: `skills/delivery-views/scripts/program.py`,
+`tests/test_program_view.py` and `tests/test_program_state.py`.
+
+Added on 2026-12-25 by the operator. Previewing a program plan publishes a planning card whose plan and program are both
+that plan, and `match_claims` reads it as a delivery no row names. Both hubs of this program showed it as a "plan.md" row.
+
+Done when:
+
+- a program whose own planning card claims it draws only its table's rows and its real members, and counts only those;
+- with nothing else unplaced, that program's membership reads complete;
+- a member's plan or delivery that claims the program and has no row is still drawn, marked not in the Epics table.
+
+### V26-4447. Show the plan's decisions, and every change and call made on them, on the plan chapter
+
+Lane 2, tier 1, after V26-4270 and V26-4460. Test-first. Files: `skills/delivery-views/`,
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`,
+`skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`,
+`tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`,
+`tests/test_orchestration_render.py`, `tests/test_run_delivery.py`, `tests/test_journal_kinds.py` and
+`tests/fixtures/journal-kinds/vectors.json`.
+
+Added on 2026-12-25 by the operator. A changed part of the plan reads "Superseded by decision 7", a journal number, and
+the plan's own decisions stop showing once it is approved. It comes after lane 1's last story, whose files it edits.
+Decision 13 settles the record. The ticket's canvas settles the page, in the Line Map's own tokens:
+
+- **On landing:** under the title, one line names a call kept for the operator that the lead made, with "Review it".
+  "Changed since you approved it" follows: a row for each part, with its name, what is true now, why beneath it, and the
+  date. A row that moved an operator's call to the lead carries a 7px dot in the wait colour.
+- **A row, opened:** "Plan said", "Why" and "Then", the later calls that act on it, and last who, when and "in the story".
+- **The Decisions fold:** a count, how many have calls since approval, and "Open all" or "Close all". A closed decision
+  shows its number, title and tag, such as "Settled · Dec 25". An open one shows its rule, then each call on a 2px ink
+  rule at its left.
+- **A call kept for the operator and made by the lead** starts open, in a panel with a wait-colour rule and wash, headed
+  "Kept for you in the plan · made by the lead".
+- **Type:** the title in the display serif, all else in the sans face. Names and calls are 15px and 14px, rules and
+  reasons the quieter ink at 14px, and tags, dates and bylines the muted ink at 12px or 13px.
+
+Done when:
+
+- a superseded part of the plan shows what changed, why, who decided and the date, and no bare journal number;
+- every plan decision appears on the chapter after approval, closed by default, and opens by click and keyboard with its state announced;
+- a call on a plan decision appears under that decision, with what, why, who and when, and links to its entry in the story;
+- a call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title;
+- routine tool-recorded decisions do not appear on the plan chapter;
+- every case is pinned in the delivery views' page tests, with the Line Map tokens.
+
+### V26-4460. Show a delivery on main from its own record, whatever its last branch was called
+
+Lane 1, tier 1, after V26-4457. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/delivery-views/scripts/program.py`,
+`skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/SKILL.md`, `tests/test_program_state.py`,
+`tests/test_program_view.py`, `tests/test_run_delivery.py` and `tests/test_run_delivery_supervisor.py`.
+
+Added on 2026-12-25 by the operator. The hub reads "On main" only from a merged pull request named `ship/<KEY>`, and an
+epic with its own integration base merges through a branch its lead names by hand. `integration.landed` states the fact in
+the record, but `copy_latest` runs only in the supervisor's pass, which ends at the first close, before that merge. So the
+archive's `latest` copy, which the hub reads, never holds it.
+
+Done when:
+
+- a closed member whose record says it landed on the repository's default branch reads On main, whatever its branch
+  was called and with no ship pull request;
+- a landing on any other target doesn't read On main;
+- a landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date;
+- a member whose `latest` copy is older than its newest archive is read from that archive, so one closed before this
+  change reads right;
+- a member with ship pull requests reads as it does today, In QA and waiting ones included.
 
 ## Shared resources
 
@@ -329,11 +473,20 @@ older service refuses them. The release notes give adopters with their own hoste
 - V26-4300: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_merge_queue`, `tests.test_machine`, `tests.test_journal_kinds` and
   `tests.test_journal_shape`.
 - V26-4415: `tests.test_lead_wait`, `tests.test_lane_rows`, `tests.test_waits` and `tests.test_run_delivery`.
+- V26-4446: `tests.test_lead_wait`, `tests.test_waits`, `tests.test_run_delivery_hooks`, `tests.test_run_delivery` and
+  `tests.test_run_delivery_supervisor`.
 - V26-4414, V26-4299, V26-3685 and V26-4270: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`,
   `tests.test_orchestration_state`, `tests.test_delivery_views_hosted_projection`, `tests.test_delivery_views_hosted` and
   the `hosted.*` checks.
 - V26-4299 and V26-4270 also: `tests.test_program_state` and `tests.test_program_view`. V26-3685 and V26-4270 also:
   `tests.test_orchestration_render`.
+- V26-4457: `tests.test_program_view`, `tests.test_program_state` and `tests.test_delivery_views_page`.
+- V26-4458: `tests.test_delivery_views_snapshots` and `tests.test_program_view`.
+- V26-4459: `tests.test_program_view` and `tests.test_program_state`.
+- V26-4460: `tests.test_program_state`, `tests.test_program_view`, `tests.test_run_delivery` and
+  `tests.test_run_delivery_supervisor`.
+- V26-4447: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`, `tests.test_orchestration_render`,
+  `tests.test_delivery_views_hosted_projection`, `tests.test_run_delivery` and `tests.test_journal_kinds`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 

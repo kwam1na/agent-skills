@@ -127,6 +127,8 @@ if (match && statusNode && app && entry) {
       needs: body.needs,
       files: body.files,
       "left-open": body.leftOpen,
+      "lane-runs": body.laneRuns,
+      machine: body.machine,
       integration: body.integration,
     };
     for (const [key, value] of Object.entries(fields)) {

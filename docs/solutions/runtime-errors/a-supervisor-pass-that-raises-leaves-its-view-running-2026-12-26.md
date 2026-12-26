@@ -46,31 +46,33 @@ from the removed tree (`ModuleNotFoundError: No module named 'program_state'`, t
 In the `finally`, before the view block:
 
 ```python
-if self.lost is None and not closed and stopped_by is None:
+if self.moved_to is None:
     with contextlib.suppress(Exception):
-        self.lose()
+        self.look()
 ```
 
-A pass that raised now lets `lose()` decide. The view is stopped when the install or the record is gone, or a release
-was applied. It is left for the next supervisor to adopt when all of them are still there, as after any other crash.
-`stopped_by` is set only when the loop ends normally, so the check runs on every pass that raised. It never runs
-after a loop that ended on a stop that was asked for.
+`look()` is the half of `lose()` that asks only whether the record or the install is gone. It runs on every exit. The view
+is stopped when either is gone, and left for the next supervisor to adopt when both are still there, as after any other
+crash. It never asks whether a release was applied: after a stop that was asked, that would start the supervisor again,
+and after a pass that raised, the error ends the process before anything starts again, so the view would be stopped for
+nothing.
 
 Forced rows in `tests/test_run_delivery_supervisor.py`:
 
 - the pass raises after the install is removed: the view is stopped and nothing is written back;
 - the pass raises after the record is removed: the view is stopped;
 - the pass raises with everything present: the view is adopted by the next supervisor;
-- a stop is asked during a pass that returns, while a release is applied: the supervisor is not started again.
+- a stop is asked during a pass that returns, while a release is applied: the supervisor is not started again;
+- a release is applied during a pass that then raises: the view is left running.
 
-The `no-lose-call` and `no-stopped-by-guard` mutants are killed. The row then passed 20 counted runs in a row under the
-same load.
+Dropping the look, and calling `lose()` in its place, each fail one of these rows. The removed-install row then passed 20
+counted runs in a row under the load that had failed it.
 
 ## Why This Works
 
 The loss check is the one place that knows which endings leave a view nobody can adopt, and it already holds the right
-bound. The bug was never in that check: a raised pass simply never reached it. Running it from the `finally`, except
-after a loop that ended on an asked stop, puts every exit path through the same decision.
+bound. The bug was never in that check: a raised pass simply never reached it. Running its look
+from the `finally` puts every exit path through the same decision.
 
 ## Prevention
 

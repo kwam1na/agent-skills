@@ -237,9 +237,15 @@ checks may need no file at all.
                                               // level, and wakes the lead's wait once
     "operatorSeconds": 3600,                  // longer still, overdue at the operator's level, for the hub;
                                               // doctor reports one below leadSeconds
-    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item
-    "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
+    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item.
+                                              // While its `gate` or `check` runs, the run is judged instead: it is
+                                              // quiet once no check has started or ended for this long, or for twice
+                                              // the usual time of the check in hand when that is longer, and never
+                                              // while it waits for machine slots. An ended run counts as a move
+    "deafSeconds": 120,                       // a live lead-wait sitting behind an entry it should have woken for
                                               // longer is its `listenerDeaf` item
+    "unreadWakeSeconds": 1800                 // a wake unread longer, whatever listens, is overdue at the
+                                              // operator's level, until `lead-wake` reads it
   },
   "program": {                                // optional: the program session's wait (program-wait)
     "cards": true,                            // write member cards though no program plan here claims the plan: set
@@ -798,7 +804,8 @@ and every lead command repeats it. It keeps the merge queue's `serve` and the li
 5. the binding's `state` publishers; then each lane's pushed branch, read into the record's `lane-changes.json`
    (below); then "Needs you", written over the last pass's list in the record's `needs-you.json`; then the binding's
    renderers, so the line map shows this pass's list;
-6. a copy of the record and the flow log into `latest` at the archive location, under the state lock;
+6. a copy of the record and the flow log into `latest` at the archive location, under the state lock, never over a copy
+   whose last journal entry is later, and never while the hub publishes a closed member's page from it;
 7. the close-out, when the close condition holds. When the only thing holding it is a merged story's checkout still there, the pass first runs that cleanup once more and reads the condition again, so a lane that moved off its story during the pass doesn't leave its checkout behind a closed delivery, and a checkout the cleanup can't remove holds the close until a later pass removes it.
 
 The close condition: every planned and queued story merged or removed, every merged story's checkout cleaned up, every
@@ -967,6 +974,18 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
   next lane command. It never repeats journal, hand-off or tracker text.
 - **What doctor reports.** Besides refusing a bad `hooks`, it reports as `warn`, without refusing, a host settings file
   that lacks an entry the receipt records, and a `python3` on `PATH` below 3.11, which the installed command runs.
+
+### Which `lead-wait` a host uses
+
+The lead commands print the one-shot `lead-wait`, which every host can use. `--follow` keeps one process across wakes
+and helps only where the host passes a running command's lines to its session. It is refused on a host that sets
+`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, since nothing there tells the command how it was started.
+
+```text example
+On Claude Code, use the one-shot form: run the printed lead-wait as a background Bash command, read its wake with
+lead-wake, then start the lead-wait that names. A background Bash command reports only its end. Monitor passes each line
+on, but ends its command after at most 30 minutes.
+```
 
 ### The repository's git hooks
 

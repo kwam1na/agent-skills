@@ -3,7 +3,7 @@
 
     {"page": {"document": ..., "runs": {...}, "config": {...}, "themeKey": "...", "history": null, "plan": ...}}
         prints the line map for those run summaries, as the renderer embeds them; a `plan` is validated and embedded
-        as the renderer embeds a valid plan.json, and a `planBlock` is embedded as it is given
+        as the renderer embeds a valid plan.json, and a `planBlock` is embedded as it is given, as is a `machine`, the block read_machine_block gives
     {"summarize": {"view": ..., "listed": {...}, "readings": {...} | null, "reportSpecs": [...]}}
         prints the run view's summary, with its round reports when readings are given
     {"embed": <value>}
@@ -11,7 +11,7 @@
     {"waited": <document>}
         prints the document with what everything in it waits on, derived afresh, as the live server sends a record
     {"told": <document>}
-        prints the document with the story the narrator tells of it, as the live server sends a record
+        prints the document with the story the narrator tells of it and each lane's line, as the live server sends a record
     {"builtin": {"document": ..., "registry": <path> | null}}
         prints orchestrate-work's built-in page for the document, its story told with the registry at that path when given
     {"across": <document>}
@@ -40,7 +40,7 @@ if "page" in request:
     plan = render.plan_block(views_common.validate_plan(asked["plan"])) if "plan" in asked else asked.get("planBlock")
     sys.stdout.write(render.render_line_map(asked["document"], render.within_budget(runs, list(runs)), config,
                                             theme_key=asked.get("themeKey", "delivery-views:test:theme"),
-                                            history=asked.get("history"), plan=plan))
+                                            history=asked.get("history"), plan=plan, machine=asked.get("machine")))
 elif "summarize" in request:
     asked = request["summarize"]
     summary = render.summarize_run_view(asked["view"], asked["listed"])
@@ -71,4 +71,5 @@ elif "cut" in request:
     config = views_common.validate_config(asked.get("config", {"spec": views_common.CONFIG_SPEC}))
     sys.stdout.write(json.dumps(public_projection.project(asked["document"], {}, config, source_fingerprint="1" * 64)))
 elif "told" in request:
-    sys.stdout.write(json.dumps(render.with_story({key: value for key, value in request["told"].items() if key != "story"}, None)))
+    asked = {key: value for key, value in request["told"].items() if key not in ("story", "laneLines")}
+    sys.stdout.write(json.dumps(render.state_views().with_lane_lines(render.with_story(asked, None))))

@@ -108,12 +108,12 @@ test("a closed delivery names a piece with no lane as having none, and a stop na
   const names = (snapshot) => [...snapshot.app.querySelectorAll("#line .line .name b")].map((name) => name.textContent);
   const [openLine, openStop, laneStop] = await open(render(shape(landed("A"))),
     { steps: [{ click: ':is(.stop-btn, .mg-tick)[data-subject="U"]' }, { click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }] });
-  expect(names(openLine)).toEqual(["Lane one", "Not yet assigned"]);
+  expect(names(openLine)).toEqual(["Lane 1", "Not yet assigned"]);
   expect(openStop.app.querySelector("#detail .d-owner").textContent).toBe("Not yet assigned");
   // lane-1 reads as a lane's name, never as a count of lanes.
   expect(laneStop.app.querySelector("#detail .d-owner").textContent).toBe("Lane 1");
   const [closedLine, closedStop] = await open(render(shape([...landed("A"), close])), { steps: [{ click: ':is(.stop-btn, .mg-tick)[data-subject="U"]' }] });
-  expect(names(closedLine)).toEqual(["Lane one", "No lane"]);
+  expect(names(closedLine)).toEqual(["Lane 1", "No lane"]);
   expect(closedStop.app.querySelector("#detail .d-owner").textContent).toBe("No lane");
   expect(closedLine.text).not.toContain("Not yet assigned");
 });

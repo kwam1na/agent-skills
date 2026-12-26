@@ -65,6 +65,7 @@ import fnmatch
 import gc
 import glob
 import hashlib
+import http.client
 import importlib.util
 import inspect
 import io
@@ -86,6 +87,7 @@ import time
 import traceback
 import types
 import typing
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -4440,17 +4442,219 @@ def named_gate(name: str, binding: dict | None) -> dict:
             "timeoutSeconds": check.get("timeoutSeconds", (binding or {}).get("checkTimeoutSeconds", 1800))}
 
 
-def check_runs(c, head: str, ids: list[str], now_why: str | None = None,
-               tests: list[str] | None = None) -> tuple[list[dict], float]:
+# -- a lane's runs, in the record while they go ---------------------------------------------
+
+# The folder beside the record that holds each story's progress file, <KEY>.json.
+LANE_RUNS = "lane-runs"
+
+
+class LaneRun:
+    """One `gate` or `check` of a story as the record shows it: `lane.run.started` when it starts, one
+    `lane.run.finished` when it ends, and `lane-runs/<KEY>.json` beside the record while it goes. It never changes the
+    run: a file that can't be written is dropped, and an entry the journal refuses is said on stderr. The evidence is
+    `gates.json` and `checks.jsonl`, as before."""
+
+    def __init__(self, c, key: str, kind: str, head: str, total: int):
+        self.c, self.key, self.start = c, key, None
+        close_dead_lane_runs(c, key)
+        path = Path(c.state) / LANE_RUNS / f"{key}.json"
+        left = open_lane_runs(c, path)
+        pid_started = None
+        with contextlib.suppress(OSError):
+            pid_started = process_started(os.getpid())
+        # The file is there before its entry, so a run killed between the two leaves no start nobody can end.
+        self.progress = _merge_queue().RunProgress.begin(
+            path, story=key, kind=kind, head=head, total=total, pid=os.getpid(),
+            **({"pidStarted": pid_started} if pid_started else {}),
+            # A run the record still holds open loses the file, not its end: it is still closed from here.
+            **({"displaced": left} if left else {}))
+        self.results: list[dict] = []
+        with contextlib.suppress(Stop, KeyError):
+            self.lane = c.lane_of(key)
+            shared = shared_seat(c)
+            facts = {"run": self.progress.document["run"], "kind": kind, "head": head, "total": total,
+                     **({"seat": shared[2]} if shared else {})}
+            tool = _validator(c.release)
+            try:
+                self.start = tool.append_journal(Path(c.state), kind="lane.run.started", data=facts, lane=self.lane,
+                                                 subject=key, writer="lane")
+            except (tool.StateError, OSError, ValueError) as error:
+                print(f"the run's start wasn't journaled, so no view shows it: {error}", file=sys.stderr, flush=True)
+
+    def flags(self) -> list[str]:
+        """What run-checks is given so it writes this run's file."""
+        return ["--progress", str(self.progress.path), "--progress-run", self.progress.document["run"]]
+
+    def checking(self, name: str) -> None:
+        """A gate this process runs itself starts."""
+        self.progress.sync()
+        self.progress.write(advanced=True, preparing=False, waiting=None, check={"id": name, "startedAt": now()})
+
+    def took(self, records: list[dict]) -> None:
+        """These checks ended, as their own records say it, whatever the file says of them."""
+        self.results += [_merge_queue().run_result(record) for record in records]
+        self.progress.sync()
+        self.progress.write(advanced=True, check=None, waiting=None, preparing=False, results=list(self.results))
+
+    def finish(self, stopped: bool = False) -> None:
+        """The run ended: with its checks' results, or `stopped`, with no verdict, an interruption or a refusal."""
+        self.progress.sync()
+        # A run-checks refused part way left its results only in the file; a file that stopped taking writes has fewer.
+        results = max(self.progress.document["results"], self.results, key=len)
+        self.progress.write(check=None, waiting=None, preparing=False, results=results,
+                            **({} if stopped else {"finishedAt": now()}))
+        if self.start is None:
+            return
+        tool = _validator(self.c.release)
+        try:
+            end_lane_run(self.c, tool, self.start, self.progress.document)
+        except (tool.StateError, OSError, ValueError) as error:
+            print(f"the run's end wasn't journaled: {error}", file=sys.stderr, flush=True)
+
+
+class NoLaneRun:
+    """A run the record doesn't show: with no record, or the lead's on the delivery's own key."""
+
+    def flags(self) -> list[str]:
+        return []
+
+    def checking(self, name: str) -> None:
+        pass
+
+    def took(self, records: list[dict]) -> None:
+        pass
+
+
+@contextlib.contextmanager
+def lane_run(c, key: str, kind: str, head: str, total: Callable[[], int]):
+    """A story's `gate` or `check` run, journaled and shown while the body runs it. A body that exits with its verdict
+    ended; one that raises anything else, a kill's or a refusal's, was stopped."""
+    if getattr(c, "state", None) is None or key not in c.stories or not (Path(c.state) / "state.json").is_file():
+        yield NoLaneRun()
+        return
+    run = LaneRun(c, key, kind, head, total())
+    try:
+        yield run
+    except SystemExit as exit_:
+        run.finish(stopped=isinstance(exit_, Terminated))
+        raise
+    except BaseException:
+        run.finish(stopped=True)
+        raise
+    run.finish()
+
+
+def lane_runs(path: Path) -> list[dict]:
+    """The runs a progress file tells of: its own, then those it took the file from while they went."""
+    said = _merge_queue().read_run_progress(path)
+    if said is None:
+        return []
+    displaced = said.pop("displaced", None)
+    return [said, *(run for run in (displaced if isinstance(displaced, list) else [])
+                    if isinstance(run, dict) and isinstance(run.get("run"), str) and isinstance(run.get("results"), list))]
+
+
+def open_lane_runs(c, path: Path) -> list[dict]:
+    """The runs a progress file tells of that may still need their end: one going on, one whose end was refused, and
+    every one of them when the journal can't be read."""
+    runs = lane_runs(path)
+    if not runs:
+        return []
+    tool = _validator(c.release)
+    try:
+        journal = tool.read_journal(Path(c.state))
+    except (tool.StateError, OSError, ValueError):
+        return runs
+    return [run for run in runs if tool.open_lane_run(journal, run.get("story"), run["run"]) is not None
+            or (not run.get("finishedAt") and lane_run_alive(run))]
+
+
+def lane_run_alive(run: dict) -> bool:
+    """Whether the process a progress file names still runs: its pid, held by a process that started when it says. One
+    whose start can't be read counts as running, so no live run is ended for it."""
+    pid, started = run.get("pid"), run.get("pidStarted")
+    if not valid_pid(pid) or not _validator().pid_alive(pid):
+        return False
+    try:
+        return started is None or process_started(pid) == started
+    except OSError:
+        return True
+
+
+def end_lane_run(c, tool, start: dict, said: dict) -> dict:
+    """Journal the end of the run `start` began, from what its progress file says. The state tool refuses it when an
+    entry already ended that run. A run whose file has no `finishedAt` was stopped before it gave a verdict."""
+    results = said["results"]
+    failed = list(dict.fromkeys(result["check"] for result in results if result["result"] == "failed"))
+    stopped = not said.get("finishedAt")
+    passed = all(result["result"] == "passed" for result in results)
+    return tool.append_journal(
+        Path(c.state), kind="lane.run.finished", lane=start["lane"], subject=start["subject"], writer="lane",
+        answers=[start["id"]],
+        data={"run": start["data"]["run"], "kind": start["data"]["kind"], "head": start["data"]["head"],
+              "result": "stopped" if stopped else "passed" if passed else "failed", "results": results,
+              **({"failed": failed} if failed else {}), **({"stopped": True} if stopped else {})})
+
+
+def close_dead_lane_runs(c, key: str | None = None) -> list[str]:
+    """End, in the record, each run of the story, or of any, whose process is gone and that no entry has ended, with the
+    results its file holds. The next `gate` or `check` of the story, its hand-off and every supervisor pass call it, and
+    the state tool lets one of them write. Only the seat that started a run ends it, and a run with no file here is left
+    alone. Nothing here fails its caller. Returns what it closed, in words."""
+    if getattr(c, "state", None) is None:
+        return []
+    folder, closed, journal, seat = Path(c.state) / LANE_RUNS, [], None, None
+    tool = _validator(c.release)
+    for path in ([folder / f"{key}.json"] if key is not None else sorted(folder.glob("*.json"))):
+        for said in lane_runs(path):
+            try:
+                if lane_run_alive(said):
+                    continue
+                if journal is None:
+                    journal = tool.read_journal(Path(c.state))
+                    seat = (shared_seat(c) or (None, None, None))[2]
+                start = tool.open_lane_run(journal, said.get("story"), said["run"])
+                if start is None or tool.lane_run_seat(start) != seat:
+                    continue
+                entry = end_lane_run(c, tool, start, said)
+            except (tool.StateError, OSError, ValueError, KeyError, TypeError):
+                continue  # another of them ended it first, or its file can't be read as a run's
+            closed.append(f"{start['subject']}'s {start['data']['kind']} run, {entry['data']['result']} after "
+                          f"{len(entry['data']['results'])} of {start['data']['total']} checks")
+    return closed
+
+
+def checks_run_for(c, head: str, ids: list[str]) -> int:
+    """How many checks run-checks runs for `ids` at `head`: each of them and every prerequisite, once."""
+    try:
+        binding = json.loads(git("show", f"{head}:.agents/orchestration.json", check=False))
+    except json.JSONDecodeError:
+        binding = None
+    pool = binding_checks(binding if isinstance(binding, dict) else c.binding)
+    found, waiting = set(), list(ids)
+    while waiting:
+        name = waiting.pop()
+        if name not in found:
+            found.add(name)
+            waiting += pool.get(name, {}).get("prerequisites") or []
+    return len(found)
+
+
+def check_runs(c, head: str, ids: list[str], now_why: str | None = None, tests: list[str] | None = None,
+               story: str | None = None, run: LaneRun | NoLaneRun | None = None) -> tuple[list[dict], float]:
     """Run checks at `head` through the release's `merge_queue.py run-checks`, the way the queue runs them, and return
     the records it prints with the run's whole time. Its refusal stops here with its own reason. Each check claims
     machine slots there and waits while the machine is full, unless `now_why` steps off that default: what run-checks
     says on stderr, its waiting lines among it, reaches this command's stderr as it arrives, while its stdout is read
-    as one JSON document. It inherits this process's environment, so a claim this command runs under is its too."""
+    as one JSON document. It inherits this process's environment, so a claim this command runs under is its too. Its
+    claims name this delivery and `story`, and it writes `run`'s progress file."""
+    delivery = getattr(c, "delivery", None)
     argv = [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/merge_queue.py"), "--repo", str(repo()),
             "--remote", c.remote, "--base", c.base_branch, "run-checks", "--head", head, "--checks", ",".join(ids),
             *(["--now", "--why", now_why] if now_why is not None else []),
-            *(["--tests", ",".join(tests)] if tests is not None else [])]
+            *(["--tests", ",".join(tests)] if tests is not None else []),
+            *(["--delivery", delivery] if delivery else []), *(["--story", story] if story else []),
+            *(run.flags() if run is not None else [])]
     started = time.time()
     proc = subprocess.Popen(argv, cwd=repo(), text=True, start_new_session=True, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
@@ -4751,10 +4955,13 @@ def check(args) -> None:
     why = now_and_why(args)
     head = clean_head()
     tests = None if args.tests is None else [name.strip() for name in args.tests.split(",") if name.strip()]
-    records, seconds = check_runs(c, head, ids, now_why=why, tests=tests)
-    with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
-        for record in records:
-            kept.write(json.dumps(record, sort_keys=True) + "\n")
+    with lane_run(c, key, "check", head, lambda: checks_run_for(c, head, ids)) as shown:
+        records, seconds = check_runs(c, head, ids, now_why=why, tests=tests,
+                                      story=key if key in getattr(c, "stories", {}) else None, run=shown)
+        with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
+            for record in records:
+                kept.write(json.dumps(record, sort_keys=True) + "\n")
+        shown.took(records)
     for record in records:
         print(f"check {record_line(record)}; {check_median(c, record['check'])}")
         if hint_line(record):
@@ -5079,9 +5286,8 @@ def record_reasons(runner, record: dict, name: str, tree: str, binding: dict, ow
     return runner.applies(record, check, tree, binding, None, own=own)
 
 
-def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -> tuple[dict, bool]:
-    """Run the binding's guards at HEAD through run-checks, before the repository's gates, reusing a guard's latest
-    record at this tree when it applies. Prints each guard's result and median, and the prepare time."""
+def guards_to_run(c, key: str, head: str, tree: str) -> tuple[dict, list[str]]:
+    """The binding's guards whose latest record at this tree applies, by id with that record, and those to run."""
     ids = guard_ids(c.binding)
     kept = kept_records(review_dir(key))
     reused, run_ids = {}, []
@@ -5094,7 +5300,17 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
                 reused[name] = latest
             else:
                 run_ids.append(name)
-    records, seconds = check_runs(c, head, run_ids, now_why=now_why) if run_ids else ([], 0.0)
+    return reused, run_ids
+
+
+def gate_guards(c, key: str, head: str, guards: tuple[dict, list[str]], now_why: str | None,
+                run: LaneRun | NoLaneRun) -> tuple[dict, bool]:
+    """Run the binding's guards at HEAD through run-checks, before the repository's gates, reusing the records
+    `guards_to_run` found. Prints each guard's result and median, and the prepare time."""
+    ids, (reused, run_ids) = guard_ids(c.binding), guards
+    records, seconds = check_runs(c, head, run_ids, now_why=now_why, story=key, run=run) if run_ids else ([], 0.0)
+    if run_ids:
+        run.took(records)
     ran = {record["check"]: record for record in records}
     for name in ids:
         record = reused.get(name) or ran[name]
@@ -5142,6 +5358,32 @@ def gate(args) -> None:
     head = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
     git("fetch", "-q", c.remote, c.base_branch)
+    to_run = guards_to_run(c, key, head, tree) if guard_ids(c.binding) and not args.skip_guards else ({}, [])
+    with lane_run(c, key, "gate", head, lambda: gate_total(c, head, to_run[1])) as shown:
+        run_gates(args, c, key, head, tree, now_why, to_run, shown)
+
+
+def gate_groups(gates: list[dict]) -> list[list[dict]]:
+    """The gates as `gate` runs them: each run of gates named by id together, in one run-checks, every other alone."""
+    groups: list[list[dict]] = []
+    for g in gates:
+        if g.get("check") and groups and groups[-1][0].get("check"):
+            groups[-1].append(g)
+        else:
+            groups.append([g])
+    return groups
+
+
+def gate_total(c, head: str, guards: list[str]) -> int:
+    """How many checks a gate run has: the guards it runs and its gates, with what each run-checks adds to them."""
+    return (checks_run_for(c, head, guards) if guards else 0) + sum(
+        checks_run_for(c, head, [g["check"] for g in group]) if group[0].get("check") else 1
+        for group in gate_groups(c.gates))
+
+
+def run_gates(args, c, key: str, head: str, tree: str, now_why: str | None, to_run: tuple[dict, list[str]],
+              run: LaneRun | NoLaneRun) -> None:
+    """The run of a `gate`: its guards, then its gates, into gates.json, telling `run` where it is."""
     results, passed, built = [], True, False
     build_argv = (c.in_app or {}).get("build", {}).get("argv")
     guards = None
@@ -5149,21 +5391,21 @@ def gate(args) -> None:
         guards = {"ids": guard_ids(c.binding), "skipped": True, "why": args.why.strip()}
         print(f"guards skipped: {guards['why']}")
     elif guard_ids(c.binding):
-        guards, passed = gate_guards(c, key, head, tree, now_why)
+        guards, passed = gate_guards(c, key, head, to_run, now_why, run)
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
             if format_failed(c, [r["check"] for r in guards["records"] if r["result"] == "failed"]):
                 print(format_line(c, key))
-    gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
-    while gates and (passed or args.keep_going):
-        if gates[0].get("check"):
+    groups = gate_groups(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
+    for group in groups:
+        if not (passed or args.keep_going):
+            break
+        if group[0].get("check"):
             # Gates named by id, one after another, run in one run-checks call: one prepared checkout for them all.
-            group = []
-            while gates and gates[0].get("check"):
-                group.append(gates.pop(0))
             print(f"gate {', '.join(g['id'] for g in group)}: run-checks at {head[:10]}", flush=True)
-            records, _ = check_runs(c, head, [g["check"] for g in group], now_why=now_why)
+            records, _ = check_runs(c, head, [g["check"] for g in group], now_why=now_why, story=key, run=run)
+            run.took(records)
             by_id = {record["check"]: record for record in records}
             for g in group:
                 record = by_id[g["check"]]
@@ -5179,11 +5421,12 @@ def gate(args) -> None:
                 if code != 0:
                     passed = False
             continue
-        g = gates.pop(0)
+        g = group[0]
         argv = expand_argv(g["argv"], base=c.base_ref, key=key, delivery=c.delivery)
         started = time.time()
         print(f"gate {g['id']}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
         limit = g.get("timeoutSeconds", 1800)
+        run.checking(g["id"])
         code, out, timed_out = run_bounded_group(argv, repo() / g.get("cwd", "."), limit)
         elapsed = time.time() - started
         seconds = round(elapsed)
@@ -5206,6 +5449,7 @@ def gate(args) -> None:
         record = checkout_record(c, g, head, tree, code, elapsed)
         results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped, **kept,
                         "record": {**record, **stopped}})
+        run.took([{"check": g["id"], "result": "passed" if code == 0 else "failed", "seconds": round(elapsed, 3), **kept}])
         verdict = "ok" if code == 0 else f"TIMED OUT at its {limit}s limit after" if timed_out else "FAILED in"
         said = [*tail, *failure_words(kept), *([f"its whole output: {kept['log']}"] if kept else [])]
         print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(said)))
@@ -9761,6 +10005,7 @@ def granted_lines(c, key: str, lane: str, merge: str, head: str, base_commits: l
 def handoff(args) -> None:
     c = cfg()
     key = c.require(args.key)
+    close_dead_lane_runs(c, key)
     lane = c.lane_of(key)
     if args.no_change:
         no_change_handoff(c, key, lane, args)
@@ -10098,8 +10343,9 @@ def posture_said(posture: dict) -> dict:
 
 # -- the plan chapter's producer -------------------------------------------------------------------
 # plan.json, the delivery-views input `delivery-plan/1`, is a pure function of the delivery file at the base, the
-# append-only plan-changes.jsonl beside the lead's flow logs, the app-check and video flow logs, the acceptance log and
-# the full-health log. Only lead-side commands and the reconcile sweep rebuild it, under one lock; lanes only append their flow logs,
+# append-only plan-changes.jsonl beside the lead's flow logs, the app-check and video flow logs, the acceptance log,
+# the full-health log, the plan's text, as it stands and at the commit the record started from, and the headings the
+# journal's decisions supersede. Only lead-side commands and the reconcile sweep rebuild it, under one lock; lanes only append their flow logs,
 # and the file is never read back as a source.
 
 PLAN_FILE = "plan.json"
@@ -10504,6 +10750,7 @@ def build_plan(c, log: list[dict]) -> dict:
     for key in ("approvals", "outOfScope"):
         if key in c.raw:
             plan[key] = c.raw[key]
+    plan.update(plan_decided(c))
     if review:
         plan["planReview"] = review
     skip = full_health_skip(c)
@@ -11273,16 +11520,62 @@ def program_record(c, key: str) -> Path | None:
     return next((place for place in places if (place / "state.json").is_file()), None)
 
 
-def program_archive(c, key: str) -> Path | None:
-    """The record copy in the member's run-delivery archive, `<archive>/latest/<record folder>`, or None."""
-    latest = Path(expand((c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE), repo=c.main.name,
-                         delivery=key)) / "latest"
-    if not latest.is_dir():
+# An archive folder a close made (new_archive_folder), never the `-replaced` one of `lead-init --replace`.
+CLOSE_ARCHIVE = re.compile(r"[0-9]{8}T[0-9]{6}(\.[0-9]+)?(-[0-9]{3})?")
+
+
+def record_copy(folder: Path, name: str) -> Path | None:
+    """The record an archive `folder` holds: its `name` folder, else the first one with a state.json; None without."""
+    if (folder / name / "state.json").is_file():
+        return folder / name
+    if not folder.is_dir():
         return None
-    named = latest / Path(c.state_rel).name
-    if (named / "state.json").is_file():
-        return named
-    return next((child for child in sorted(latest.iterdir()) if (child / "state.json").is_file()), None)
+    return next((child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None)
+
+
+def last_entry_at(record: Path) -> float:
+    """When a record's last journal entry was written; minus infinity for a record with none. Neither its files'
+    times nor its entries' ids say which of two copies is newer: the hub publishes from `latest` after the close, and a
+    replaced record starts its ids again."""
+    at = next((stamp_seconds(entry.get("at")) for entry in reversed(read_journal_quietly(record))), None)
+    return at if at is not None else float("-inf")
+
+
+def latest_folder(root: Path) -> Path:
+    """An archive's `latest`, or the one a copy stopped between its two renames had set aside."""
+    aside = sorted(root.glob(".latest.*.old"), key=lambda path: path.stat().st_mtime)
+    return root / "latest" if (root / "latest").exists() or not aside else aside[-1]
+
+
+def archived_copy(root: Path, name: str) -> Path | None:
+    """The record copy a delivery's archive folder `root` holds: `latest`'s, unless the newest close's archive has a
+    later last entry, as when a landing was recorded after `latest` was last written. None without either."""
+    latest = record_copy(latest_folder(root), name)
+    held = last_entry_at(latest) if latest else float("-inf")
+    for folder in sorted(root.iterdir(), reverse=True) if root.is_dir() else []:
+        copy_ = record_copy(folder, name) if CLOSE_ARCHIVE.fullmatch(folder.name) else None
+        if copy_ is None or not any(entry.get("kind") == "delivery.closed" for entry in read_journal_quietly(copy_)):
+            continue
+        return copy_ if latest is None or last_entry_at(copy_) > held else latest
+    return latest
+
+
+def program_archive(c, key: str) -> Path | None:
+    """The record copy in the member's run-delivery archive (archived_copy), or None."""
+    return archived_copy(Path(expand((c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE),
+                                     repo=c.main.name, delivery=key)), Path(c.state_rel).name)
+
+
+def published_record(found: dict) -> Path:
+    """Where a member's hosted page is published from: its record, or for an archived member `latest`, whichever copy
+    its facts were read from, since the hub's republished final cut is kept there. A `latest` with no hosted identity
+    publishes nothing, so the copy read stands."""
+    path = Path(found["path"])
+    if found.get("source") == "archive":
+        latest = path.parent.parent / "latest" / path.name
+        if (latest / "hosted-identity.json").is_file():
+            return latest
+    return path
 
 
 def program_found(c, root: Path, key: str, plan: str | None, card=lambda: None) -> dict:
@@ -11346,6 +11639,13 @@ HOSTED_CURRENT_BYTES = 4096
 HOSTED_CUT_BYTES = 16 * 1024 * 1024
 # When a hosted copy's page last confirmed the cut the hub read, kept beside the copy, as the state sheet reads it.
 HOSTED_CURRENT = "hosted-current.json"
+# The client name every read of a hosted page gives: the service in front of one refuses Python's default name. It is
+# the same on every machine and says nothing of who reads, from where, or for which repository.
+HOSTED_CLIENT = "delivery-hub/1"
+
+
+class HostedAnswer(ValueError):
+    """A hosted page that answered, but not with a cut the hub can take; its words are this file's own."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -11354,16 +11654,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def hosted_read(url: str, limit: int) -> bytes:
-    """A hosted page's answer, at most `limit` bytes, with no redirect, cookie or credential; raises on anything
-    else."""
+    """A hosted page's answer, at most `limit` bytes, asked for as HOSTED_CLIENT, with no redirect, cookie or
+    credential; raises on anything else."""
     opener = urllib.request.build_opener(_NoRedirect)
-    request = urllib.request.Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache",
+                                                   "User-Agent": HOSTED_CLIENT})
     with opener.open(request, timeout=HOSTED_SECONDS) as answer:
         if answer.status != 200:
-            raise ValueError(f"answered {answer.status}")
+            raise HostedAnswer(f"answered {answer.status}")
         body = answer.read(limit + 1)
     if len(body) > limit:
-        raise ValueError(f"answered more than {limit} bytes")
+        raise HostedAnswer(f"answered more than {limit} bytes")
     return body
 
 
@@ -11374,35 +11675,58 @@ def hosted_cut(page: str) -> tuple[dict, int | None]:
     current = json.loads(hosted_read(f"{page}/current", HOSTED_CURRENT_BYTES))
     digest = current.get("digest") if isinstance(current, dict) else None
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
-        raise ValueError("named no digest")
+        raise HostedAnswer("named no digest")
     body = hosted_read(f"{page}/snapshots/{digest}", HOSTED_CUT_BYTES)
     if hashlib.sha256(body).hexdigest() != digest:
-        raise ValueError("served a cut that isn't the digest it named")
+        raise HostedAnswer("served a cut that isn't the digest it named")
     cut = json.loads(body)
     document = cut.get("document") if isinstance(cut, dict) else None
     if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
             or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
-        raise ValueError("served no delivery cut")
+        raise HostedAnswer("served no delivery cut")
     confirmed = current.get("sourceConfirmedAt")
     return cut, confirmed if type(confirmed) is int and confirmed > 0 else None
 
 
-def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tuple[dict | None, str | None]:
+def unread_reason(error: Exception) -> str:
+    """Why a hosted page couldn't be read, in words for a warning and its row: the status it answered with, that it
+    didn't answer in time or couldn't be reached, or what was wrong with its answer. Its row is published, so it is a
+    status number or one of these words, never an error's own text, which can name an address, a host or a path."""
+    if isinstance(error, urllib.error.HTTPError):
+        error.close()
+        return f"answered {error.code}"
+    if isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError):
+        return f"no answer in {HOSTED_SECONDS} seconds"
+    if isinstance(error, (OSError, http.client.HTTPException)):
+        return "it couldn't be reached"
+    if isinstance(error, (json.JSONDecodeError, UnicodeError, RecursionError)):
+        return "answered with no JSON"
+    return str(error) if isinstance(error, HostedAnswer) else "it couldn't be read"
+
+
+def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True,
+                   standing: str | None = None) -> tuple[dict | None, str | None]:
     """A member from another repository, from the hosted page its row links: its copy in the hub's folder, made fresh
     from the page when `fetch`, with when the page's viewer last confirmed the cut (`hosted-current.json`), and a
     warning when the page couldn't be read. A copy kept from an earlier read stands while the page can't be read, with
-    its confirmation as it was; with none, the member isn't found."""
+    its confirmation as it was; with none, the member isn't found, and `standing` says what its line does instead. A
+    line that stands on a copy or a card keeps why its page couldn't be read beside it (`unread` in the same file),
+    for each reader of the folder to say, until the page is read again."""
     folder = hub / HOSTED_MEMBERS / key
     warning = None
     if fetch and not OFFLINE:
         try:
             cut, confirmed = hosted_cut(page)
-        except (OSError, ValueError, UnicodeError, RecursionError) as error:
-            said = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) \
-                else type(error).__name__
+        except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+            said = unread_reason(error)
             kept = (folder / "state.json").is_file()
-            warning = (f"{key}'s hosted page couldn't be read ({said[:200]}), so its line "
-                       + ("keeps what it last read" if kept else "stays plan-side"))
+            warning = (f"{key}'s hosted page couldn't be read ({said}), so its line "
+                       + ("keeps what it last read" if kept else standing or "stays plan-side"))
+            if kept or standing:
+                held = load_json_quietly(folder / HOSTED_CURRENT)
+                folder.mkdir(parents=True, exist_ok=True)
+                replace_file(folder / HOSTED_CURRENT, json.dumps(
+                    {**(held if isinstance(held, dict) else {}), "unread": said}, indent=2) + "\n")
         else:
             document = cut["document"]
             journal = [entry for entry in document.get("journal", []) if isinstance(entry, dict)]
@@ -11434,6 +11758,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
 CARD_REFS = "refs/agent-skills/cards"
 PEER_CARD_REFS = "refs/agent-skills-peers/cards"
 CARD_FILE = "card.json"
+ON_CARD = "stands on its card"  # what a line does while its card's page can't be read and no copy of it is held
 CARD_IDENTITY = {"GIT_AUTHOR_NAME": "run-delivery", "GIT_AUTHOR_EMAIL": "run-delivery@agent-skills.invalid",
                  "GIT_COMMITTER_NAME": "run-delivery", "GIT_COMMITTER_EMAIL": "run-delivery@agent-skills.invalid"}
 CARD_SECONDS = 60
@@ -11756,7 +12081,7 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
     folder.mkdir(parents=True, exist_ok=True)
     replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
     if card["phase"] != "planning" and card["page"]:
-        _, said = program_hosted(hub, key, card["page"], fetch=fetch)
+        _, said = program_hosted(hub, key, card["page"], fetch=fetch, standing=ON_CARD)
         warning = warning or said
     return {"source": "card", "phase": card["phase"], "page": card["page"], "path": str(folder)}, warning
 
@@ -11774,15 +12099,17 @@ def placed(template: str, name: str) -> list[tuple[str, Path]]:
     return found
 
 
-def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True) -> list[dict]:
-    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
-    page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
+def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True,
+                   warn=lambda warning: None) -> list[dict]:
+    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase,
+    page and whether it is another repository's (`peer`), read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
     checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
     one folder); then each archive under the binding's `cleanup.archive`; then each card on the refs the hub fetched.
     A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
     link, to their rows: a record, archive or card claiming another program for a key a row names, or a plan one links,
     is returned flagged `foreign`, with that row and its `program`, and flagged `gone` too when no program plan is at
-    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim. `warn` hears
+    of each claiming card whose page couldn't be read."""
     model = program_model(c)
 
     def elsewhere(found: dict, program: str) -> None:
@@ -11828,17 +12155,14 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         seen.add(resolved)
         claim(key, folder, "record")
     archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
-    for key, folder in placed(str(Path(expand(archive, repo=c.main.name, delivery="{delivery}")) / "latest"),
-                              "delivery"):
+    for key, folder in placed(expand(archive, repo=c.main.name, delivery="{delivery}"), "delivery"):
         if key in keys:
             continue
-        named = folder / Path(c.state_rel).name
-        copy_folder = named if (named / "state.json").is_file() else next(
-            (child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None) \
-            if folder.is_dir() else None
+        copy_folder = archived_copy(folder, Path(c.state_rel).name)
         if copy_folder is not None:
             claim(key, copy_folder, "archive")
-    for card in cards_at(c.root, f"{CARD_REFS}/") + cards_at(c.root, f"{PEER_CARD_REFS}/"):
+    for card, peer in [(card, False) for card in cards_at(c.root, f"{CARD_REFS}/")] + [
+            (card, True) for card in cards_at(c.root, f"{PEER_CARD_REFS}/")]:
         try:
             model.validate_card(card)
         except model.ProgramError:
@@ -11846,7 +12170,7 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         if card["program"] is None or card["key"] in keys and card["key"] is not None:
             continue
         found = {"key": card["key"], "plan": card["plan"], "slug": card["slug"], "source": "card",
-                 "phase": card["phase"], "page": card["page"]}
+                 "phase": card["phase"], "page": card["page"], "peer": peer}
         if card["program"] != plan:
             elsewhere(found, card["program"])
             continue
@@ -11854,7 +12178,9 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         folder.mkdir(parents=True, exist_ok=True)
         replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
         if card["phase"] != "planning" and card["page"]:
-            program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch)
+            _, said = program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch, standing=ON_CARD)
+            if said:
+                warn(said)
         claims.append({**found, "path": str(folder)})
         if card["key"]:
             keys.add(card["key"])
@@ -11879,7 +12205,8 @@ def program_facts(model, found: dict) -> dict | None:
         if (folder / "state.json").is_file():
             return model.program_state.folder_facts(folder, live=False, copied=True)
         card = load_json_quietly(folder / CARD_FILE)
-        return model.program_state.card_facts(card, datetime.datetime.now(datetime.timezone.utc)) if card else None
+        return model.program_state.card_facts(card, datetime.datetime.now(datetime.timezone.utc),
+                                              model.program_state.unread(folder)) if card else None
     return model.program_state.folder_facts(Path(found["path"]), live=found["source"] == "record",
                                             copied=found["source"] == "hosted")
 
@@ -12000,24 +12327,33 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
         before = None
 
     problems: list[dict] = []
+    warned: set[str] = set()
+
+    def warn(warning: str) -> None:
+        # A member's card is read as a claim and again for its row: what failed both times is said once. A claim's
+        # failed read is no membership problem: a pass that doesn't fetch wouldn't meet it, and the two would alternate.
+        # Its line's page mark says it on every pass.
+        if warning not in warned:
+            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warned.add(warning)
 
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
         if warning:
-            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warn(warning)
             problems.append({"key": key, "cause": warning})
         return found
 
     def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
         found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
         if warning:
-            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warn(warning)
             problems.append({"key": key, "cause": warning})
         return found
     try:
         rows = {name: row["row"] for row in reversed(model.program_rows(plan, text))
                 for name in (row["plan"], row["key"]) if name}
-        claims = program_claims(c, hub, plan, rows, fetch=fetch)
+        claims = program_claims(c, hub, plan, rows, fetch=fetch, warn=warn)
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member,
                                                                  card=lambda: card(key, member, None)),
@@ -12331,12 +12667,16 @@ MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page i
               "unfound": "Not seen yet", "unlisted": "Not in the program's Epics table"}
 
 
-def attention_tokens(doc: dict) -> dict[str, list[dict]]:
+def attention_tokens(doc: dict, now: float | None = None, grace: float = 0) -> dict[str, list[dict]]:
     """The hub's attention by token `row@kind@since@level`, the wait's key, each holding every item under it, {row, key,
     what, since, waitingOn, token} and the need's journal `entry` when it names one: every need of its attention list,
     once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at the operator's
     level, else `operator`), and each line's `listener`, `page`, `unfound` and `unlisted` marks, at `mark`, which wait
-    on the lead, each followed by its why. Two needs under one token stay two items, told apart by `entry`. Pure."""
+    on the lead, each followed by its why. Two needs under one token stay two items, told apart by `entry`. A page
+    that couldn't be read is a mark item only once the facts its line stands on are over `grace` seconds old at `now`,
+    so one failed read doesn't wake the program: the wait gives the state sheet's STALE_SECONDS, when a copy's items go
+    too."""
+    now = time.time() if now is None else now
     keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
     attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
     found: dict[str, list[dict]] = {}
@@ -12352,10 +12692,16 @@ def attention_tokens(doc: dict) -> dict[str, list[dict]]:
         for mark in line.get("marks") or [] if isinstance(line, dict) else []:
             if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
                 continue
-            why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
+            words, reason = MARK_WORDS[mark["kind"]], mark.get("why") if isinstance(mark.get("why"), str) else None
+            if mark["kind"] == "page" and (unread := re.match(r"unread-(?:card|copy): (.*)", reason or "")):
+                at = stamp_seconds(mark.get("since"))
+                if at is not None and now - at <= grace:
+                    continue
+                words, reason = "Its hosted page couldn't be read", unread.group(1)
+            why = f" ({reason})" if reason is not None else ""
             token = f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark"
             found.setdefault(token, []).append({"row": line["row"], "key": line.get("key"),
-                                                "what": MARK_WORDS[mark["kind"]] + why, "since": mark.get("since"),
+                                                "what": words + why, "since": mark.get("since"),
                                                 "waitingOn": "lead", "token": token})
     return found
 
@@ -12401,11 +12747,12 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
     hub = hub_folder(c, plan)
     hub.mkdir(parents=True, exist_ok=True)
     refresh = refresh or (lambda: program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)[0])
+    grace = program_model(c).program_state.STALE_SECONDS
     started = clock()
     seen = set((load_json_quietly(hub / PROGRAM_SEEN) or {}).get("seen") or [])
     while True:
         doc = refresh()
-        tokens = attention_tokens(doc)
+        tokens = attention_tokens(doc, clock(), grace)
         new = [item for token, items in tokens.items() if token not in seen for item in items]
         wake = None
         if new:
@@ -12696,7 +13043,7 @@ def member_hosted_page(found: dict, member: dict) -> str | None:
     """A member's hosted page, when this publisher holds its hosted identity: the identity in its record or archive
     names this publisher's viewer and repository. None otherwise."""
     path = found.get("path") if found.get("source") in ("record", "archive") else None
-    identity = load_json_quietly(Path(path) / "hosted-identity.json") if isinstance(path, str) else None
+    identity = load_json_quietly(published_record(found) / "hosted-identity.json") if isinstance(path, str) else None
     if (not identity or identity.get("spec") != "hosted-delivery-identity/1"
             or identity.get("origin") != member["origin"] or identity.get("repositoryId") != member["repositoryId"]
             or not isinstance(identity.get("publicId"), str) or not re.fullmatch(r"[a-f0-9]{64}", identity["publicId"])
@@ -12722,7 +13069,9 @@ def hub_cut(c, plan: str) -> dict:
     hosted = {line["key"]: page for line in doc["lines"] if line["key"]
               and (page := member_hosted_page(line["found"], member))}
     fingerprint = hashlib.sha256(json.dumps([doc, drawn, hosted], sort_keys=True).encode("utf-8")).hexdigest()
-    return public_projection.project_program(doc, drawn, hosted, source_fingerprint=fingerprint)
+    # Read apart from what the fingerprint holds: a load that only wobbles is no other cut.
+    return public_projection.project_program(doc, drawn, hosted, source_fingerprint=fingerprint,
+                                             machine=render.program_machine(doc))
 
 
 def program_cut_command(args) -> None:
@@ -12825,7 +13174,7 @@ def program_links(c, plan: str) -> list[str]:
         found = line.get("found")
         if not isinstance(found, dict) or listed[index]["href"] is None or not listed[index]["name"]:
             continue
-        record = Path(found["path"])
+        record = published_record(found)
         steps = {"previous": listed[index - 1] if index > 0 and listed[index - 1]["name"] else None,
                  "next": listed[index + 1] if index + 1 < len(lines) and listed[index + 1]["name"] else None,
                  "members": [{**entry, "current": at == index} for at, entry in enumerate(listed) if entry["name"]]}
@@ -15906,6 +16255,11 @@ def plan_decisions(body: str) -> list[dict]:
     """Each top-level list item of a plan's decisions section, before its first subheading, as a headed decision:
     `{head, body?}`. Its bold lead is the head, or without one its first sentence. The rest keeps its paragraphs and
     its bulleted lists, as text blocks and `{items}`; each block or bullet is one line of at most 600 characters."""
+    return [decision for decision in map(plan_decision, plan_decision_items(body)) if decision]
+
+
+def plan_decision_items(body: str) -> list[list[str]]:
+    """The lines of each top-level list item of a plan section, before its first subheading, its marker first."""
     decided: list[list[str]] = []
     for line in body.splitlines()[1:]:
         if line.startswith("#"):
@@ -15914,7 +16268,7 @@ def plan_decisions(body: str) -> list[dict]:
             decided.append([line])
         elif decided and (not line.strip() or line[:1] in (" ", "\t")):
             decided[-1].append(line)
-    return [decision for decision in map(plan_decision, decided) if decision]
+    return decided
 
 
 def plan_decision(lines: list[str]) -> dict | None:
@@ -15955,12 +16309,145 @@ def plan_decision(lines: list[str]) -> dict | None:
     said += blocks[1:]
 
     def plain(words: str) -> str:
-        return plan_line(re.sub(r"\*\*(.+?)\*\*", r"\1", words))
+        return plain_words(words)
 
     out: list[str | dict] = []
     for block in said[:PLAN_DECISION_BLOCKS]:
         out.append({"items": [plain(item) for item in block[:PLAN_DECISION_ITEMS]]} if isinstance(block, list) else plain(block))
     return {"head": plain(head), **({"body": out} if out else {})}
+
+
+def numbered_decisions(body: str) -> dict[int, dict]:
+    """The decisions of a plan's decisions section by number: the plan's own, where its list numbers each differently,
+    else each one's place in the list, as a preview shows it."""
+    marks = [re.match(r"^(\d+)[.)]\s", item[0]) for item in plan_decision_items(body)]
+    own = [int(mark.group(1)) for mark in marks if mark]
+    given = own if len(own) == len(marks) == len(set(own)) and 0 not in own else range(1, len(marks) + 1)
+    return {n: decision for n, item in zip(given, plan_decision_items(body)) if (decision := plan_decision(item))}
+
+
+def decisions_section(text: str) -> str:
+    """The plan's `## Decisions` section, however its heading goes on; empty without one."""
+    return next((body for level, name, body in plan_sections(text) if level == 2 and name.startswith("Decisions")), "")
+
+
+def kept_decisions(text: str) -> list[int]:
+    """The decisions a plan keeps for the operator: each number an item under its `## Approval handoffs` names as
+    "decision N", in order. "Program decision N" is another plan's."""
+    body = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Approval handoffs"), "")
+    items = " \n".join(" ".join(" ".join(item).split()) for item in plan_decision_items(body))
+    return sorted({int(n) for n in re.findall(r"(?<!\bprogram )\bdecision (\d+)\b", items, re.I)})
+
+
+def plain_words(text: str) -> str:
+    """Plan text as one line the plan contract takes: no bold marks and no control characters, at most 600 characters."""
+    return plan_line(re.sub(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]", "", re.sub(r"\*\*(.+?)\*\*", r"\1", text)))
+
+
+def section_words(text: str, heading: str) -> str:
+    """What a plan says under one `## ` or `### ` heading, before its first subheading, as one line of plain words."""
+    body = next((body for level, name, body in plan_sections(text)
+                 if level in (2, 3) and " ".join(name.split()) == heading), "")
+    said = []
+    for line in body.splitlines()[1:]:
+        if line.startswith("#"):
+            break
+        said.append(re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line))
+    return plain_words(" ".join(said))
+
+
+def approved_plan(c, journal: list[dict]) -> str | None:
+    """The plan's text as approved: at the commit its seats endorsed last, for a record opened to plan it, else at the
+    base commit the record says the delivery started from, so every machine that has the commit reads the same words.
+    None when the record names no commit, or git can't give the plan at it."""
+    head = None
+    for entry in journal:
+        data = entry.get("data") or {}
+        if entry.get("kind") == "record.started" and head is None:
+            head = data["base"].get("head") if isinstance(data.get("base"), dict) else None
+        elif entry.get("kind") == "plan.endorsed":
+            head = data.get("commit")  # a record opened to plan starts at a draft, whose words nobody approved
+        elif entry.get("kind") in ("story.approved", "lane.assigned"):
+            break  # the work has begun, so nothing after it is the plan as approved
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return None
+    shown = run(["git", "show", f"{head}:{c.plan.as_posix()}"], cwd=c.root, check=False)
+    return shown.stdout if shown.returncode == 0 and shown.stdout.strip() else None
+
+
+def decision_title(head: str) -> str:
+    """A decision's title as its identity: its words alone, without marks, case or a closing stop."""
+    return " ".join(re.sub(r"[`*.]", " ", head).split()).lower()
+
+
+def same_decisions(then: dict[int, dict], now_: dict[int, dict]) -> dict[int, int]:
+    """Which decision of the plan at the start each decision of today's plan is, by number: the one with its number and
+    title, else one with its title under another number. A number alone is never enough, since a plan may reuse it."""
+    title = lambda decision: decision_title(decision["head"])
+    same = {n: n for n, decision in now_.items() if n in then and title(then[n]) == title(decision)}
+    for n, decision in now_.items():
+        if n not in same:
+            old = next((m for m in sorted(then) if m not in same.values() and title(then[m]) == title(decision)), None)
+            if old is not None:
+                same[n] = old
+    return same
+
+
+def added_day(words: str) -> str | bool:
+    """When a part the plan gained says it was added, "Added on 2026-12-25", else True."""
+    day = re.search(r"\bAdded (?:on )?(\d{4}-\d\d-\d\d)\b", words)
+    return day.group(1) if day else True
+
+
+def plan_decided(c) -> dict:
+    """The plan's `decisions` as it stands, each with what has changed since the delivery started: `said`, its words
+    then; `was`, its number then; `added`, for one the plan has gained; `kept` for the operator, and `keptSince` when
+    only since. `removedDecisions` are those it held then and holds no longer. `superseded` is what it said under each
+    heading a journalled decision supersedes. The words then are the plan's at the commit the record started from, so
+    a later edit takes back neither what it said nor what it kept. When git can't give them, `wordsFrom` says the
+    current words stand in."""
+    path = c.root / c.plan
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not text:
+        return {}
+    journal = read_journal_quietly(c.state)
+    approved = approved_plan(c, journal)
+    start = text if approved is None else approved
+    cap = PREVIEW_CAPS["decisions"][0]
+    then, today = (dict(list(numbered_decisions(decisions_section(words)).items())[:cap]) for words in (start, text))
+    kept_then, kept_today = kept_decisions(start), kept_decisions(text)
+    same = same_decisions(then, today)
+    decisions = []
+    for n, decision in today.items():
+        old = same.get(n)
+        entry = {"n": n, **decision}
+        if old in kept_then or n in kept_today:
+            entry["kept"] = True
+        if old is None:
+            entry["added"] = added_day(" ".join(words for block in [decision["head"], *decision.get("body", [])]
+                                                for words in ([block] if isinstance(block, str) else block["items"])))
+        else:
+            if then[old].get("body") != decision.get("body"):
+                entry["said"] = then[old].get("body") or [then[old]["head"]]
+            if old != n:
+                entry["was"] = old
+            if entry.get("kept") and old not in kept_then:
+                entry["keptSince"] = True
+        decisions.append(entry)
+    removed = [{"n": n, **decision, **({"kept": True} if n in kept_then else {})}
+               for n, decision in then.items() if n not in same.values()]
+    kept = sorted({entry["n"] for entry in [*decisions, *removed] if entry.get("kept")})
+    headings = dict.fromkeys(heading for entry in journal if entry.get("kind") == "decision.recorded"
+                             for heading in (entry.get("data") or {}).get("supersedes") or [] if len(heading) <= 600)
+    superseded = []
+    for heading in list(headings)[:cap]:
+        held = any(level in (2, 3) and " ".join(name.split()) == heading for level, name, _ in plan_sections(start))
+        said = section_words(start if held else text, heading)
+        superseded.append({"heading": heading, **({"text": said} if said else {}), **({} if held else {"added": added_day(said)}),
+                           **({"decisions": kept} if heading == "Approval handoffs" and kept else {})})
+    return {**({"decisions": decisions} if decisions else {}), **({"removedDecisions": removed} if removed else {}),
+            **({"superseded": superseded} if superseded else {}),
+            **({"wordsFrom": "current"} if approved is None and (decisions or superseded) else {})}
 
 
 def plan_line(text: str) -> str:
@@ -20251,6 +20738,10 @@ def lead_close(args) -> None:
     # watcher owns retries after this command's bounded wait.
     final=finalize_hosted(c,archive,closed)
     if final.get('state')!='disabled':done.append('hosted: '+final['state'])
+    # Its supervisor's last copy, if it had one, was before this close's marks; the lead's checkout may go next.
+    copied, latest_said = refresh_latest(c)
+    if copied:
+        done.append(latest_said)
     # The live view last, by the pid live.json records: it served the close until now.
     try:
         said = stop_view(c.state)
@@ -20268,6 +20759,8 @@ def lead_close(args) -> None:
         retired, kept = [], [f"the lead's checkout wasn't removed: {error}"]
     done += retired
     left += kept
+    if not copied:
+        notes = [*notes, latest_said]  # the close is finished without it: the hub reads this close's archive instead
     left_in_note(c, archive, kept)
     print(f"{c.delivery}: closed out")
     for line in done:
@@ -21081,37 +21574,105 @@ def copy_latest(c, attempts: int = 5) -> Path:
     current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
     remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error. The
     hosted mirror and the swap happen under the same lock, so copies land in the order they read the record and a
-    copy that read first never replaces a later one."""
+    copy that read first never replaces a later one. A copy whose last entry is later than the record's is left, and
+    refused as a Stop, and so is one the hub is still publishing from after every attempt. What a copy that was
+    stopped had set aside is `latest` again first. What the hub published from `latest` is carried on
+    (carry_published)."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
+    held = target / c.state.name
     for attempt in range(1, attempts + 1):
-        shutil.rmtree(staging, ignore_errors=True)
-        staging.mkdir(parents=True)
         with open(c.state / "state.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
-                try:
-                    shutil.copytree(c.state, staging / c.state.name,
-                                    ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
-                    if c.flow_log.exists():
-                        shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-                except OSError:
-                    if attempt == attempts:
-                        shutil.rmtree(staging, ignore_errors=True)
-                        raise
-                else:
-                    # The mirror locks the staging folder, never the state lock held here.
-                    copy_hosted(c,staging/c.state.name)
-                    old = target.with_name(f".latest.{os.getpid()}.old")
-                    if target.exists():
-                        os.replace(target, old)
-                    os.replace(staging, target)
-                    shutil.rmtree(old, ignore_errors=True)
-                    return target
+                aside = latest_folder(target.parent)
+                if aside != target:
+                    os.replace(aside, target)
+                for stray in target.parent.glob(".latest.*"):  # a stopped copy's: every live one holds this lock
+                    shutil.rmtree(stray, ignore_errors=True)
+                if last_entry_at(held) > last_entry_at(c.state):
+                    raise Stop(f"{target} is newer than the record in {c.state}, so it was left as it is")
+                with not_publishing(held) as quiet:
+                    if quiet:
+                        staging.mkdir(parents=True)
+                        try:
+                            shutil.copytree(c.state, staging / c.state.name,
+                                            ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
+                            if c.flow_log.exists():
+                                shutil.copytree(c.flow_log, staging / "flow-log",
+                                                ignore=shutil.ignore_patterns("*.lock"))
+                        except OSError:
+                            if attempt == attempts:
+                                shutil.rmtree(staging, ignore_errors=True)
+                                raise
+                        else:
+                            # The mirror locks the staging folder, never the state lock held here.
+                            copy_hosted(c,staging/c.state.name)
+                            carry_published(held, staging / c.state.name)
+                            old = target.with_name(f".latest.{os.getpid()}.old")
+                            if target.exists():
+                                os.replace(target, old)
+                            os.replace(staging, target)
+                            shutil.rmtree(old, ignore_errors=True)
+                            return target
+                    elif attempt == attempts:
+                        raise Stop(f"the hub is publishing from {target}, so it was left as it is")
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
         time.sleep(0.1 * attempt)
     raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+@contextlib.contextmanager
+def not_publishing(record: Path):
+    """Hold the archived `record`'s publishing lock, so the hub's republish can't start from a folder being replaced:
+    yields False while a watcher holds it, and True for a record nothing was ever published from."""
+    if not (record / "hosted-identity.json").is_file():
+        yield True
+        return
+    with open(record / "hosted-owner.lock", "a") as owner:
+        try:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def carry_published(held: Path, staged: Path) -> None:
+    """Carry what was published from the archive's copy `held` into the one about to replace it, `staged`, when the
+    record has published nothing or an older cut of the same page: the hub's republished final cut is kept in `latest`
+    alone. A later cut of the record's own wins, and so does another page's, which is said."""
+    def published(folder: Path) -> tuple[tuple, tuple] | None:
+        identity = load_json_quietly(folder / "hosted-identity.json")
+        if not isinstance(identity, dict):
+            return None
+        receipt = identity.get("receipt") if isinstance(identity.get("receipt"), dict) else {}
+        return tuple(identity.get(name) for name in ("origin", "repositoryId", "publicId")), tuple(
+            receipt.get(name) if type(receipt.get(name)) is int else -1 for name in ("epoch", "sequence"))
+    before, own = published(held), published(staged)
+    if before is None:
+        return
+    if own is not None and own[0] != before[0]:
+        print(f"{held.parent}: the record publishes another hosted page than the one published from here, so its own "
+              "is kept", file=sys.stderr)
+        return
+    if own is not None and own[1] >= before[1]:
+        return
+    for path in staged.glob("hosted-*"):
+        path.unlink()
+    for path in held.glob("hosted-*"):
+        if path.is_file() and path.suffix != ".lock":
+            shutil.copy2(path, staged / path.name)
+
+
+def refresh_latest(c) -> tuple[bool, str]:
+    """Bring the archive's `latest` up to date, beside a supervisor's own copies or after its last: whether it was, and what to say. It never fails
+    the command, whose fact is already in the record."""
+    try:
+        return True, f"copied the record to {copy_latest(c, attempts=15)}"
+    except (OSError, ValueError, Stop) as error:
+        return False, f"the archive's latest copy wasn't brought up to date: {error}"
 
 
 # The lead's listener. `lead-wait` wraps the state tool's `wait` and keeps a lease in the record while it runs; the
@@ -21179,22 +21740,55 @@ def parent_gone(lease: dict) -> bool:
     return process_started(parent["pid"]) != started
 
 
+# The host, by its id in hooks.json, whose session may hear of a background command only as it ends, with nothing in the
+# command's own environment to say so: a `--follow` listener's lines there may reach nobody. It sets these variables.
+END_ONLY_HOST = "claude-code"
+END_ONLY_VARIABLES = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID")
+END_ONLY_REPORTS = "reports a background command only when it ends, and nothing tells lead-wait it was started another way"
+
+
+def running_host() -> str | None:
+    """The host that runs this command, by the variables `END_ONLY_HOST` sets in every command it starts; None for
+    any other. A listener's lease keeps what this said as it started, since its readers may run elsewhere."""
+    return END_ONLY_HOST if any(os.environ.get(name, "").strip() for name in END_ONLY_VARIABLES) else None
+
+
+def unheard(lease: dict) -> bool:
+    """Whether a lease's listener prints wakes nobody may hear: a `--follow` one `END_ONLY_HOST` started. One from an
+    earlier release, whose lease names no host, is read as that too: read as heard, it could hide a deaf lead."""
+    return bool(lease.get("follow")) and lease.get("host", END_ONLY_HOST) == END_ONLY_HOST
+
+
+def unheard_words(lease: dict) -> str:
+    """What such a listener is, and why its wakes may reach nobody."""
+    why = f"its host {END_ONLY_REPORTS}" if "host" in lease else "its lease doesn't say which host started it"
+    return f"lead-wait --follow (pid {lease['pid']}) runs, but its wakes may reach nobody: {why}"
+
+
+def unheard_listener(state: Path) -> dict | None:
+    """The live lease of a listener whose wakes may reach nobody, for the words that name it."""
+    lease = live_lease(state)
+    return lease if lease is not None and unheard(lease) else None
+
+
 def lead_listener(state: Path, at: float | None = None) -> dict | None:
     """The live lease whose listener someone started and is still there to hear it, or None: a live lease whose
-    starting process is gone listens to nobody."""
+    starting process is gone listens to nobody, and neither does one whose wakes its host doesn't pass on."""
     lease = live_lease(state, at)
-    return None if lease is None or parent_gone(lease) else lease
+    return None if lease is None or unheard(lease) or parent_gone(lease) else lease
 
 
 def lease_reach(state: Path, session: object, at: float | None = None) -> tuple[dict | None, str | None]:
     """The live lease, and why its listener can't tell the session `session`, or None when it can: `detached` when
-    its starting process is gone, `session` when it and `session` are both known and differ. With no live lease,
-    (None, None)."""
+    its starting process is gone, `unheard` when its host doesn't pass its wakes on, `session` when it and `session` are
+    both known and differ. With no live lease, (None, None)."""
     lease = live_lease(state, at)
     if lease is None:
         return None, None
     if parent_gone(lease):
         return lease, "detached"
+    if unheard(lease):
+        return lease, "unheard"
     theirs = lease.get("session")
     if isinstance(session, str) and session and isinstance(theirs, str) and theirs and theirs != session:
         return lease, "session"
@@ -21284,20 +21878,28 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
     pid = os.getpid()
     started = utc_stamp(clock())
     # Who listens: this process with its own start time, the process that started it with its start time, so a reused
-    # pid is told apart, and the host's session.
+    # pid is told apart, the host's session, and the host.
     parent = os.getppid()
     lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout),
              "follow": follow, "pidStarted": process_started(pid),
              "parent": {"pid": parent, "started": process_started(parent), **({"starter": True} if starter else {})},
-             "session": os.environ.get(SESSION_VARIABLE, "").strip() or None}
+             "session": os.environ.get(SESSION_VARIABLE, "").strip() or None, "host": running_host()}
+
+    def measured() -> None:
+        """The limits the running wait measures by, which a restarted one carries on with a baseline of its own."""
+        limits = getattr(proc, "limits", None)
+        if limits is not None:
+            lease["limits"] = limits
 
     def refresh() -> None:
         lease["updatedAt"] = utc_stamp(clock())
         lease["after"] = getattr(proc, "after", lease["after"])
+        measured()
         write_lease(state, lease)
 
     if hasattr(proc, "moved"):
         proc.moved = refresh
+    measured()
     try:
         write_lease(state, lease)
         while True:
@@ -21385,9 +21987,9 @@ def is_wake(code: int, result: dict) -> bool:
     return True
 
 
-def log_wake(path: Path, result: dict) -> int:
-    """Append `result` to the wake log under the next number, in one write; returns the number. After a line a crash
-    cut short, the wake starts a line of its own."""
+def log_wake(path: Path, result: dict, at: float | None = None) -> int:
+    """Append `result` to the wake log under the next number, stamped `at` (now), in one write; returns the number.
+    After a line a crash cut short, the wake starts a line of its own."""
     number = max((wake["wake"] for wake in read_wakes(path)), default=0) + 1
     path.parent.mkdir(parents=True, exist_ok=True)
     cut = False
@@ -21397,7 +21999,8 @@ def log_wake(path: Path, result: dict) -> int:
             if log.tell():
                 log.seek(-1, os.SEEK_END)
                 cut = log.read(1) != b"\n"
-    text = ("\n" if cut else "") + json.dumps({"wake": number, **result}, sort_keys=True) + "\n"
+    text = ("\n" if cut else "") + json.dumps(
+        {"wake": number, **result, "at": utc_stamp(time.time() if at is None else at)}, sort_keys=True) + "\n"
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
         os.write(fd, text.encode())
@@ -21428,9 +22031,11 @@ class Listener:
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
                  follow: bool, after: int, ended: Callable[[], bool] = lambda: False,
-                 why: Callable[[], str | None] = lambda: None, say=print) -> None:
+                 why: Callable[[], str | None] = lambda: None, say=print,
+                 measure: Callable[[list[str]], dict | None] = lambda words: None) -> None:
         self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
         self.ended, self.why, self.say = ended, why, say
+        self.measure = measure  # the limits a wait started with these words measures by, which hold_lease writes down
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
         self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
@@ -21439,6 +22044,7 @@ class Listener:
     def begin(self, words: list[str]):
         """Start one wait, noting its output as it stood, so an output the wait never rewrote is not read as its."""
         self.before = output_mark(self.output)
+        self.limits = self.measure(words)
         return self.start(words)
 
     def result(self, code: int) -> dict:
@@ -21558,16 +22164,6 @@ def lead_wait_command(c, doc: dict) -> str:
     return f"{start} --after {through} --output {shlex.quote(str(wait_output(c)))}"
 
 
-def follow_advice() -> list[str]:
-    """The one line that offers --follow, printed only where the host whose in-host proof is recorded runs the
-    command, as its session variable shows: a host that passes a running background command's lines to its session."""
-    if not os.environ.get(SESSION_VARIABLE):
-        return []
-    return ["This host passes a running background command's lines to the session: add --follow and start it once, as "
-            "a background command whose every output line reaches you; it keeps listening across wakes, and lead-wake "
-            "reads each one."]
-
-
 def listener_lines(c) -> list[str]:
     """What a lead command ends with while a lane works or a candidate is queued: the lead-wait to start in the
     background, or that one listens. Nothing otherwise."""
@@ -21585,10 +22181,12 @@ def listener_lines(c) -> list[str]:
         return [f"The lead's wake: {', '.join(needed)}; lead-wait is listening (pid {lease['pid']}, after journal entry "
                 f"{lease.get('after')}). When it ends, read the wake with lead-wake, which names the lead-wait to start "
                 "next."]
-    return [f"The lead's wake: {', '.join(needed)}, and no lead-wait is listening. Start this in the background before "
+    deaf = unheard_listener(c.state)
+    named = f" {unheard_words(deaf)}. The lead-wait below takes its place." if deaf is not None else ""
+    return [f"The lead's wake: {', '.join(needed)}, and no lead-wait is listening.{named} Start this in the background before "
             "you end your turn, as the host's own background command, not with a shell `&`, which the host does not "
             "track; after each wake, lead-wake reads it and names the lead-wait to start next:",
-            f"  {lead_wait_command(c, doc)}", *follow_advice()]
+            f"  {lead_wait_command(c, doc)}"]
 
 
 def live_view_to_open(c) -> str | None:
@@ -21624,7 +22222,23 @@ def listener_words(c) -> str:
         needed = listener_needed(state, removed_subjects(c)) if isinstance(state, dict) else []
     except (OSError, ValueError):
         return said
-    return said + (f"; the lead isn't listening: no lead-wait runs while {', '.join(needed)}" if needed else "")
+    if not needed:
+        return said
+    deaf = unheard_listener(c.state)
+    why = f"{unheard_words(deaf)}," if deaf is not None else "no lead-wait runs"
+    return said + f"; the lead isn't listening: {why} while {', '.join(needed)}"
+
+
+def wait_limits_of(given) -> dict:
+    """The machine limits a wait started with these arguments wakes the lead by, as its lease holds them for the views:
+    the load as a multiple of the cores, and how far swap may grow from its baseline, left out when swap can't be read."""
+    return {"loadMultiple": given.load_multiple, "swapGrowthBytes": given.swap_growth_bytes,
+            **({"swapBaselineBytes": given.swap_baseline} if given.swap_baseline is not None else {})}
+
+
+def swap_in_use(state: Path) -> int | None:
+    """The swap in use, as the wait reads it, or None when this system can't say."""
+    return _validator().machine_reading(state)["swapUsedBytes"]
 
 
 def lead_wait(args) -> None:
@@ -21635,6 +22249,12 @@ def lead_wait(args) -> None:
         raise Stop(f"no record at {c.state}: lead-init starts it")
     # A refused lead-wait changes nothing: it is refused, over another listener or its own arguments, before it stops
     # another session's listener or records its session or a settle window.
+    follow = bool(getattr(args, "follow", False))
+    if follow and running_host() == END_ONLY_HOST:
+        raise Stop(follow_refused(c))
+    deaf = unheard_listener(c.state)
+    if deaf is not None and not provable(deaf):
+        raise Stop(f"lead-wait --follow can't be replaced: {cannot_stop(deaf)}, then run this again")
     held = lead_listener(c.state)
     replacing = held is not None and held.get("pid") != os.getpid()
     if replacing:
@@ -21645,6 +22265,8 @@ def lead_wait(args) -> None:
         require_scope(c, "delivery", "sets the integration target's settle window")
     if replacing:
         print(replace_listener(held), flush=True)
+    if deaf is not None:
+        print(stop_unheard(c.state, deaf), flush=True)
     record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
@@ -21665,12 +22287,20 @@ def lead_wait(args) -> None:
     # document, or with --follow's one line a wake, and a reader of either takes nothing else.
     if sys.stderr.isatty():
         print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
+    if parsed.swap_baseline is None:
+        # The wait would take the swap in use as its baseline: taken here instead, so the lease can name it.
+        used = swap_in_use(c.state)
+        if used is not None:
+            passed.append(f"--swap-baseline={used}")
+    if wake_log(c).exists() and not unread_wakes(c):
+        # Until the supervisor's next pass its list can still hold a wake the lead has since read, overdue. The wait
+        # forgets this once a fresh list doesn't, so a later unread wake still wakes it.
+        passed.append(f"--seen-attention=listener@{unread_source(c)}@operator")
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
     output = Path(parsed.output).resolve() if parsed.output is not None else wait_output(c)
     script = c.release / "skills/orchestrate-work/scripts/delivery_state.py"
-    follow = bool(getattr(args, "follow", False))
     # Under --follow the listener prints one line a wake; the wait's own document goes to its output and the log.
     quiet = {"stdout": subprocess.DEVNULL} if follow else {}
     start = lambda words: subprocess.Popen([sys.executable, "-B", str(script), "--dir", str(c.state), "wait", *words],
@@ -21682,7 +22312,8 @@ def lead_wait(args) -> None:
     starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
                         ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c),
-                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter))
+                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter),
+                        measure=lambda words: wait_limits_of(_validator().wait_arguments(words)))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
 
 
@@ -21717,6 +22348,55 @@ def starter_gone(parent: int, starter: bool = False) -> str:
     if parent == 1 and not starter:
         return "it started detached: what started it had ended before it read its parent, and pid 1 took it in"
     return f"the process that started it, pid {parent}, is gone"
+
+
+def follow_refused(c) -> str:
+    """Why `END_ONLY_HOST` runs no `lead-wait --follow`, the one-shot to run there, and what becomes of one that runs."""
+    said = (f"lead-wait --follow is refused here: this host {END_ONLY_REPORTS}, so its wakes may reach nobody. Run the one-shot "
+            "form instead, as a background command, and after each wake lead-wake, which names the next: "
+            f"{lead_wait_command(c, load_state())}")
+    deaf = unheard_listener(c.state)
+    if deaf is None:
+        held = lead_listener(c.state)
+        return said if held is None else said + (
+            f". A lead-wait already listens (pid {held['pid']}), and only one can: stop that pid first if this session "
+            "should listen instead")
+    return said + (f". One already runs (pid {deaf['pid']}): that command stops it and listens in its place"
+                   if provable(deaf) else f". One already runs: {cannot_stop(deaf)}")
+
+
+def provable(lease: dict) -> bool:
+    """Whether the lease tells its own process from another that took its pid: it records a start time, and the pid's
+    can be read, or the pid has ended."""
+    return isinstance(lease.get("pidStarted"), str) and (process_started(lease["pid"]) is not None
+                                                         or process_gone(lease["pid"]))
+
+
+def cannot_stop(lease: dict) -> str:
+    return (f"nothing proves pid {lease['pid']} is still the listener its lease names, so it isn't signalled; stop pid "
+            f"{lease['pid']} yourself if `ps -p {lease['pid']}` shows a lead-wait")
+
+
+# How long a stopped listener has to end its own wait, which it gives ten seconds, and drop its lease.
+LISTENER_STOP_SECONDS = 30
+
+
+def stop_unheard(state: Path, lease: dict) -> str:
+    """Stop the listener of `lease`, whose wakes may reach nobody, and wait until it has stopped its own wait and dropped
+    its lease, so two never write one output; say what was done. It is signalled only while its pid still started when
+    the lease says; a pid that ended or is another process's is left alone, and its lease taken."""
+    pid, named = lease["pid"], f"lead-wait --follow (pid {lease['pid']})"
+    if process_started(pid) != lease["pidStarted"]:
+        return f"Took the lease of {named} without stopping it: that listener has ended."
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + LISTENER_STOP_SECONDS
+    while (live_lease(state) or {}).get("pid") == pid and process_started(pid) == lease["pidStarted"]:
+        if time.monotonic() > deadline:
+            raise Stop(f"{named} didn't stop within {LISTENER_STOP_SECONDS} seconds of a SIGTERM, so this lead-wait didn't "
+                       "start beside it; stop it, then run this again")
+        time.sleep(0.1)
+    return f"Stopped {named}, whose wakes may have reached nobody: this lead-wait listens in its place."
 
 
 def check_replace(held: dict) -> None:
@@ -21789,7 +22469,8 @@ def wake_words(wake: dict, c=None) -> list[str]:
     for lane in wake.get("blockedLanes") or []:
         lines.append(f"- {lane.get('id')} is blocked, waiting on {lane.get('waitingOn')}: {lane.get('focus')}")
     for lane in wake.get("quietLanes") or []:
-        lines.append(f"- {lane.get('id')} has gone quiet ({lane.get('state')}): {lane.get('focus')}")
+        run = f"{stopped_run(lane)}: " if lane.get("run") else ""
+        lines.append(f"- {lane.get('id')} has gone quiet ({lane.get('state')}): {run}{lane.get('focus')}")
     for signal_ in wake.get("pressure") or []:
         lines.append(f"- machine pressure: {signal_.get('signal')} at {signal_.get('value')}, limit {signal_.get('limit')}")
     for claim in wake.get("claimWaits") or []:
@@ -22099,9 +22780,11 @@ def stop_reason(c, doc: dict, needed: list[str], lease: dict | None, why: str | 
         elif why == "session":
             said = (f"lead-wait pid {lease['pid']} listens for another session, not this one, while "
                     f"{', '.join(needed)}")
+        elif why == "unheard":
+            said = f"{unheard_words(lease)}, while {', '.join(needed)}"
         else:
             said = f"no lead-wait runs while {', '.join(needed)}"
-        words += [f"Delivery {c.delivery}: the lead isn't listening: {said}. {start}", *follow_advice()]
+        words += [f"Delivery {c.delivery}: the lead isn't listening: {said}. {start}"]
     if unread:
         words.append(f"Delivery {c.delivery}: {unread_words(unread)}, not read: read them with "
                      f"{flow_command()} --delivery {c.delivery} lead-wake before you stop.")
@@ -22222,9 +22905,10 @@ def orientation(seat: Seat) -> str:
         needed = listener_needed(doc["state"], removed_subjects(c))
         lease = lead_listener(c.state)
         if needed and lease is None:
-            lines.append(f"- lead-wait: none listens while {', '.join(needed)}; start this in the background before "
+            deaf = unheard_listener(c.state)
+            named = f"; {unheard_words(deaf)}" if deaf is not None else ""
+            lines.append(f"- lead-wait: none listens while {', '.join(needed)}{named}; start this in the background before "
                          f"you end your turn: {lead_wait_command(c, doc)}")
-            lines += [f"- {line}" for line in follow_advice()]
         elif needed:
             lines.append(f"- lead-wait: listening (pid {lease['pid']})"
                          + ("; it keeps listening across wakes, and lead-wake reads each one" if lease.get("follow") else ""))
@@ -22553,18 +23237,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
     removed = removed_subjects(c)
-    needed = listener_needed(heard, removed)
-    if needed and lead_listener(c.state) is None and not woke_recently(c):
-        listening = listening_words(c, heard, removed)
-        items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
-                      "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
-                                                "until": listening["clears"]}})
-    unread = unread_wakes(c)
-    if unread:
-        said = unread_listening(c, unread)
-        items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
-                      "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
-                                                "until": said["clears"]}})
+    items += wake_needs(c, heard, removed)
     items += attention_needs(c, doc)
     items += hosted_needs(c)
     for name in flapping:
@@ -22851,7 +23524,8 @@ def lane_named(lane: str) -> str:
 
 
 # The attention block of `.agents/run-delivery.json`: how long something may stand before it is named.
-ATTENTION_DEFAULTS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+ATTENTION_DEFAULTS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120,
+                      "unreadWakeSeconds": 1800}
 # The kinds of a lead's item that stall when they stand too long. Progress and holds the lead chose never age, nor does
 # an item with no `since`.
 OVERDUE_KINDS = frozenset({"stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked",
@@ -22895,19 +23569,20 @@ def attention_problems(raw: dict) -> list[str]:
 
 def mark_overdue(items: list[dict], now: float, limits: dict[str, int]) -> list[dict]:
     """Each lead's item of an `OVERDUE_KINDS` kind whose `since` is older than `leadSeconds` gains `overdue`, `{level,
-    seconds, limit}`: `operator` past `operatorSeconds`, else `lead`. A limit of 0 turns its level off. It changes no
-    item's `holding`, `who` or `text`."""
+    seconds, limit}`: `operator` past `operatorSeconds`, else `lead`. An unread wake, a `listener` item with a `since`,
+    has one limit, `unreadWakeSeconds`, past which it is the operator's at once: the lead it should tell isn't reading.
+    A limit of 0 turns its level off. It changes no item's `holding`, `who` or `text`."""
     marked = []
     for item in items:
         since = stamp_seconds(item.get("since"))
-        if item.get("who") != "lead" or item.get("kind") not in OVERDUE_KINDS or since is None:
+        unread = item.get("kind") == "listener"
+        if item.get("who") != "lead" or not (unread or item.get("kind") in OVERDUE_KINDS) or since is None:
             marked.append(item)
             continue
         age = now - since
-        level = next((name for name, key in (("operator", "operatorSeconds"), ("lead", "leadSeconds"))
-                      if limits[key] and age > limits[key]), None)
-        marked.append({**item, "overdue": {"level": level, "seconds": int(age), "limit": limits[f"{level}Seconds"]}}
-                      if level else item)
+        levels = (("operator", "unreadWakeSeconds"),) if unread else (("operator", "operatorSeconds"), ("lead", "leadSeconds"))
+        level, limit = next(((name, limits[key]) for name, key in levels if limits[key] and age > limits[key]), (None, 0))
+        marked.append({**item, "overdue": {"level": level, "seconds": int(age), "limit": limit}} if level else item)
     return marked
 
 
@@ -22938,15 +23613,41 @@ def hosted_needs(c) -> list[dict]:
     return [{**item, "since": at}] if at else [item]
 
 
+# Where a run stopped, in the item's text, and the case of the table's words it is drawn in.
+RUN_STOPPED = {"checking": ("on {check}", "laneQuietChecking"), "preparing": ("while preparing", "laneQuietPreparing"),
+               "between": ("between checks", "laneQuietBetween")}
+
+
+def stopped_run(lane: dict) -> str:
+    """The run a quiet lane stopped in, as `quiet_lanes` gives it: whose, how long it has stood and where."""
+    run = lane["run"]
+    where = RUN_STOPPED[run["stoppedAt"]][0].format(check=run.get("check"))
+    return f"{run['story']}'s {run['kind']} run hasn't moved for {lane['quietSeconds'] // 60} minutes, {where}"
+
+
 def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
-    """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
-    `since` is when it turned quiet, so it ages from there."""
+    """A `laneQuiet` item, holding nothing, for each lane at work that has stood still for `laneQuietSeconds`, by its
+    row or by the run it has going, which the item then names; its `since` is when it turned quiet, so it ages from
+    there."""
     limit = attention_seconds(c, "laneQuietSeconds")
     if not limit or not doc["state"].get("lanes"):
         return []
-    items = []
-    for lane in _validator(c.release).quiet_lanes(doc["state"], limit, now).values():
+    items, tool = [], _validator(c.release)
+    runs = tool.lane_run_facts(c.state, doc["state"], doc["journal"]) if getattr(c, "state", None) else None
+    for lane in tool.quiet_lanes(doc["state"], limit, now, runs).values():
         minutes = lane["quietSeconds"] // 60
+        if lane.get("run"):
+            run = lane["run"]
+            items.append({
+                "holding": False, "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
+                # The source names the stop, so the lead's wait tells a later stop from one it has seen.
+                "source": f"{lane['id']}'s run in the record, unmoved since {run['advancedAt']}",
+                "text": f"{lane['id']} ({lane['state']}): {stopped_run(lane)}: {lane['focus'] or 'no focus said'}",
+                "clears": f"{run['story']}'s {run['kind']} run advances or ends",
+                "since": utc_stamp(stamp_seconds(run["advancedAt"]) + run["limitSeconds"]),
+                "fields": {"words": RUN_STOPPED[run["stoppedAt"]][1], "story": run["story"], "check": run.get("check"),
+                           "minutes": minutes}})
+            continue
         detail = f"{lane['id']} ({lane['state']}) hasn't moved for {minutes} minutes: {lane['focus'] or 'no focus said'}"
         items.append({"holding": False, "source": f"{lane['id']}'s row in the record", "text": detail,
                       "clears": f"{lane['id']}'s row moves", "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
@@ -23011,6 +23712,40 @@ def listening_said(c, name: str) -> str:
         sys.path.insert(0, scripts)
     import delivery_state
     return delivery_state.wait_said(delivery_state.load_wait_words(), "listening", name, {})
+
+
+def wake_needs(c, state: dict, removed: set[str] | frozenset[str]) -> list[dict]:
+    """The `listener` items, holding nothing: that no lead-wait listens while something in ``state`` needs one, which has
+    no `since` and never ages, and that a wake is unread, whatever listens, which ages from the oldest unread one."""
+    items = []
+    if listener_needed(state, removed) and lead_listener(c.state) is None and not woke_recently(c):
+        listening = listening_words(c, state, removed)
+        items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
+                      "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
+                                                "until": listening["clears"]}})
+    unread = unread_wakes(c)
+    if unread:
+        said = unread_listening(c, unread)
+        items.append({"holding": False, "source": unread_source(c), **said, "kind": "listener",
+                      "who": "lead", "since": unread_since(c, unread), "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
+                                                "until": said["clears"]}})
+    return items
+
+
+def unread_source(c) -> str:
+    """The source an unread wake's item names, which a wait's `--seen-attention` token carries too."""
+    return f"{wake_log(c).name} beside the flow logs"
+
+
+def unread_since(c, unread: list[dict]) -> str | None:
+    """When the oldest unread wake was logged. An earlier release stamped none: then the first stamped one's time, or
+    the log's last write, which is never earlier than the wake."""
+    stamped = next((wake["at"] for wake in unread if stamp_seconds(wake.get("at")) is not None), None)
+    if stamped is not None:
+        return stamped
+    with contextlib.suppress(OSError):
+        return utc_stamp(wake_log(c).stat().st_mtime)
+    return None
 
 
 def unread_listening(c, unread: list[dict]) -> dict:
@@ -23239,7 +23974,9 @@ def say_needs(c, doc: dict, items: list[dict]) -> list[dict]:
             on = pieces[wait["on"]]
             item["blocker"] = {"subject": wait["on"], "state": on["stage"], **({"lane": lane_of(on)} if lane_of(on) else {})}
         kind, who = item.get("kind", "other"), item.get("who", "lead")
-        facts = {**fields, **{name: item[name] for name in ("lane", "subject") if item.get(name)}, "kind": kind}
+        # A kind said in more than one way names the case of the table its words are in.
+        facts = {**fields, **{name: item[name] for name in ("lane", "subject") if item.get(name)},
+                 "kind": fields.get("words", kind)}
 
         def worded(reader: dict) -> dict:
             words = {**facts, **reader, "whom": delivery_state.wait_said(table, "needsYou", "whom", reader)}
@@ -25977,8 +26714,10 @@ class Supervisor:
     def lose(self) -> bool:
         """Whether it has lost what it serves, or a newly applied generation should serve it instead; the first time
         it loses what it serves, it says so in its log, which stays open."""
-        if self.moved():
-            return True
+        return self.moved() is not None or self.look()
+
+    def look(self) -> bool:
+        """Whether what it serves is gone, whichever generation should serve it."""
         if self.lost is None:
             self.lost = self.gone()
             if self.lost:
@@ -26309,6 +27048,7 @@ class Supervisor:
                  ("grants", lambda: auto_grant_step(c)),
                  ("planView", lambda: planning_plan_step(c)),
                  ("lenses", lambda: journal_lens_returns(c)),
+                 ("laneRuns", lambda: "; ".join(close_dead_lane_runs(c)) or "none"),
                  ("finish", lambda: journal_finish_met(c, load_state())),
                  ("deferrals", lambda: deferral_breaches(c, load_state())),
                  ("peerWaits", lambda: write_peer_waits(c)), ("laneChanges", lambda: write_lane_changes(c)),
@@ -26334,7 +27074,8 @@ class Supervisor:
                 return False
             try:
                 entry[name] = step()
-            except (Stop, ValueError, OSError, subprocess.SubprocessError) as error:
+            # An import fails when the module's file is gone, as while the install is removed: the next look finds that.
+            except (Stop, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
                 entry[name] = f"failed: {error}"
         closed = False
         try:
@@ -26375,7 +27116,7 @@ class Supervisor:
         except HeldElsewhere:
             entry["close"] = ("closed and archived by the delivery holder's machine" if closed
                               else "closed by the delivery holder's machine")
-        except (Stop, ValueError, OSError, subprocess.SubprocessError) as error:
+        except (Stop, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
             entry["close"] = f"failed: {error}"
         if self.lose():
             return False
@@ -26612,14 +27353,15 @@ class Supervisor:
                 self.awake.terminate()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.awake.wait(timeout=5)
-            # A pass that raised because its record or install went under it never reached lose(): its view, which
-            # no supervisor can adopt once either is gone, is stopped below, and nothing is written back. A pass that
-            # raised with both still there leaves the view for the next supervisor to adopt, as a crash does. Never
-            # on a stop that was asked, whose loop ended as it should: a release applied meanwhile mustn't start it
-            # again.
-            if self.lost is None and not closed and stopped_by is None:
+            # Looked for once more: a pass that raised never reached lose(), and may have raised because its record or
+            # install went under it. Its view, which no supervisor can adopt once either is gone, is stopped below, and
+            # nothing is written back. One that raised with both still there leaves the view for the next supervisor to
+            # adopt, as a crash does. A release applied meanwhile isn't asked about: after a stop that was asked, that
+            # would start it again, and after an error nothing starts again, so the view would be stopped for nothing.
+            # A look that can't be read says nothing is gone, and hides no error that ended the supervisor.
+            if self.moved_to is None:
                 with contextlib.suppress(Exception):
-                    self.lose()
+                    self.look()
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:
@@ -27190,6 +27932,10 @@ def lead_integrate(args) -> None:
         done = state_tool("journal", "--kind", "integration.landed", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "head": head}))
     said = [f"recorded {args.fact} as entry {journal_id(done)} at {head[:10]}"]
+    if args.fact == "landed":
+        # The delivery has often closed before this merge, so no pass will copy it to `latest`. A supervisor's lock says
+        # nothing of that: one that is closing makes its last copy before it lets go.
+        said.append(refresh_latest(c)[1])
     stack = c.raw.get("stackedOn") or {}
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
         said.append(stacked_line(stack, f"{remote}/{target}", target))
@@ -27799,24 +28545,63 @@ def superseded_headings(c, given: list[str]) -> list[str]:
     return list(dict.fromkeys(said))
 
 
+def acted_on(c, given: list[int]) -> tuple[list[int], list[str]]:
+    """The plan decisions a call acts on, each a number the delivery's plan has, and their titles, which hold the call to
+    them when the plan is renumbered; refused, naming it, for any other number."""
+    path = c.root / c.plan
+    numbers = numbered_decisions(decisions_section(path.read_text(encoding="utf-8"))) if path.is_file() else {}
+    unknown = [str(n) for n in given if n not in numbers]
+    if unknown:
+        raise Stop(f"{c.plan} has no decision {', '.join(unknown)}, so nothing was recorded; it numbers "
+                   f"{', '.join(map(str, numbers))}" if numbers else
+                   f"{c.plan} has no decisions for --decides to name, so nothing was recorded")
+    decided = list(dict.fromkeys(given))
+    return decided, [numbers[n]["head"] for n in decided]
+
+
+def chapter_rebuilt(c) -> str:
+    """plan.json rebuilt once a call on the plan is recorded, since the plan chapter reads from it what the plan said. On a
+    shared record only the delivery holder builds it. A failure never undoes the call, and the line says so, since running
+    the command again would record it twice."""
+    found = shared_seat(c)
+    if found is not None and not found[0].holds(found[1], found[2], "delivery"):
+        return "plan: the delivery holder's next pass rebuilds it"
+    try:
+        moved = rebuild_plan(c)
+    except Exception as error:  # noqa: BLE001 (the call is recorded, whatever stops the rebuild)
+        return (f"plan: not rebuilt ({error}). The decision is recorded, so don't record it again: the supervisor's next "
+                f"pass rebuilds the plan")
+    return f"plan: {moved}" if moved else "plan: unchanged"
+
+
 def lead_decide(args) -> None:
-    """Record what the lead decided and why, as decision.recorded, naming the entries it was decided because of."""
+    """Record what the lead decided and why, as decision.recorded, naming the entries it was decided because of, and the
+    plan decisions it acts on, what it did to them and who made it when given."""
     text, why = worded(args.text, "--text"), worded(args.why, "--why")
     carries, into = getattr(args, "carries", None), getattr(args, "into", None)
     supersedes = getattr(args, "supersedes", None)
+    decides, outcome, by = (getattr(args, name, None) for name in ("decides", "outcome", "by"))
+    if outcome and not decides:
+        raise Stop("--outcome says what the call did to the plan decisions --decides names, so it needs --decides; "
+                   "nothing was recorded")
     if supersedes:
         supersedes = superseded_headings(cfg(), supersedes)
-    if carries is not None or into is not None or supersedes:
+    if decides:
+        decides, titles = acted_on(cfg(), decides)
+    if carries is not None or into is not None or supersedes or decides or by:
         if carries is not None or into is not None:
             check_carry(cfg(), args.subject, carries, into)
         data = {"text": text, "why": why, **({"carries": carries, "into": into} if carries is not None else {}),
-                **({"supersedes": supersedes} if supersedes else {})}
+                **({"supersedes": supersedes} if supersedes else {}), **({"decides": decides, "titles": titles} if decides else {}),
+                **({"outcome": outcome} if outcome else {}), **({"by": by} if by else {})}
         done = state_tool("journal", "--kind", "decision.recorded", "--data", json.dumps(data), *causes(args.because),
                           *(["--subject", args.subject] if args.subject else []))
     else:
         done = state_tool("journal", "--kind", "decision.recorded", "--text", text, "--why", why, *causes(args.because), *(["--subject", args.subject] if args.subject else []))
     print(f"recorded decision {journal_id(done)}" + (f": {carries} is carried into {into}, and is filed as a follow-up "
                                                      f"only if {into} doesn't merge" if carries else ""))
+    if supersedes or decides:
+        print(chapter_rebuilt(cfg()))
     where = where_it_posts("decision.recorded", args.subject)
     if where:
         print(where)
@@ -29893,7 +30678,7 @@ SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "
                 "finish": "delivery", "starts": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
-                "peerWaits": "every", "laneChanges": "every", "needs": "every", "render": "every", "latest": "every",
+                "peerWaits": "every", "laneChanges": "every", "laneRuns": "every", "needs": "every", "render": "every", "latest": "every",
                 "card": "delivery"}
 
 
@@ -31307,7 +32092,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--once", action="store_true", help="run one pass in the foreground, then stop")
     p.set_defaults(fn=lead_run)
     p = command(sub, "lead-wait", help="the state tool's wait, with a lease in the record while it runs; takes the "
-                "wait's own arguments, and --follow to keep listening across wakes")
+                "wait's own arguments, and --follow to keep listening across wakes, refused where the host may not pass its lines on")
     p.set_defaults(fn=lead_wait, wait_args=[], follow=False)
     p = command(sub, "lead-wake", help="each wake of lead-wait not yet read, oldest first, then marks them read")
     p.add_argument("--json", action="store_true", help="print the wakes as their documents")
@@ -31512,6 +32297,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--supersedes", action="append", metavar="HEADING",
                    help="a ## or ### heading of the delivery's plan this decision supersedes, which the plan chapter "
                    "marks; repeat it for each")
+    p.add_argument("--decides", action="append", type=int, metavar="N",
+                   help="the number of a decision of the delivery's plan this call acts on, under which the plan chapter "
+                   "shows it; repeat it for each")
+    p.add_argument("--outcome", choices=("settled", "changed", "not-met", "widened"),
+                   help="with --decides: what the call did to them")
+    p.add_argument("--by", choices=("lead", "operator"), help="who made the call; no one is named when absent")
     p.set_defaults(fn=lead_decide)
     p = command(sub, "lead-finish", help="mark a finish line the record can't prove met, with its evidence")
     p.add_argument("line", help="the finish line's id")

@@ -73,7 +73,7 @@ test("on an open delivery a settled story counts as landed everywhere the line m
   const [shown, card] = await open(render(document), { steps: [{ click: ':is(.stop-btn, .mg-tick)[data-subject="S"]' }] });
   expect(shown.app.querySelector("#now .now-sentence").textContent).toBe("All 2 stories are in. The delivery is closing.");
   expect(shown.app.querySelector("#left .left-number").firstChild.textContent).toBe("0");
-  expect([...shown.app.querySelectorAll("#line .line .name")].map((name) => name.textContent)).toEqual(["Lane one2 of 2 landed"]);
+  expect([...shown.app.querySelectorAll("#line .line .name")].map((name) => name.textContent)).toEqual(["Lane 12 of 2 landed"]);
   expect(shown.app.querySelector("svg[aria-label^='Every lane merges']").getAttribute("aria-label")).toContain("2 of 2 pieces landed");
   expect([...shown.app.querySelectorAll("#left .dots i")].map((dot) => dot.className)).toEqual(["", ""]);
   // The merged story and the settled one fold together, as both landed, and the rule is solid through.
@@ -108,5 +108,5 @@ test("a lane's rule is solid up to its settled stop when work after it is still 
   const [before] = await open(render(onlyA));
   const solidBefore = parseFloat(before.app.querySelector("#line .line .stops").style.getPropertyValue("--solid"));
   expect(solid).toBeGreaterThan(solidBefore);
-  expect(shown.app.querySelector("#line .line .name").textContent).toBe("Lane one2 of 3 landed");
+  expect(shown.app.querySelector("#line .line .name").textContent).toBe("Lane 12 of 3 landed");
 });

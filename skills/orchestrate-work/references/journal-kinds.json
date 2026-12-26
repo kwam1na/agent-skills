@@ -266,6 +266,30 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "planDecisions": {
+      "description": "The decisions of the delivery's plan a call acts on, each by the number the plan gives it.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "decisionOutcome": {
+      "description": "What a call did to the plan decisions it acts on: settled as the plan said, changed, not met, or widened.",
+      "enum": [
+        "settled",
+        "changed",
+        "not-met",
+        "widened"
+      ]
+    },
+    "decider": {
+      "description": "Who made a call: the lead, or the operator.",
+      "enum": [
+        "lead",
+        "operator"
+      ]
+    },
     "compoundingOutcome": {
       "description": "What the delivery's compound-learning decision was: a learning preserved, none needed, or the decision skipped at a lead-close.",
       "enum": [
@@ -891,6 +915,62 @@
         "merge",
         "release"
       ]
+    },
+    "laneRunKind": {
+      "description": "Which command a lane's run is.",
+      "type": "string",
+      "enum": [
+        "gate",
+        "check"
+      ]
+    },
+    "laneRunResult": {
+      "description": "How a lane's run ended: every check it ran passed, one didn't, or it stopped with no verdict.",
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "laneRunChecks": {
+      "description": "Each check a lane's run finished, in order: its result, its seconds when it ran, whether only named tests of it ran, and at most ten of its failing tests with how many more there are.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "check",
+          "result"
+        ],
+        "properties": {
+          "check": {
+            "$ref": "#/$defs/name"
+          },
+          "result": {
+            "enum": [
+              "passed",
+              "failed",
+              "skipped"
+            ]
+          },
+          "seconds": {
+            "$ref": "#/$defs/seconds"
+          },
+          "partial": {
+            "const": true
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "more": {
+            "$ref": "#/$defs/count"
+          }
+        }
+      }
     }
   },
   "kinds": {
@@ -1189,7 +1269,8 @@
       "explain": "The tool kept the review's own record, so the views can show it later.",
       "tracker": null,
       "instruction": "None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "review.carried": {
       "altitude": "story",
@@ -1264,6 +1345,100 @@
         "heading": "Review round granted"
       },
       "instruction": "On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one.",
+      "messaging": null
+    },
+    "lane.run.started": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Checks running",
+      "data": {
+        "run": {
+          "type": "name"
+        },
+        "kind": {
+          "type": "laneRunKind"
+        },
+        "head": {
+          "type": "commit"
+        },
+        "total": {
+          "type": "count"
+        },
+        "seat": {
+          "type": "seat",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "kind",
+          "cases": {
+            "gate": "The gates started on {subject}"
+          },
+          "otherwise": "A run of checks started on {subject}"
+        },
+        "line": "At {head:commit}, {total:count:check}"
+      },
+      "explain": "The piece's lane began running its gates, or checks it named, at one commit.",
+      "tracker": null,
+      "instruction": "None: the run shows in the record and the views while it goes.",
+      "messaging": null
+    },
+    "lane.run.finished": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Checks run",
+      "data": {
+        "run": {
+          "type": "name"
+        },
+        "kind": {
+          "type": "laneRunKind"
+        },
+        "head": {
+          "type": "commit"
+        },
+        "result": {
+          "type": "laneRunResult"
+        },
+        "results": {
+          "type": "laneRunChecks"
+        },
+        "failed": {
+          "type": "names",
+          "optional": true
+        },
+        "stopped": {
+          "type": "flag",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [
+        "lane.run.started"
+      ],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "result",
+          "cases": {
+            "passed": "The lane's checks passed on {subject}",
+            "failed": "The lane's checks failed on {subject}"
+          },
+          "otherwise": "The lane's checks stopped part way on {subject}"
+        },
+        "line": "At {head:commit}, {results:count:check} done[; {failed:list} failed]"
+      },
+      "explain": "The lane's run ended, with what each check gave. One that was killed or refused stopped with no verdict.",
+      "tracker": null,
+      "instruction": "None: the hand-off's own update names the checks the lane ran, and the run shows in the record and the views.",
       "messaging": null
     },
     "candidate.handed": {
@@ -2510,7 +2685,8 @@
       "explain": "The lead pushed the main line to the shared remote.",
       "tracker": null,
       "instruction": "None: the push shows in the record and the views; a base move posts with `base.moved`.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "base.merge.authorized": {
       "altitude": "story",
@@ -2588,7 +2764,8 @@
       "explain": "The lead changed which lane may edit a file.",
       "tracker": null,
       "instruction": "None: which lane may edit a file shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "ownership.revoked": {
       "altitude": "bookkeeping",
@@ -2623,7 +2800,8 @@
       "explain": "The lead changed which lane may edit a file.",
       "tracker": null,
       "instruction": "None: which lane may edit a file shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "ownership.released": {
       "altitude": "bookkeeping",
@@ -2655,7 +2833,8 @@
       "explain": "A story landed, so the lines claimed for it went back to no lane.",
       "tracker": null,
       "instruction": "None: which lane may edit which lines shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "ownership.carried": {
       "altitude": "bookkeeping",
@@ -2702,7 +2881,8 @@
       "explain": "A story of the lane landed inside a claim of the lane, so the claim moved to the merge with those lines in it; or the lead moved a claim the base had shifted.",
       "tracker": null,
       "instruction": "None: which lane may edit which lines shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "ownership.carved": {
       "altitude": "bookkeeping",
@@ -2734,7 +2914,8 @@
       "explain": "The lead split a file's lines between lanes in one step.",
       "tracker": null,
       "instruction": "None: which lane may edit which lines shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "ownership.claimed": {
       "altitude": "bookkeeping",
@@ -2760,7 +2941,8 @@
       "explain": "A delivery claimed a path on a shared base, so a peer delivery's lead is warned before changing it.",
       "tracker": null,
       "instruction": "None: the delivery's claim on a path of the shared base shows in the record and the views, and a peer delivery's lead is warned of it.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "plan.updated": {
       "altitude": "bookkeeping",
@@ -2786,7 +2968,8 @@
       "explain": "The plan's page was rebuilt from the plan file.",
       "tracker": null,
       "instruction": "None: the plan chapter shows the rebuilt plan.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "cleanup.done": {
       "altitude": "bookkeeping",
@@ -2817,7 +3000,8 @@
       "explain": "The lead removed a landed piece's branch and checkout.",
       "tracker": null,
       "instruction": "None: a landed piece's branch and checkout are gone, and its merge already posted with `candidate.merged`.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "followup.filed": {
       "altitude": "bookkeeping",
@@ -2846,7 +3030,8 @@
       "explain": "A note left open by a review became its own ticket.",
       "tracker": null,
       "instruction": "None: the follow-up is its own ticket, and the decision that deferred its note posted with `decision.recorded`.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "work.cleared": {
       "altitude": "bookkeeping",
@@ -2872,7 +3057,8 @@
       "explain": "The tracker sweep removed work it had added itself, because that work belongs to another delivery.",
       "tracker": null,
       "instruction": "None: the work belongs to another delivery, and its ticket is that delivery's to update.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "snapshot.stale": {
       "altitude": "bookkeeping",
@@ -2903,7 +3089,8 @@
       "explain": "The tracker or forge could not be read again, so the last reading stands.",
       "tracker": null,
       "instruction": "None: the last snapshot stands, and the views say how old it is.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "snapshot.retaken": {
       "altitude": "bookkeeping",
@@ -2928,7 +3115,8 @@
       "explain": "The tracker or forge was read again after a gap.",
       "tracker": null,
       "instruction": "None: the views read the fresh snapshot.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "sibling.added": {
       "altitude": "bookkeeping",
@@ -2954,7 +3142,8 @@
       "explain": "The lead named another repository's delivery of the same epic, by its hosted link.",
       "tracker": null,
       "instruction": "None: the views show the sibling's stories once it is read.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "sibling.removed": {
       "altitude": "bookkeeping",
@@ -2977,7 +3166,8 @@
       "explain": "The lead stopped reading another repository's delivery.",
       "tracker": null,
       "instruction": "None: the views stop showing the sibling.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "sibling.mismatched": {
       "altitude": "bookkeeping",
@@ -3004,7 +3194,8 @@
       "explain": "A sibling's published snapshot names another tracker parent, so its stories are not part of this epic.",
       "tracker": null,
       "instruction": "None: the lead removes the sibling or fixes its link.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "sibling.landed": {
       "altitude": "story",
@@ -3359,7 +3550,8 @@
       "explain": "Friction met while delivering, noted when it happened, for the close-out to route by where it lies.",
       "tracker": null,
       "instruction": "None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "blocker.resolved": {
       "altitude": "headline",
@@ -3411,6 +3603,22 @@
         },
         "supersedes": {
           "type": "names",
+          "optional": true
+        },
+        "decides": {
+          "type": "planDecisions",
+          "optional": true
+        },
+        "titles": {
+          "type": "names",
+          "optional": true
+        },
+        "outcome": {
+          "type": "decisionOutcome",
+          "optional": true
+        },
+        "by": {
+          "type": "decider",
           "optional": true
         }
       },
@@ -3889,7 +4097,8 @@
       "explain": "A hook stopped the lead from ending its turn while work was still open.",
       "tracker": null,
       "instruction": "None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "peer.merged": {
       "altitude": "story",
@@ -3918,7 +4127,8 @@
       "explain": "Another delivery on the same main line changed a file a piece here names.",
       "tracker": null,
       "instruction": "None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "target.settled": {
       "altitude": "story",
@@ -3973,7 +4183,8 @@
       "explain": "The delivery named the program plan it belongs to, so the program's hub finds it whether or not an Epics row names it.",
       "tracker": null,
       "instruction": "None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "record.shared": {
       "altitude": "bookkeeping",
@@ -4002,7 +4213,8 @@
       "explain": "The lead shared a running delivery's record, so other machines can join it; everything recorded before stays as it was.",
       "tracker": null,
       "instruction": "None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "seat.requested": {
       "altitude": "bookkeeping",
@@ -4028,7 +4240,8 @@
       "explain": "A checkout asked to write this shared record, as a new seat the delivery holder admits.",
       "tracker": null,
       "instruction": "None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "seat.admitted": {
       "altitude": "bookkeeping",
@@ -4065,7 +4278,8 @@
       "explain": "The delivery holder admitted a seat, which may now write the shared record.",
       "tracker": null,
       "instruction": "None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "seat.labeled": {
       "altitude": "bookkeeping",
@@ -4091,7 +4305,8 @@
       "explain": "A seat changed the label the views show for it.",
       "tracker": null,
       "instruction": "None: a seat's label is display only, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "partition.held": {
       "altitude": "story",
@@ -4274,7 +4489,8 @@
       "explain": "A seat read the plan as it stands at one commit.",
       "tracker": null,
       "instruction": "None: reading the plan is bookkeeping, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "plan.rekeyed": {
       "altitude": "story",
@@ -4329,7 +4545,8 @@
       "explain": "A lane recorded a deferred review finding of a merged story, for the close-out's follow-ups.",
       "tracker": null,
       "instruction": "None: the close-out files the follow-up, and the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "feedback.raised": {
       "altitude": "story",
@@ -4577,7 +4794,8 @@
       "explain": "An operator on the roster wrote in the messaging channel; it wakes the lead and runs nothing.",
       "tracker": null,
       "instruction": "None: a message wakes the lead, who records what it decided; the entry shows in the record and the views.",
-      "messaging": null
+      "messaging": null,
+      "laneLine": false
     },
     "message.sent": {
       "altitude": "story",
@@ -4617,7 +4835,8 @@
       "instruction": "None: a reply goes to the messaging channel, and the entry shows in the record and the views.",
       "messaging": {
         "posts": "inReplyTo"
-      }
+      },
+      "laneLine": false
     },
     "delivery.closed": {
       "altitude": "headline",

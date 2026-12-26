@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import os
@@ -22,6 +23,7 @@ from tests.delivery_views_fixtures import (
 )
 
 
+ROOT = Path(__file__).resolve().parents[1]
 FAR = 10_000
 
 
@@ -985,6 +987,24 @@ class PlanRenderTests(unittest.TestCase):
             self.assertEqual({k: change[k] for k in ("why", "title", "source", "ref", "before", "after")},
                              {"why": "", "title": "", "source": "", "ref": "", "before": "", "after": ""})
         self.assertEqual(embedded["clipped"], {"changes": len(clipped), "texts": 0})
+        # What a superseded part said goes before a decision's reasons, and a decision keeps its number and headline.
+        plan = plan_document(changes=1, text="t")
+        plan["decisions"] = [{"n": 1, "head": "The halving", "body": ["b" * 600, {"items": ["i" * 600]}], "kept": True}]
+        plan["superseded"] = [{"heading": "Sensors", "text": "s" * 600}]
+        whole = len(render.embed({"plan": plan}).encode("utf-8"))
+        first = render.plan_block(plan, share=whole - 500)["plan"]
+        self.assertEqual((first["superseded"], first["decisions"]), ([{"heading": "Sensors", "text": ""}], plan["decisions"]))
+        both = render.plan_block(plan, share=whole - 1000)
+        self.assertEqual(both["plan"]["decisions"], [{"n": 1, "head": "The halving", "body": [], "kept": True}])
+        self.assertEqual(both["clipped"], {"changes": 1, "texts": 2})
+        # What a decision said before, and a dropped decision's reasons, go before today's; each list stays, empty.
+        plan.pop("superseded")
+        plan["decisions"][0]["said"] = ["s" * 600]
+        plan["removedDecisions"] = [{"n": 2, "head": "Dropped", "body": ["d" * 600]}]
+        whole = len(render.embed({"plan": plan}).encode("utf-8"))
+        kept = render.plan_block(plan, share=whole - 1100)["plan"]
+        self.assertEqual((kept["decisions"], kept["removedDecisions"]),
+                         ([{**plan["decisions"][0], "said": []}], [{"n": 2, "head": "Dropped", "body": []}]))
         # Whatever the text length, the block fits its share or says it doesn't.
         for length in (373, 401, 450, 520, 600):
             for changes in (300, 420, 500):
@@ -1399,6 +1419,299 @@ class SuiteProgressBlockTests(unittest.TestCase):
                          (self.HEAD, {"done": 2, "total": 3}))
         self.write(final=True)
         self.assertIsNone(block(repository.render(document).stdout.decode(), "delivery-suite"))
+
+
+class LaneRunBlockTests(unittest.TestCase):
+    """The renderer's read of the file a lane's run keeps beside the record: the story's latest unanswered start names it,
+    and only its counts, results, check in hand, wait and times are kept. The file is the run's own writer's."""
+
+    FIXTURE = ROOT / "tests" / "delivery_views_page" / "lane-run-file.json"
+
+    def setUp(self) -> None:
+        self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.file = json.loads(self.FIXTURE.read_text())
+
+    def write(self, story: str = "E1", **changes) -> None:
+        (self.state / "lane-runs").mkdir(exist_ok=True)
+        (self.state / "lane-runs" / f"{story}.json").write_text(json.dumps({**self.file, **changes}))
+
+    def started(self, *more: dict, run: str | None = None, story: str = "E1") -> dict:
+        return {"journal": [{"id": 1, "kind": "lane.run.started", "lane": "lane-3", "subject": story,
+                             "data": {"run": run or self.file["run"], "kind": "check", "head": self.file["head"], "total": 5}}, *more]}
+
+    def test_the_pages_fixture_is_what_the_runs_own_writer_writes(self) -> None:
+        scripts = str(ROOT / "skills" / "orchestrate-work" / "scripts")
+        sys.path.insert(0, scripts)
+        self.addCleanup(sys.path.remove, scripts)
+        import merge_queue as queue
+        path = self.state / "lane-runs" / "E1.json"
+        run = queue.RunProgress.begin(path, story="E1", kind="check", head=self.file["head"], total=5, pid=41712,
+                                      pidStarted="Fri Oct 30 11:00:00 2026")
+        for result in self.file["results"]:
+            failing = result.get("failing", [])
+            run.ended({"check": result["check"], "result": result["result"], "seconds": result["seconds"], "log": "/planted/log",
+                       **({"failures": failing, "more": result["more"]} if failing else {})})
+        run.write(advanced=True, preparing=False, check=self.file["check"])
+        written = json.loads(path.read_text())
+        moving = ("run", "startedAt", "advancedAt")
+        self.assertEqual({**written, **{name: self.file[name] for name in moving}}, self.file)
+        block = render.read_lane_runs_block(self.state, self.started(run=written["run"]))["E1"]
+        self.assertEqual((block["done"], block["total"]), (written["done"], written["total"]))
+        self.assertEqual(block["results"], self.file["results"])
+
+    def test_a_runs_block_holds_what_a_page_draws_and_nothing_of_the_process(self) -> None:
+        self.write(output="/planted/log", results=[{**self.file["results"][1], "log": "/planted/log",
+                                                    "failing": [f"t.{n}" for n in range(12)] + ["x" * 700]}, {"check": "odd"}, "odd"],
+                   waiting={"check": "tests.test_cart", "slots": 2, "since": "2026-10-30T11:55:00Z"})
+        block = render.read_lane_runs_block(self.state, self.started())
+        self.assertEqual(block, {"E1": {
+            "run": self.file["run"], "total": 5, "done": 3, "preparing": False, "startedAt": self.file["startedAt"],
+            "advancedAt": self.file["advancedAt"], "check": self.file["check"],
+            "waiting": {"check": "tests.test_cart", "since": "2026-10-30T11:55:00Z"},
+            "results": [{"check": "tests.test_pay", "result": "failed", "seconds": 61.5, "failing": [f"t.{n}" for n in range(10)], "more": 6}]}})
+
+    def test_a_file_that_isn_t_an_open_run_s_is_not_read(self) -> None:
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()), "no folder")
+        self.write()
+        end = {"id": 2, "kind": "lane.run.finished", "lane": "lane-3", "subject": "E1", "answers": [1], "data": {}}
+        later = {**self.started(run="other")["journal"][0], "id": 3}
+        for name, document in (("no entry", {"journal": []}), ("answered", self.started(end)), ("another run", self.started(run="other")),
+                               ("a later run on another seat", self.started(later)), ("no journal", {})):
+            with self.subTest(name):
+                self.assertIsNone(render.read_lane_runs_block(self.state, document))
+        for name, changes in (("version", {"version": "lane-run/2"}), ("counts", {"done": "3"}), ("run", {"run": 7})):
+            with self.subTest(name):
+                self.write(**changes)
+                self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        path = self.state / "lane-runs" / "E1.json"
+        path.write_text("{half")
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        path.unlink()
+        self.write("elsewhere")
+        path.symlink_to(self.state / "lane-runs" / "elsewhere.json")
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()), "a link")
+        self.assertIsNone(render.read_lane_runs_block(self.state / "x", self.started(story="../state/lane-runs/elsewhere")), "a path for a story")
+
+    def test_what_a_run_s_file_may_hold_is_bounded_as_the_hosted_schemas_bound_it(self) -> None:
+        self.write(results=[{"check": f"c{n}", "result": "passed", "partial": n == 0} for n in range(401)], advancedAt="soon")
+        block = render.read_lane_runs_block(self.state, self.started())["E1"]
+        self.assertEqual((len(block["results"]), block["results"][:2], "advancedAt" in block),
+                         (400, [{"check": "c0", "result": "passed", "partial": True}, {"check": "c1", "result": "passed"}], False))
+        self.write(padding="x" * render.program_state.LANE_RUN_LIMIT_BYTES)
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        entries = [{**self.started(story=f"E{n}")["journal"][0], "id": n + 1} for n in range(21)]
+        journal = self.state / "journal.jsonl"
+        journal.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        self.assertEqual([run["story"] for run in render.member_runs(self.state)], [f"E{n}" for n in range(20)])
+        with journal.open("a") as file:
+            file.write(json.dumps({"id": 22, "kind": "delivery.closed", "data": {}}) + "\n")
+        self.assertEqual(render.member_runs(self.state), [])
+
+
+class MachineBlockTests(unittest.TestCase):
+    """The machine the line map draws: the ledger, read through orchestrate-work's own reading of it and cut to what the
+    page draws. The full reading is the page tests' fixture, so what they draw is what a real ledger gives."""
+
+    FIXTURE = ROOT / "tests" / "delivery_views_page" / "machine-block.json"
+    NOW = 1_800_000_000.0
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.folder = self.root / "machine"
+        self.enterContext(mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(self.folder)}))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.views = render.state_views()
+        self.at = [self.NOW]
+        self.ledger = self.views._machine_module().Ledger(self.folder, clock=lambda: self.at[0], stderr=io.StringIO())
+
+    def claim(self, label: str, minutes: float, slots: int, usual: float | None = None, **options) -> object:
+        """A claim made so many minutes before now, whose kind usually takes `usual` minutes."""
+        self.at[0] = self.NOW - minutes * 60
+        if usual is not None:
+            measured = self.views._machine_module().Measured(0, usual * 60, None, "passed")
+            self.ledger.record_cost("/work/shop/.git", "run", label, measured)
+        claim = self.ledger.request("run", label, label=label, slots=slots, repository="/work/shop/.git", **options)
+        self.addCleanup(claim.release)
+        return claim
+
+    def filled(self) -> None:
+        self.ledger.set_capacity(10, "a test's own ledger")
+        for number in range(1, 8):
+            if number == 6:
+                continue
+            self.claim(f"forced-{number}", 480 - 60 * number, 1, delivery="APP-10",
+                       now_why=f"reason {number}").release()
+            if number == 5:
+                # One a person let in by hand, past a run that holds the line.
+                holding = self.claim("holding", 121, 10)
+                by_hand = self.claim("forced-6", 120, 1, delivery="APP-10")
+                self.ledger.admit(by_hand.id, "reason 6")
+                holding.release()
+                by_hand.release()
+        self.claim("APP-14-load", 82, 6, delivery="APP-10", story="APP-14b")
+        self.claim("Merge APP-25", 40, 3, usual=60, delivery="APP-20")
+        self.claim("14-ev", 39, 1, usual=45)
+        self.claim("Checks for APP-21", 26, 2, delivery="APP-20")
+        self.claim("Merge APP-15 and APP-16", 25, 4, delivery="APP-10")
+        self.claim("Base timing for APP-17", 6, 4, delivery="APP-10", exclusive=True)
+        self.at[0] = self.NOW
+
+    PRESSURE = {"cores": 10, "load5": 26.04, "diskFreeBytes": 9, "swapUsedBytes": 21 * 2**30}
+
+    def read(self, pressure: dict | None = None) -> dict | None:
+        with mock.patch.object(self.views, "machine_reading", return_value=pressure or self.PRESSURE), \
+                mock.patch.object(self.views, "_machine_name", return_value="Olorin"):
+            block = render.read_machine_block(self.state)
+        if block is not None and "unavailable" not in block:
+            read_at = datetime.datetime.fromisoformat(block["readAt"].replace("Z", "+00:00")).timestamp()
+            self.assertLess(abs(time.time() - read_at), 60)
+            block["readAt"] = "2027-01-15T08:00:00Z"
+        return block
+
+    def test_a_full_ledger_is_cut_to_what_the_page_draws(self) -> None:
+        self.filled()
+        (self.state / "lead-wait.json").write_text(json.dumps({
+            "pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "limits": {"loadMultiple": 2.0, "swapGrowthBytes": 4 * 2**30, "swapBaselineBytes": 14 * 2**30}}))
+        read = self.read()
+        self.assertEqual(read, json.loads(self.FIXTURE.read_text(encoding="utf-8")))
+        self.assertEqual([entry["why"] for entry in read["overrides"]], [f"reason {n}" for n in range(3, 8)])
+        self.assertEqual([entry["how"] for entry in read["overrides"]], ["now", "now", "now", "admit", "now"])
+        # No path, pid or id of the ledger's reaches the page.
+        self.assertNotIn("/work", json.dumps(read))
+        self.assertNotIn(str(os.getpid()), json.dumps(read))
+
+    def owned(self, name: str = "shop", **meta) -> tuple[Path, str]:
+        """A delivery's record inside a repository of its own, and the repository as its claims name it."""
+        root = self.root / name
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        quieten(root)
+        state = root / "state"
+        state.mkdir()
+        (state / "state.json").write_text(json.dumps({"meta": {"headline": "Pay twice", "trackerParent": "APP-10", **meta},
+                                                      "queue": [], "planned": []}), encoding="utf-8")
+        return state, str((root / ".git").resolve())
+
+    def test_a_claim_of_this_repository_and_delivery_says_so_by_key_or_headline_with_every_story_it_lands(self) -> None:
+        self.state, repository = self.owned()
+        self.at[0] = self.NOW
+        for label, owner, names in (("check", repository, {"delivery": "APP-10", "story": "APP-14"}),
+                                    ("turn", repository, {"delivery": "Pay twice", "stories": ["APP-15", "APP-16"]}),
+                                    ("by folder", repository, {"delivery": "state", "story": "APP-14"}),
+                                    ("another delivery", repository, {"delivery": "APP-20", "story": "APP-14"}),
+                                    ("no delivery", repository, {"story": "APP-14"}),
+                                    ("another repository", "/work/shop/.git", {"delivery": "APP-10", "story": "APP-14"}),
+                                    ("no repository", None, {"delivery": "APP-10", "story": "APP-14"})):
+            self.addCleanup(self.ledger.request("run", label, label=label, slots=1, repository=owner, **names).release)
+        read = self.read()
+        said = {claim["label"]: (claim.get("ours"), claim["story"], claim.get("stories")) for claim in read["running"] + read["waiting"]}
+        self.assertEqual(said, {"check": (True, "APP-14", None), "turn": (True, None, ["APP-15", "APP-16"]), "by folder": (True, "APP-14", None),
+                                "another delivery": (None, "APP-14", None), "no delivery": (None, "APP-14", None),
+                                "another repository": (None, "APP-14", None), "no repository": (None, "APP-14", None)})
+        # A record that names nothing owns no claim, one with no delivery included.
+        (self.state / "state.json").write_text("{", encoding="utf-8")
+        self.assertFalse([claim for claim in self.read()["running"] if "ours" in claim])
+        # One kept outside any repository can't tell a claim that names none from its own.
+        self.state = self.root / "state"
+        (self.state / "state.json").write_text(json.dumps({"meta": {"trackerParent": "APP-10"}}), encoding="utf-8")
+        self.assertFalse([claim for claim in self.read()["running"] if "ours" in claim])
+
+    def test_a_record_s_repository_is_the_one_its_claims_name_and_reading_it_starts_no_process(self) -> None:
+        state, repository = self.owned()
+        root, tree = state.parent, self.root / "tree"
+        for argv in (["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", str(tree)]):
+            subprocess.run(["git", "-C", str(root), *argv], check=True, capture_output=True)
+        (tree / "deep").mkdir()
+        subprocess.run(["git", "-C", str(root), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tree), "kept"],
+                       check=True, capture_output=True)
+        (self.root / "broken").mkdir()
+        (self.root / "broken" / ".git").write_text("not a gitdir line", encoding="utf-8")
+        identity = self.views._machine_module().repository_identity
+        folders = (state, tree, tree / "deep", root / "kept", self.root, self.root / "broken")
+        said = [identity(folder) for folder in folders]
+        self.assertEqual(said, [repository, repository, repository, str(Path(repository) / "modules" / "kept"), None, None])
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process was started")):
+            self.assertEqual([render._repository(folder) for folder in folders], said)
+
+    def test_the_hub_s_block_is_one_reading_for_all_its_members_with_the_nearest_limits_a_live_wait_reports(self) -> None:
+        one, repository = self.owned("one")
+        two, _ = self.owned("two", trackerParent="APP-20", headline="Refund once")
+        archive, archived = self.owned("three", trackerParent="APP-30", headline="Closed")
+        # Each reports one of the nearest, so neither the first nor the last to be read decides both.
+        for state, multiple, baseline in ((one, 2.0, 3), (two, 3.0, 2)):
+            (state / "lead-wait.json").write_text(json.dumps({
+                "pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "limits": {"loadMultiple": multiple, "swapGrowthBytes": 4 * 2**30, "swapBaselineBytes": baseline * 2**30}}))
+        self.at[0] = self.NOW
+        for owner, delivery in ((repository, "APP-10"), (str((self.root / "two" / ".git").resolve()), "Refund once"),
+                                (repository, "Refund once"), (archived, "APP-30")):
+            self.at[0] += 1
+            self.addCleanup(self.ledger.request("run", f"{delivery} {owner}", slots=1, repository=owner, delivery=delivery).release)
+        doc = {"program": {"state": "Underway"}, "lines": [
+            {"found": {"source": "record", "path": str(one)}}, {"found": {"source": "record", "path": str(two)}},
+            {"found": {"source": "archive", "path": str(archive)}}, {"found": {"source": "none"}}]}
+        with mock.patch.object(self.views, "machine_reading", return_value=self.PRESSURE), \
+                mock.patch.object(self.views, "_machine_name", return_value="Olorin"), \
+                mock.patch.object(self.views, "machine_view", wraps=self.views.machine_view) as reading:
+            hub = render.program_machine(doc)
+            self.assertEqual(reading.call_count, 1, "one reading, however many members")
+            alone = render.read_machine_block(one)
+            self.assertIsNone(render.program_machine({**doc, "program": {"state": "Complete"}}))
+        self.assertEqual([claim.get("ours") for claim in hub["running"]], [True, True, None, None])
+        self.assertEqual(hub["limits"], {"load": 20.0, "swapBytes": 6 * 2**30})
+        # The same panel as the line map's: only whose limits and claims are its own differ.
+        plain = lambda read: {**read, "limits": None, "readAt": None, "running": [{**claim, "ours": None} for claim in read["running"]]}
+        self.assertEqual(plain(hub), plain(alone))
+
+    def test_an_empty_ledger_gives_no_block_and_an_unreadable_one_says_why(self) -> None:
+        self.assertIsNone(self.read(), "no ledger")
+        self.assertFalse(self.folder.exists())
+        self.ledger.request("run", "gone", slots=1).release()
+        self.assertIsNone(self.read(), "an empty ledger")
+        self.claim("held", 1, 1)
+        with self.ledger.locked():
+            self.assertEqual(self.read(), {"name": "Olorin", "unavailable": self.views.LEDGER_BUSY})
+
+    def test_a_line_map_drawn_while_the_ledger_was_held_is_known_for_one(self) -> None:
+        # The live view draws such a page again once its pace allows, so it must read the page this renderer writes.
+        self.claim("held", 1, 1)
+        with self.ledger.locked():
+            busy = self.read()
+        view = self.views.LiveView(self.state, {"renderers": [
+            {"id": "line-map", "argv": ["python3"], "output": "line-map.html"}]})
+        document = {"state": {}, "journal": [{"id": 1, "kind": "decision.recorded", "text": json.dumps(busy)}]}
+        config = views_common.validate_config({"spec": views_common.CONFIG_SPEC})
+        for machine, known in ((busy, True), (self.read(), False), (None, False)):
+            page = render.render_line_map(document, {}, config, theme_key="t", history=None, machine=machine)
+            self.assertIn(self.views.LEDGER_BUSY, page)
+            (self.state / "line-map.html").write_text(page, encoding="utf-8")
+            self.assertIs(view.drew_a_busy_ledger(), known)
+
+    def test_what_a_claim_says_is_bounded_and_a_claim_that_can_t_be_read_is_still_drawn(self) -> None:
+        self.claim("x" * 900, 1, 1, now_why="y" * 900)
+        (self.folder / "claims" / "broken.json").write_text('{"slots": 3', encoding="utf-8")
+        with self.views.file_lock(self.folder / "claims" / "broken.json"):
+            read = self.read({"cores": None, "load5": None, "diskFreeBytes": None, "swapUsedBytes": None})
+        broken, long = sorted(read["running"], key=lambda claim: claim["slots"], reverse=True)
+        self.assertEqual((broken["label"], broken["slots"], broken["startedAt"], broken["expectedEnd"]),
+                         ("unreadable claim broken", 3, None, None))
+        self.assertEqual((len(long["label"]), len(read["overrides"][0]["why"])), (render.MACHINE_TEXT, render.MACHINE_TEXT))
+        self.assertEqual((read["load"], read["cores"], read["swapUsedBytes"], read["limits"]), (None, None, None, None))
+
+    def test_the_page_carries_the_block_and_no_block_changes_no_byte_of_it(self) -> None:
+        (self.root / "shop").mkdir()
+        repository = Repository(self.root / "shop", {"spec": views_common.CONFIG_SPEC})
+        document = {"state": {}, "journal": []}
+        plain = repository.render(document).stdout.decode()
+        self.assertNotIn('id="delivery-machine"', plain)
+        claim = self.claim("suite </script>", 1, 1, delivery="APP-10")
+        drawn = repository.render(document).stdout.decode()
+        self.assertEqual([each["label"] for each in block(drawn, "delivery-machine")["running"]], ["suite </script>"])
+        claim.release()
+        self.assertEqual(repository.render(document).stdout.decode(), plain)
 
 
 class ViewerSeatTests(unittest.TestCase):
@@ -2111,6 +2424,23 @@ class ProgramHubRedrawTests(unittest.TestCase):
                                "--now", now, *extra], capture_output=True, text=True, cwd=self.root,
                               env={"PATH": "/usr/bin:/bin", **(env or {})})
 
+    def test_the_hub_embeds_the_machine_and_its_stamp_moves_with_the_ledger_alone(self) -> None:
+        folder = self.record("one", [{"subject": "PH-11", "stage": "checking"}])
+        self.program("p", [self.line(1, "Building", folder)])
+        ledger = render.state_views()._machine_module().Ledger(Path(self.temporary.name) / "machine", stderr=io.StringIO())
+        env = {"AGENT_SKILLS_MACHINE_DIR": str(ledger.directory)}
+        stamp = lambda: self.draw("p", "--stamp", env=env).stdout
+        page, before = self.draw("p", env=env).stdout, stamp()
+        self.assertNotIn('<script type="application/json" id="delivery-machine">', page)
+        self.assertEqual(stamp(), before)
+        claim = ledger.request("run", "suite", label="suite </script>", slots=1)
+        self.addCleanup(claim.release)
+        self.assertNotEqual(stamp(), before)
+        drawn = self.draw("p", env=env).stdout
+        self.assertEqual([each["label"] for each in block(drawn, "delivery-machine")["running"]], ["suite </script>"])
+        claim.release()
+        self.assertEqual((stamp(), self.draw("p", env=env).stdout), (before, page))
+
     def test_folder_facts_reads_a_record_as_record_facts_does_and_none_for_one_it_cannot_read(self) -> None:
         sheet = render._program_model().program_state
         folder = self.record("one", [{"subject": "PH-11", "stage": "merged"}, {"subject": "PH-12", "stage": "review"}],
@@ -2266,6 +2596,12 @@ class ProgramHubRedrawTests(unittest.TestCase):
         before = stamp()
         (one / "needs-you.json").write_text("{}", encoding="utf-8")
         self.assertNotEqual(stamp(), before)
+        # A lane's run moves without the record.
+        for done in (1, 12):
+            before = stamp()
+            (one / "lane-runs").mkdir(exist_ok=True)
+            (one / "lane-runs" / "PH-11.json").write_text(json.dumps({"done": done}), encoding="utf-8")
+            self.assertNotEqual(stamp(), before)
         # A file beside the record that the hub doesn't read moves nothing.
         before = stamp()
         (one / "lane-changes.json").write_text("{}", encoding="utf-8")
