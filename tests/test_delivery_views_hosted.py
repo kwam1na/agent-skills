@@ -910,6 +910,57 @@ class CollectionTests(unittest.TestCase):
             hosted.watch(arguments,self.inputs)
         self.assertEqual([call[1] for call in api.calls[first[0][1]:]],['status','confirm']*2)
 
+    def test_an_idle_confirmation_reads_neither_record_file_and_a_record_write_is_collected_in_full_at_the_next(self):
+        """Over an unchanged record a confirmation reuses the last cut's record-derived parts, opening neither the state
+        nor the journal and collecting nothing, and still carries a lane's run file that moved since: the very cut a
+        collection then gives. A record written again, here with the same bytes, which changes nothing a parse sees, is
+        collected in full, as at the base, and the confirmation after it collects nothing again."""
+        file=json.loads((ROOT/'tests/delivery_views_page/lane-run-file.json').read_text());(self.state/'lane-runs').mkdir()
+        move=lambda done:hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'total':500,'done':done})
+        self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1');move(1)
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];first=[None];opened=[];collected=[];done=set();probe=[];probing=[False]
+        main=threading.current_thread();real_os=os.open;real_io=io.open
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if (threading.current_thread() is main and not probing[0] and isinstance(path,(str,os.PathLike))
+                        and Path(path).name in ('state.json','journal.jsonl')):
+                    opened.append((clock[0],Path(path).name))
+                return real(path,*args,**kwargs)
+            return opening
+        def collect(a,i):collected.append(clock[0]);return hosted.collect(i)
+        def collection():
+            # The test's own collection, to compare: its reads aren't the watcher's.
+            probing[0]=True;probe.append(hosted.collect(self.inputs));probing[0]=False
+        def at(when):
+            due=first[0] is not None and clock[0]>=first[0]+when and when not in done
+            if due:done.add(when)
+            return due
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=clock[0]
+            if at(15):move(2)
+            if at(31):collection()
+            if at(45):
+                same=self.state/'.same-state.json';same.write_bytes((self.state/'state.json').read_bytes());os.replace(same,self.state/'state.json')
+            if at(80):(self.state/'state.json').unlink()
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        start=first[0];after=[call for call in api.calls if call[1]!='status'][2:]
+        # The confirmation at 30 seconds sends the remade cut, the write at 45 is collected after its debounce, and the
+        # confirmation at 60 sends the cut it holds.
+        self.assertEqual([call[1] for call in after],['snapshots','snapshots','confirm'],[call[1] for call in after])
+        remade=json.loads(after[0][2])
+        self.assertEqual(remade['laneRuns']['APP-1']['done'],2)
+        self.assertEqual(hosted.public.encode(remade),hosted.public.encode(probe[0]))
+        self.assertEqual([round(when-start,2) for when in collected if start<when<start+80],[hosted.DEBOUNCE+45],collected)
+        self.assertEqual([name for when,name in opened if start<when<start+45],[])
+        self.assertIn('state.json',[name for when,name in opened if start+45<=when<start+60])
+        self.assertEqual([name for when,name in opened if start+60<=when<start+80],[])
+
     def watched(self,arguments,api,step,collect=None):
         """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
         clock=[0.0];seen=[0]

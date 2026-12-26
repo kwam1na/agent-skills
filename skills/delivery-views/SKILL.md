@@ -1775,6 +1775,14 @@ pass, so a canonical file swapped for a link is refused on the next pass. The
 timers and the 30-second confirmation are unchanged, so it notices a change no
 later than before.
 
+A confirmation collects again only what moves without a record write. While every
+file the last cut read keeps its key, and the configuration and binding are
+unchanged, it reads the lanes' run files, the machine's ledger and the runs view
+the record names. With those unchanged it sends the cut it holds. With the runs
+view unchanged and a lane's run or the machine moved, it sends that cut with their
+new reading in place of the old, the cut a collection would give. Anything else is
+collected in full, as is any record write, so the page is as fresh as before.
+
 A watcher with nothing to send exits. An archive's watcher exits once its final
 cut has published, its window has ended, or its request can't be read for any
 reason, a missing request included. A live delivery's watcher runs while its

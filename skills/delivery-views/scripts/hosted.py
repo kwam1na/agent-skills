@@ -198,13 +198,13 @@ class Kept:
     def derive(self,name,paths,limit,make):
         """A copy of what `kept` keeps, which its caller may change."""
         with self.guard:return copy.deepcopy(self.kept(name,paths,limit,make))
+    def record(self,directory):
+        """The record in `directory` as `record_document` reads it: the kept parse itself, for a caller that only reads it."""
+        return self.kept(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
+                         lambda data:parsed_record(*data))
     def finished(self,directory):
-        """`finished_entry` of the record in `directory` as `record_document` reads it, worked out from the kept parse,
-        which `finished_entry` only reads."""
-        with self.guard:
-            document=self.kept(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
-                               lambda data:parsed_record(*data))
-            return finished_entry(document)
+        """`finished_entry` of the record in `directory`, worked out from the kept parse, which it only reads."""
+        with self.guard:return finished_entry(self.record(directory))
 
 
 # Each running watcher's Kept, by the record folder it watches: `selected_files` reads the state and the journal through
@@ -352,6 +352,8 @@ class Publisher:
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         # Whether this delivery's lapsed lease is its own to resume: its watcher asks the record's seat.
         self.alive,self.may_resume=alive,may_resume
+        # The digest and secrets of the last cut `step` validated.
+        self.validated=None
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.kind=kind
@@ -464,11 +466,16 @@ class Publisher:
         # Reconciliation alone never confirms a source. Even a durable pending
         # body is re-collected before any snapshot/confirmation request.
         self.guard()
-        try:value=collect();self.validate(value,secret_values=self.secrets)
+        try:
+            value=collect();data=public.encode(value);digest=hashlib.sha256(data).hexdigest()
+            # The same bytes under the same secrets validate as they did: a confirmation over a reused cut isn't
+            # validated again.
+            if self.validated!=(digest,self.secrets):
+                self.validate(value,secret_values=self.secrets);self.validated=(digest,self.secrets)
         except (public.ProjectionError,views.ConfigError,views.RunUnavailable,OSError,ValueError) as error:
             raise refused(error) from None
         self.guard()
-        data=public.encode(value);digest=hashlib.sha256(data).hexdigest();d=self.identity
+        d=self.identity
         previous=d['receipt']
         headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':self.renderer}
         if previous and previous['epoch']==d['epoch'] and previous['digest']==digest:
@@ -961,18 +968,7 @@ def collect(inputs,arguments=None):
             if fresh.state_directory!=directory:raise PublishError('source_changed',transient=True)
             config=fresh.config;argv=views.runs_argv(config,root)
         doc=render.review_state.show(directory)
-        runs={}
-        named=render.named_runs(doc)
-        if named and argv:
-            listing=run('runs','list','--json')
-            if not isinstance(listing,dict) or not isinstance(listing.get('runs'),list):raise PublishError('source_invalid',transient=True)
-            rows={row['runId']:row for row in listing['runs'] if isinstance(row,dict) and isinstance(row.get('runId'),str)}
-            for run_id in named:
-                if run_id not in rows:runs[run_id]={'runId':run_id,'unavailable':True}
-                else:
-                    summary=render._read_run(run,run_id,rows[run_id],config['findings']['reportSpecs'])
-                    if summary is None:raise PublishError('source_invalid',transient=True)
-                    runs[run_id]=summary
+        runs=read_runs(doc,config,argv,run)
         # The same cut the local live view renders: its files view, read here as there.
         # The lanes' runs and the machine's ledger are read here once, each file whole by its rename, and aren't in the
         # inventory: one that moves while the cut is made never makes the cut start again.
@@ -998,18 +994,87 @@ def collect(inputs,arguments=None):
                 names.append(str(resolved.relative_to(capture_root)))
         return names
     value=public.capture(capture_root,inventory,cut)
-    value['sourceFingerprint']=hashlib.sha256(public.encode([value['sourceFingerprint'],
-        [[list(args),answer] for args,answer in trace.items()],
-        # A cut with a run going is another cut each time the run gets further, and one with the machine each time what
-        # it says of the machine changes; one with neither keeps its fingerprint.
-        *(value[name] for name in ('laneRuns','machine') if name in value)])).hexdigest()
+    base=[value['sourceFingerprint'],[[list(args),answer] for args,answer in trace.items()]]
+    value['sourceFingerprint']=fingerprint(base,value)
+    BASES.clear();BASES[value['sourceFingerprint']]=base
     return value
+
+
+# The last cut's fingerprint of what it read but the lanes' runs and the machine, by its own fingerprint: what a cut
+# remade over the same record with other runs and machine (`remade`) needs to be fingerprinted as a collection is.
+BASES={}
+
+
+def fingerprint(base,value):
+    """A cut's fingerprint: its inventory's and runs' (`base`), then its lanes' runs and machine. A cut with a run going
+    is another cut each time the run gets further, and one with the machine each time what it says of the machine
+    changes; one with neither keeps its fingerprint."""
+    return hashlib.sha256(public.encode([*base,*(value[name] for name in ('laneRuns','machine') if name in value)])).hexdigest()
+
+
+def remade(value,base,moving):
+    """The cut `value`, collected with fingerprint base `base`, with the lanes' runs and machine of `moving`
+    (`moving_reads`) in place of its own: what a collection of the same record would give, without reading it."""
+    value={name:part for name,part in value.items() if name not in ('laneRuns','machine','sourceFingerprint')}
+    for name in ('laneRuns','machine'):
+        if moving[name] is not None:value[name]=public.bounded(copy.deepcopy(moving[name]))
+    value['sourceFingerprint']=fingerprint(base,value)
+    return value
+
+
+def read_runs(doc,config,argv,run):
+    """The summaries of the runs the record names, each read through `run(*args)`, the configured `runs` command."""
+    runs={}
+    named=render.named_runs(doc)
+    if named and argv:
+        listing=run('runs','list','--json')
+        if not isinstance(listing,dict) or not isinstance(listing.get('runs'),list):raise PublishError('source_invalid',transient=True)
+        rows={row['runId']:row for row in listing['runs'] if isinstance(row,dict) and isinstance(row.get('runId'),str)}
+        for run_id in named:
+            if run_id not in rows:runs[run_id]={'runId':run_id,'unavailable':True}
+            else:
+                summary=render._read_run(run,run_id,rows[run_id],config['findings']['reportSpecs'])
+                if summary is None:raise PublishError('source_invalid',transient=True)
+                runs[run_id]=summary
+    return runs
+
+
+def moving_reads(directory,inputs,document):
+    """What a cut reads that moves without a record write, as the cut would carry it: the lanes' run files, the
+    machine's ledger and the runs view the record names. `document` is the record as `record_document` reads it."""
+    config=inputs.config;argv=views.runs_argv(config,inputs.root);trace=[]
+    scrub=list(set(config['scrubEnv'])|{config['hosted']['tokenEnv']})
+    def run(*args):
+        # Stopped with the watcher, as a collection's child is.
+        if CANCELLED.is_set():raise PublishError('source_missing')
+        answer=views.run_json([*argv,*args],timeout=config['runs']['timeoutSeconds'],scrub=scrub,cwd=inputs.root,
+                              process_registry=CHILDREN,cancelled=CANCELLED)
+        trace.append([list(args),answer]);return answer
+    read_runs(document,config,argv,run)
+    state=document['state'] if isinstance(document.get('state'),dict) else {}
+    stories={item['subject'] for name in ('queue','planned') for item in state.get(name) or []
+             if isinstance(item,dict) and isinstance(item.get('subject'),str)}
+    # As the projection reads it: a closed delivery's cut carries no machine.
+    last=[entry['kind'] for entry in document.get('journal') or []
+          if isinstance(entry,dict) and entry.get('kind') in ('delivery.closed',*render.REOPENING)][-1:]
+    machine=None if last==['delivery.closed'] else public._public_machine(render.read_machine_block(directory),stories)
+    return {'runs':trace,'laneRuns':public._public_lane_runs(render.read_lane_runs_block(directory,document)),'machine':machine}
+
+
+def input_keys(paths,inputs):
+    """What a cut of the record reads that only a write changes: each inventory file's key, as `Kept` takes it, and the
+    configuration and binding it reads."""
+    keys=[]
+    for path in paths:
+        try:seen=os.lstat(path);keys.append([str(path),seen.st_ino,seen.st_mtime_ns,seen.st_size])
+        except FileNotFoundError:keys.append([str(path),None])
+    return [keys,json.dumps(inputs.config,sort_keys=True),json.dumps(inputs.binding,sort_keys=True)]
 
 
 def child_collect(arguments,inputs,source=None):
     if CANCELLED.is_set():raise PublishError('source_missing')
     argv=[sys.executable,'-B',str(Path(__file__).resolve()),'collect','--config',arguments.config,
-          '--binding',arguments.binding,'--state-dir',str(source or inputs.state_directory),'--key',arguments.key]
+          '--binding',arguments.binding,'--state-dir',str(source or inputs.state_directory),'--key',arguments.key,'--with-base']
     if getattr(arguments,'archive_root',None):argv.extend(['--archive-root',arguments.archive_root])
     if getattr(arguments,'record_root',None):argv.extend(['--record-root',arguments.record_root])
     scrub=set(inputs.config['scrubEnv'])|{inputs.config['hosted']['tokenEnv']}
@@ -1018,7 +1083,10 @@ def child_collect(arguments,inputs,source=None):
     # The child answers a refused cut with the projection's code alone.
     if isinstance(answer,dict) and set(answer)=={'refused'}:
         raise refused(public.ProjectionError(answer['refused']) if isinstance(answer['refused'],str) else None)
-    return answer
+    if not isinstance(answer,dict) or set(answer)!={'cut','base'} or not isinstance(answer['cut'],dict):return answer
+    BASES.clear()
+    if isinstance(answer['cut'].get('sourceFingerprint'),str):BASES[answer['cut']['sourceFingerprint']]=answer['base']
+    return answer['cut']
 
 
 def child_transport(arguments,inputs):
@@ -1488,6 +1556,8 @@ def watch(arguments,inputs):
     # What each pass reads of the record and its sidecars, read again only where a file changed: the monitor thread's
     # check and the main loop's share it.
     kept=Kept()
+    # The last cut collected in full, as its bytes, under what it read: a confirmation over the same inputs sends it again.
+    held=None
     def alive():
         try:
             current=directory.stat()
@@ -1602,7 +1672,22 @@ def watch(arguments,inputs):
                     if not halted and now>=retry_at and schedule.due(now):
                         drawn=[]
                         def cut():
-                            value=program_collect(arguments,fresh) if program else child_collect(arguments,fresh)
+                            nonlocal held
+                            if program:value=program_collect(arguments,fresh)
+                            else:
+                                # A record no write has changed since the last cut is not collected again: only what
+                                # moves without a write is read, and the same reads give the same cut. Anything that
+                                # can't be read here is left to the collection, which says why.
+                                try:keys,moving=input_keys(inventory,fresh),moving_reads(directory,fresh,kept.record(directory))
+                                except (PublishError,views.RunUnavailable,public.ProjectionError,OSError,ValueError):keys=moving=None
+                                if keys is not None and held is not None and held['keys']==keys and held['moving']['runs']==moving['runs']:
+                                    value,base=json.loads(held['cut']),held['base']
+                                    # Only the lanes' runs or the machine moved: the same record's cut, remade with theirs.
+                                    if held['moving']!=moving:value=remade(value,base,moving)
+                                else:
+                                    value=child_collect(arguments,fresh)
+                                    base=BASES.get(value.get('sourceFingerprint')) if isinstance(value,dict) else None
+                                held=None if keys is None or base is None else {'keys':keys,'moving':moving,'base':base,'cut':public.encode(value)}
                             drawn.append(value);return value
                         result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())
@@ -1737,6 +1822,7 @@ def main(argv=None):
     parser.add_argument('--generation-target')
     parser.add_argument('--archive-root')
     parser.add_argument('--record-root')
+    parser.add_argument('--with-base',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--program-plan',help="a program hub's plan: the watcher publishes its program cut")
     parser.add_argument('--hub-folder',help="a member's program hub folder: each pass publishes the hub when its watcher is down")
@@ -1758,7 +1844,10 @@ def main(argv=None):
         if not directory.is_dir():raise PublishError('source_path')
         if inputs.config['hosted'] is None:raise PublishError('not_configured')
         if arguments.operation=='collect':
-            try:answer=collect(inputs,arguments)
+            try:
+                answer=collect(inputs,arguments)
+                # A watcher's child gives its watcher the cut's fingerprint base too, to remake it later.
+                if arguments.with_base:answer={'cut':answer,'base':BASES[answer['sourceFingerprint']]}
             except public.ProjectionError as error:answer={'refused':str(error)}
         elif arguments.operation=='request':
             try:
