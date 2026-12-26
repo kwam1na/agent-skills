@@ -217,8 +217,10 @@ class Kept:
         return self.kept(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
                          lambda data:parsed_record(*data))
     def finished(self,directory):
-        """`finished_entry` of the record in `directory`, worked out from the kept parse, which it only reads."""
-        with self.guard:return finished_entry(self.record(directory))
+        """`finished_entry` of the record in `directory`, worked out from the kept parse and kept under the record's
+        keys: worked out again only when the state or the journal changed."""
+        return self.kept(('finished',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
+                         lambda data:finished_entry(self.record(directory)))
 
 
 # Each running watcher's Kept, by the record folder it watches: `selected_files` reads the state and the journal through
@@ -368,6 +370,9 @@ class Publisher:
         self.alive,self.may_resume=alive,may_resume
         # The digest of the last cut `step` validated.
         self.validated=None
+        # `(value, bytes)` of a cut whose bytes its caller already holds: handed back as that same value, it isn't
+        # encoded again.
+        self.encoded=None
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.kind=kind
@@ -482,7 +487,9 @@ class Publisher:
         # body is re-collected before any snapshot/confirmation request.
         self.guard()
         try:
-            value=collect();data=public.encode(value);digest=hashlib.sha256(data).hexdigest()
+            value=collect()
+            data=self.encoded[1] if self.encoded is not None and self.encoded[0] is value else public.encode(value)
+            digest=hashlib.sha256(data).hexdigest()
             # The same bytes validate as they did, under this publisher's secrets: a confirmation over a reused cut
             # isn't validated again.
             if self.validated!=digest:
@@ -1704,12 +1711,18 @@ def watch(arguments,inputs):
                                 if (keys is not None and held is not None and held['keys']==keys
                                         and [held['moving'][name] for name in ('runs','clock')]==[moving[name] for name in ('runs','clock')]):
                                     # The same record's cut, remade with the lanes' runs and the machine read now: what the
-                                    # held cut carries of them may have been read later than `held['moving']`.
-                                    value,base=remade(json.loads(held['cut']),held['base'],moving),held['base']
+                                    # held cut carries of them may have been read later than `held['moving']`. Remade with
+                                    # the fingerprint it holds, it is the held cut, whose value and bytes are sent as held.
+                                    value,base=remade(held['value'],held['base'],moving),held['base']
+                                    if value['sourceFingerprint']==held['value']['sourceFingerprint']:value=held['value']
                                 else:
                                     value=child_collect(arguments,fresh)
                                     base=BASES.get(value.get('sourceFingerprint')) if isinstance(value,dict) else None
-                                held=None if keys is None or base is None else {'keys':keys,'moving':moving,'base':base,'cut':public.encode(value)}
+                                if keys is None or base is None:held=publisher.encoded=None
+                                elif held is None or value is not held['value']:
+                                    held={'keys':keys,'moving':moving,'base':base,'value':value,'cut':public.encode(value)}
+                                    publisher.encoded=(value,held['cut'])
+                                else:held={**held,'keys':keys,'moving':moving}
                             drawn.append(value);return value
                         result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())

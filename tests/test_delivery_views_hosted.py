@@ -1080,6 +1080,23 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
         self.assertEqual(validated.count(cut),1)
 
+    def test_an_idle_minutes_confirmations_neither_parse_nor_encode_the_held_cut(self):
+        """A confirmation over the record its watcher holds sends the cut it holds, as an object and as bytes: the held
+        cut is encoded once, at the pass that first cut it, and never parsed or encoded at a confirmation."""
+        real_encode=hosted.public.encode;real_loads=hosted.json.loads;encoded=[];parsed=[]
+        def encode(value):
+            data=real_encode(value)
+            if isinstance(value,dict) and 'sourceFingerprint' in value:encoded.append((hosted.time.monotonic(),data))
+            return data
+        def loads(text,*args,**kwargs):
+            parsed.append((hosted.time.monotonic(),text));return real_loads(text,*args,**kwargs)
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.public,'encode',side_effect=encode),
+                                              mock.patch.object(hosted.json,'loads',side_effect=loads))
+        self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
+        first={when for when,data in encoded if data==cut};self.assertEqual(len(first),1)
+        # Only the pass that first cut it parses it, as the viewer receives it.
+        self.assertEqual({when for when,text in parsed if (text.encode() if isinstance(text,str) else bytes(text))==cut}-first,set())
+
     def machine(self):
         """A machine ledger of this test's own, its pressure fixed, holding a claim of this delivery in this repository and
         one of another's."""
@@ -1492,6 +1509,47 @@ class KeptTests(unittest.TestCase):
         self.assertEqual(self.reads,['state.json']*2)
         self.path.write_text('{"value":3}');self.assertEqual(self.value(),{'value':3})
 
+
+    def record(self,*,closed):
+        """A record beside `self.path` (its state), closed by entry 1 when `closed`, else open."""
+        state=render.review_state.initial_state('Kept')
+        if closed:state['meta']['closing']={'started':{'entry':1,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':1,'at':'2026-11-15T00:00:01Z'}}
+        self.path.write_text(json.dumps(state))
+        self.path.with_name('journal.jsonl').write_text(json.dumps({'id':1,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}})+'\n')
+        return self.path.parent
+    def finished(self,directory):
+        worked=[];real=hosted.finished_entry
+        def counted(document):worked.append(True);return real(document)
+        with mock.patch.object(hosted,'finished_entry',side_effect=counted):return self.kept.finished(directory),len(worked)
+    def test_a_records_finished_entry_is_worked_out_once_while_its_files_keep_their_keys(self):
+        directory=self.record(closed=True)
+        self.assertEqual([self.finished(directory) for _ in range(3)],[(1,1),(1,0),(1,0)])
+    def test_a_records_finished_entry_is_worked_out_again_for_a_state_with_the_same_size_and_time_but_a_new_inode(self):
+        """Decision 1's key holds the inode: a state replaced with the same size and time, its close's finish mark gone
+        by an edit that keeps the length, is worked out again."""
+        directory=self.record(closed=True);self.assertEqual(self.finished(directory),(1,1))
+        before=os.stat(self.path);text=self.path.read_text().replace('"finished"','"finishex"')
+        self.replace(text,like=before);self.assertNotEqual(os.stat(self.path).st_ino,before.st_ino)
+        self.assertEqual(self.finished(directory),(None,1))
+    def test_a_records_finished_entry_is_worked_out_again_after_a_replace_during_its_read(self):
+        """Decision 1's key is taken before the read: a state replaced after its bytes are read, before the read returns,
+        is worked out again on the next call."""
+        directory=self.record(closed=True);real=hosted.regular;text=self.path.read_text().replace('"finished"','"finishex"')
+        def replaced(path,*args):
+            held=real(path,*args)
+            if path.name=='state.json':self.replace(text,like=os.stat(path))
+            return held
+        with mock.patch.object(hosted,'regular',side_effect=replaced):self.finished(directory)
+        # Kept under the key taken before the replace, so the next call works it out again from the new state.
+        self.assertEqual(self.finished(directory),(None,1))
+    def test_a_caller_that_changes_its_copy_of_the_record_leaves_the_kept_finished_entry_untouched(self):
+        """Decision 1's copy: what a caller is handed of the record is its own, so changing it changes no kept value."""
+        directory=self.record(closed=True);self.assertEqual(self.finished(directory),(1,1))
+        handed=self.kept.derive(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],hosted.public.MAX_SOURCE_BYTES,
+                                lambda data:hosted.parsed_record(*data))
+        handed['state']['meta']['closing']={};handed['journal'].clear()
+        self.assertEqual(self.finished(directory),(1,0))
+        self.assertEqual(hosted.finished_entry(self.kept.record(directory)),1)
 
 class ProcessTests(unittest.TestCase):
     run_quietly=True

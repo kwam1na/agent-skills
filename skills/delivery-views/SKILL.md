@@ -1786,8 +1786,11 @@ names, and works out from the record it holds what moves with the clock
 alone: its status line, which an override's expiry changes, and its queue
 estimates. With the runs view and those unchanged, it sends the cut it holds, with
 the lanes' runs and the machine as it reads them now: the cut a collection would
-give. Anything else is collected in full, as is any record write, so the page is
-as fresh as before.
+give. It holds that cut as it was made and as its bytes, so when the lanes' runs
+and the machine read as the cut carries them, it sends the same bytes without
+parsing or encoding them again. Whether the record has finished is worked out
+again only when its state or journal changed. Anything else is collected in full,
+as is any record write, so the page is as fresh as before.
 
 A watcher with nothing to send exits. An archive's watcher exits once its final
 cut has published, its window has ended, or its request can't be read for any

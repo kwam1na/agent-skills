@@ -2597,21 +2597,35 @@ class WatcherSurvivesTests(unittest.TestCase):
         with mock.patch.object(hosted,'read_terminal',side_effect=once):self.watch(api,until)
         self.assertTrue(failed);self.assertEqual(set(states),{('failed','writer_fenced')})
     def test_a_record_reopened_while_a_failed_final_cut_waits_drops_its_old_request(self):
+        """The record is reopened for real: work lands after its close while its final cut waits on a failure, and the
+        watcher drops the request for the close it no longer has."""
         arguments=self.prepare_watch();approved=self.root/'approved';approved.mkdir();arguments.archive_root=str(approved)
-        intent={'entry':5,'source':'.','retryUntil':int(time.time()*1000)+600000};reads=[];dropped=[]
+        self.document['meta']['closing']={'started':{'entry':1,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':1,'at':'2026-11-15T00:00:01Z'}}
+        self.write_state()
+        journal=self.state/'journal.jsonl'
+        journal.write_text(json.dumps({'id':1,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}})+'\n')
+        intent={'entry':1,'source':'.','retryUntil':int(time.time()*1000)+600000};dropped=[]
         def reading(*args):return intent if (self.state/hosted.TERMINAL).exists() else None
-        def entry(document):
-            reads.append(True);return 5 if not failed else None
-        failed=[];clock=[]
-        def failing(*args,**kw):failed.append(True);raise hosted.PublishError('transport',transient=True)
+        failed=[]
+        def failing(*args,**kw):
+            # The final cut fails, and the work that reopens the record lands while it waits.
+            if not failed:
+                with journal.open('a') as stream:
+                    stream.write(json.dumps({'id':2,'kind':'lane.assigned','at':'2026-11-15T00:01:00Z','subject':'APP-2','lane':'one','data':{'title':'New work'}})+'\n')
+            failed.append(True);raise hosted.PublishError('transport',transient=True)
         (self.state/hosted.TERMINAL).write_text('{}')
+        reopened=[]
         def until(status):
-            if failed:dropped.append(not (self.state/hosted.TERMINAL).exists())
+            if failed:
+                dropped.append(not (self.state/hosted.TERMINAL).exists())
+                if not reopened:reopened.append(hosted.finished_entry(hosted.record_document(self.state)))
             return len(dropped)>3
+        self.assertEqual(hosted.finished_entry(hosted.record_document(self.state)),1)
         with mock.patch.object(self,'prepare_watch',return_value=arguments),mock.patch.object(hosted,'read_terminal',side_effect=reading), \
-             mock.patch.object(hosted,'finished_entry',side_effect=entry),mock.patch.object(hosted,'terminal_step',side_effect=failing), \
+             mock.patch.object(hosted,'terminal_step',side_effect=failing), \
              mock.patch.object(hosted,'retry_delay',return_value=60):
             self.watch(FakeAPI(),until)
+        self.assertEqual(reopened,[None])
         self.assertEqual(dropped[1:],[True]*(len(dropped)-1));self.assertEqual(len(failed),1)
     def test_an_unreadable_sidecar_is_a_busy_moment(self):
         with mock.patch.object(hosted.os,'open',side_effect=OSError('busy')),self.assertRaises(hosted.PublishError) as raised:
