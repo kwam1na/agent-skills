@@ -5132,6 +5132,72 @@
           "hosted.node-test",
           "hosted.conformance-node"
         ]
+      },
+      {
+        "paths": [
+          "tests/delivery_views_page/machine-hosted.json",
+          "tests/delivery_views_page/program-fixtures.mjs"
+        ],
+        "checks": [
+          "hosted.typecheck"
+        ]
+      },
+      {
+        "paths": [
+          "skills/delivery-views/scripts/program_state.py",
+          "skills/delivery-views/scripts/public_projection.py",
+          "skills/delivery-views/scripts/review_projection.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/scripts/journal_words.py",
+          "skills/orchestrate-work/scripts/narrator.py",
+          "skills/orchestrate-work/scripts/render_state.py",
+          "tests/delivery_views_page/machine-hosted.json",
+          "tests/fixtures/delivery-views/line-map/colead/document.json",
+          "tests/fixtures/delivery-views/line-map/colead/plan.json",
+          "tests/fixtures/delivery-views/line-map/plan-shared/document.json",
+          "tests/fixtures/delivery-views/line-map/plan-shared/plan.json"
+        ],
+        "checks": [
+          "hosted.test"
+        ]
+      },
+      {
+        "paths": [
+          "skills/delivery-views/scripts/program.py",
+          "skills/delivery-views/scripts/program_state.py",
+          "skills/delivery-views/scripts/public_projection.py",
+          "skills/delivery-views/scripts/review_projection.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/scripts/journal_words.py",
+          "skills/orchestrate-work/scripts/machine.py",
+          "skills/orchestrate-work/scripts/narrator.py",
+          "skills/orchestrate-work/scripts/render_state.py",
+          "tests/delivery_views_page/machine-block.json",
+          "tests/delivery_views_page/page_tools.py",
+          "tests/delivery_views_page/program-fixtures.mjs",
+          "tests/delivery_views_page/render-tools.mjs"
+        ],
+        "checks": [
+          "hosted.browser"
+        ]
+      },
+      {
+        "paths": [
+          "agent_skills/__init__.py",
+          "agent_skills/catalog.py",
+          "agent_skills/errors.py",
+          "agent_skills/hooks.py",
+          "agent_skills/release.py",
+          "agent_skills/validate.py",
+          "scripts/cut-release.py"
+        ],
+        "checks": [
+          "hosted.conformance-node"
+        ]
       }
     ]
   },

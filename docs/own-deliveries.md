@@ -559,7 +559,17 @@ The deployable service has its own locked package and CI workflow, described in
 [hosted deliveries](hosted-deliveries.md). Shared schema, trusted assets/theme
 source and hosted fixture changes select the service checks through binding
 readers, and so do the protocol spec, the conformance suite and the corpus
-publisher's transport (`hosted.py` and `views_common.py`). The catalogue IDs are
+publisher's transport (`hosted.py` and `views_common.py`). Some hosted checks read
+single files elsewhere, and a change to one brings only the checks that read it, with
+what they build on: `hosted.typecheck`, `hosted.test` and `hosted.browser` read page-lane
+fixtures; `hosted.test` and `hosted.browser` build pages and cuts with the delivery
+views' and state scripts, so a change to `delivery_state.py` or `journal-kinds.json`
+brings both; and `hosted.conformance-node` builds its bundle with `scripts/cut-release.py`
+and the runtime modules that imports. Each of those checks passes in a repository
+holding only the files its readers name. When a hosted source comes to read another file,
+add it to that check's reader and to `HOSTED_READS` in `tests/test_own_deliveries.py`;
+`docs/solutions/best-practices/find-undeclared-readers-by-removing-files-2026-12-26.md` says
+how to find it. The catalogue IDs are
 `hosted.install`, `hosted.typecheck`, `hosted.build`, `hosted.test`,
 `hosted.browser-install`, `hosted.browser` (Chromium against the Worker and the
 portable server, and a WebKit project), `hosted.conformance`, which runs the conformance suite's fast

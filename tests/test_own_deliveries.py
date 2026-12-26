@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -68,10 +69,33 @@ SKILL_PROSE_READERS = ["tests.test_declared_mechanics_corpus", "tests.test_lane_
 # Modules that run as scripts, holding no unittest case.
 SCRIPT_MODULES = ("tests.test_registry",)
 # The first check of every readers entry, in no order: an entry added to the binding is declared here.
-READERS = ("hosted.install", "tests.test_compound_learning_corpus", "tests.test_core_boundary",
+READERS = ("hosted.browser", "hosted.conformance-node", "hosted.install", "hosted.test", "hosted.typecheck",
+           "tests.test_compound_learning_corpus", "tests.test_core_boundary",
            "tests.test_declared_mechanics_corpus", "tests.test_delivery_views_adopter", "tests.test_journal_shape",
            "tests.test_needs_kinds_docs", "tests.test_own_deliveries", "tests.test_own_deliveries",
            "tests.test_run_delivery_tool_commits")
+# What single hosted checks read outside the service's own folders, by check. Each check was run in a repository holding
+# only these files and the paths that bring every hosted check, and passed.
+_STATE = "skills/orchestrate-work/"
+_VIEWS = "skills/delivery-views/scripts/"
+_PAGE = "tests/delivery_views_page/"
+_CUT_READS = (f"{_VIEWS}program_state.py", f"{_VIEWS}public_projection.py", f"{_VIEWS}review_projection.py",
+              f"{_STATE}references/journal-kinds.json", f"{_STATE}references/wait-words.json",
+              f"{_STATE}scripts/delivery_state.py", f"{_STATE}scripts/journal_words.py", f"{_STATE}scripts/narrator.py",
+              f"{_STATE}scripts/render_state.py")
+HOSTED_READS = {
+    "hosted.typecheck": (f"{_PAGE}machine-hosted.json", f"{_PAGE}program-fixtures.mjs"),
+    "hosted.test": (*_CUT_READS, f"{_PAGE}machine-hosted.json",
+                    "tests/fixtures/delivery-views/line-map/colead/document.json",
+                    "tests/fixtures/delivery-views/line-map/colead/plan.json",
+                    "tests/fixtures/delivery-views/line-map/plan-shared/document.json",
+                    "tests/fixtures/delivery-views/line-map/plan-shared/plan.json"),
+    "hosted.browser": (f"{_VIEWS}program.py", *_CUT_READS, f"{_STATE}scripts/machine.py", f"{_PAGE}machine-block.json",
+                       f"{_PAGE}page_tools.py", f"{_PAGE}program-fixtures.mjs", f"{_PAGE}render-tools.mjs"),
+    "hosted.conformance-node": ("agent_skills/__init__.py", "agent_skills/catalog.py", "agent_skills/errors.py",
+                                "agent_skills/hooks.py", "agent_skills/release.py", "agent_skills/validate.py",
+                                "scripts/cut-release.py"),
+}
 # The catalogue checks that list the files they need, and so run with only those in a delivery with an integration step.
 LISTED_CHECKS = ("tests.test_run_delivery",)
 # Files that moved the base under a finished run of tests.test_run_delivery, by whether that run could have stood.
@@ -1306,16 +1330,46 @@ class HostedServiceBoundaryTests(unittest.TestCase):
                         'skills/delivery-views/references/hosted-snapshot.schema.json',
                         'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                         'tests/fixtures/delivery-views/hosted/valid-plan-review.json',
-                        '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md',
-                        # The service bundle's builder is covered by tests.test_cut_release; by the delivery's decision it
-                        # brings no hosted check.
-                        'scripts/cut-release.py'):
+                        '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md'):
             with self.subTest(changed=changed):
                 checks,_=tool.resolve_selection([],binding,lambda:[changed])
                 ids={row['id'] for row in checks}
-                self.assertEqual(set(SERVICE_IDS).issubset(ids),changed not in ('docs/own-deliveries.md','scripts/cut-release.py'))
-                if changed=='scripts/cut-release.py':self.assertFalse(set(SERVICE_IDS)&ids)
+                self.assertEqual(set(SERVICE_IDS).issubset(ids),changed!='docs/own-deliveries.md')
                 for row in checks:self.assertLessEqual(set(row['prerequisites']),ids)
+
+    def test_a_change_to_a_file_one_hosted_check_reads_brings_the_checks_that_read_it_and_no_other(self):
+        tool=_generation_module('hosted_selection',STATE_TOOL)
+        binding=json.loads((ROOT/'.agents/orchestration.json').read_text())
+        needs={row['id']:row['prerequisites'] for row in binding['selection']['catalogue']}
+        def with_prerequisites(ids):
+            found=set(ids)
+            while more:={need for key in found for need in needs[key]}-found:found|=more
+            return found
+        for path in sorted({path for paths in HOSTED_READS.values() for path in paths}):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT/path).is_file())
+                checks,added=tool.resolve_selection([],binding,lambda:[path])
+                read=[key for key,paths in HOSTED_READS.items() if path in paths]
+                self.assertEqual({row['id'] for row in checks} & set(SERVICE_IDS),with_prerequisites(read))
+                for key in read:self.assertIn({'id':key,'why':f'reads {path}'},added)
+        self.assertIn('scripts/cut-release.py',HOSTED_READS['hosted.conformance-node'])
+
+    def test_each_file_a_hosted_source_names_outside_the_service_brings_a_hosted_check(self):
+        # A new import or fixture outside the service's folders, named whole in its source, needs a reader. A path
+        # built from parts, or read by a program the source starts, shows only when the check runs without it.
+        queue=_generation_module('hosted_queue',QUEUE)
+        binding=json.loads((ROOT/'.agents/orchestration.json').read_text())
+        read=[path for entry in binding['selection']['readers'] if entry['checks'][0].startswith('hosted.')
+              for path in entry['paths']]
+        named={}
+        for source in _git(ROOT,'ls-files','--','hosted').splitlines():
+            if not source.endswith(('.ts','.mjs','.js','.py')):continue
+            for path in re.findall(r"""["'`](?:\.\./)*((?:skills|tests|scripts|agent_skills)/[\w./-]+)["'`]""",
+                                   (ROOT/source).read_text(encoding='utf-8')):
+                if (ROOT/path).is_file():named.setdefault(path,source)
+        self.assertIn('scripts/cut-release.py',named)
+        self.assertIn('tests/delivery_views_page/machine-hosted.json',named)
+        self.assertEqual({path:source for path,source in named.items() if not queue.matches_any(path,read)},{})
 
     def test_integration_recipe_carries_only_named_checks_and_refuses_collisions(self):
         import copy
