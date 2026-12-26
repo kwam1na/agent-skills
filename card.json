@@ -1,0 +1,15 @@
+{
+  "spec": "member-card/1",
+  "key": "V26-4302",
+  "plan": "docs/plans/delivery-cost/suite-budget.md",
+  "program": "docs/plans/delivery-cost/plan.md",
+  "slug": "delivery-cost-suite-budget",
+  "phase": "running",
+  "page": "https://deliveries.v26technologies.com/d/58d2b66acc9c9692be7613b6ecd559d5391be4fb2e25cd76d325cbca8f880407",
+  "at": "2026-12-26T23:50:40.210817Z",
+  "stops": [
+    0,
+    6
+  ],
+  "integration": "integrate/suite-time"
+}
