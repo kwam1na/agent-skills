@@ -21974,6 +21974,10 @@ def lead_wait(args) -> None:
         used = swap_in_use(c.state)
         if used is not None:
             passed.append(f"--swap-baseline={used}")
+    if wake_log(c).exists() and not unread_wakes(c):
+        # Until the supervisor's next pass its list can still hold a wake the lead has since read, overdue. The wait
+        # forgets this once a fresh list doesn't, so a later unread wake still wakes it.
+        passed.append(f"--seen-attention=listener@{unread_source(c)}@operator")
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
@@ -23404,10 +23408,15 @@ def wake_needs(c, state: dict, removed: set[str] | frozenset[str]) -> list[dict]
     unread = unread_wakes(c)
     if unread:
         said = unread_listening(c, unread)
-        items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
+        items.append({"holding": False, "source": unread_source(c), **said, "kind": "listener",
                       "who": "lead", "since": unread_since(c, unread), "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
                                                 "until": said["clears"]}})
     return items
+
+
+def unread_source(c) -> str:
+    """The source an unread wake's item names, which a wait's `--seen-attention` token carries too."""
+    return f"{wake_log(c).name} beside the flow logs"
 
 
 def unread_since(c, unread: list[dict]) -> str | None:

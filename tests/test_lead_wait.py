@@ -2490,6 +2490,44 @@ class UnheardFollowTests(FollowCommandCase):
         self.assertIn(f"Took the lease of lead-wait --follow (pid {bystander.pid}) without stopping it", started.stdout)
         self.assertIsNone(bystander.poll(), "it stopped another process")
 
+    def test_a_live_pid_whose_start_time_cannot_be_read_proves_nothing_and_one_that_ended_does(self) -> None:
+        with mock.patch.object(flow, "process_started", lambda pid: None):
+            for pid, proven in ((os.getpid(), False), (_dead_pid(), True)):
+                with self.subTest(proven=proven):
+                    self.assertIs(flow.provable({"pid": pid, "pidStarted": "then"}), proven)
+
+    def test_on_another_host_follow_takes_over_from_an_earlier_releases_listener_and_leaves_one(self) -> None:
+        old, _ = self.unheard(host=None)
+        new = subprocess.Popen(self.argv("lead-wait", "--follow", "--poll", "0.05", "--timeout", "60", *self.CALM),
+                               cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(new.stdout.close)
+        self.addCleanup(lambda: new.poll() is None and (new.terminate(), new.wait()))
+
+        def taken() -> bool:
+            with contextlib.suppress(OSError, ValueError):
+                return json.loads(self.lease.read_text())["pid"] == new.pid
+            return False
+        self.until(taken, "the new listener's lease")
+        self.assertIsNotNone(old.poll(), "two listeners write one output")
+        self.assertIn(f"Stopped lead-wait --follow (pid {old.pid})", new.stdout.readline())
+
+    def test_a_wait_started_once_an_overdue_wake_is_read_does_not_wake_for_it_again(self) -> None:
+        now = time.time()
+        # The supervisor's list as its last pass left it, the unread wake overdue in it.
+        (self.record.directory / "needs-you.json").write_text(json.dumps(
+            {"running": True, "staleAfter": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 600)),
+             "items": [{"kind": "listener", "who": "lead", "text": "unread", "since": flow.utc_stamp(now - 1900),
+                        "source": f"{self.log.name} beside the flow logs",
+                        "overdue": {"level": "operator", "seconds": 1900, "limit": 1800}}]}))
+        flow.log_wake(self.log, _result("event", 3, events=[_event(3)]), at=now - 1900)
+        # Unread, it wakes the wait. Read, with the list not yet drawn again, it doesn't.
+        woke = self.claude(*self.ONE_SHOT)
+        self.assertEqual((woke.returncode, json.loads(woke.stdout)["woke"]), (0, "attention"), woke.stderr)
+        self.assertEqual(self.claude("lead-wake").returncode, 0)
+        self.log.with_name("FX-1.wait.json").unlink()  # its restart would name the item as seen by itself
+        quiet = self.claude(*self.ONE_SHOT)
+        self.assertEqual((quiet.returncode, json.loads(quiet.stdout)["woke"]), (3, "expired"), quiet.stderr)
+
     def test_a_one_shot_refused_over_its_own_arguments_stops_nothing(self) -> None:
         process, lease = self.unheard(host="claude-code")
         refused = self.claude("lead-wait", "--target-quiet", "soon")
@@ -3665,7 +3703,7 @@ class UnreadWakeItemTests(FollowCase):
         self.assertEqual(self.since(), self.NOW - 400)
 
     def test_needs_you_marks_it_overdue_for_the_operator_while_a_lease_is_live_until_lead_wake(self) -> None:
-        now = time.time()
+        now = float(int(time.time()))  # a whole second, which a stamp holds exactly, so the age is exact too
         (self.state / "lead-wait.json").write_text(json.dumps(
             {"pid": os.getpid(), "updatedAt": flow.utc_stamp(now), "after": 9, "follow": False, "host": "claude-code"}))
         flow.log_wake(self.log, _result("event", 3, events=[_event(3)]), at=now - 1900)
