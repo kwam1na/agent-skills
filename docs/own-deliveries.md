@@ -316,6 +316,18 @@ commit, the platform and the interpreter's version, to the flow log's
 `<delivery>.suite.jsonl`. Cite that line when marking the finish line. A run over
 its budget exits 3 and is recorded so.
 
+Before a tag, ask whether an earlier run already tested the same files:
+
+```bash
+python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
+  lead-suite --covers <commit to tag> --system macOS --python 3.11
+```
+
+It runs nothing. It exits 0 naming the run that covers the commit, whose commit, tree
+and date the tag's annotation cites, or 1 saying why none does. It needs an
+installed release that has `--covers`. Such a release also logs each run's tree, and
+a run logged without one covers nothing.
+
 With an earlier installed release, create the lead worktree from `main` with
 `git worktree add -b integrate/<name> .orchestration/lanes/<delivery> main`.
 From that checkout run the same setup command with `--base integrate/<name>`

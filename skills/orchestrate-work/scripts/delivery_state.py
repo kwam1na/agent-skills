@@ -176,7 +176,8 @@ SELECT_QUEUE = ("leadSelection",)
 REPAIR_QUEUE = ("repair",)
 EVIDENCE_FIELDS = ("check", "definition", "head", "tree", "result")
 # What a run-checks record adds to an entry: where it ran, its environment and host facts, how long, and when.
-EVIDENCE_OPTIONAL = ("where", "environment", "host", "seconds", "at")
+# ``sealed`` says the run held only the files the check lists.
+EVIDENCE_OPTIONAL = ("where", "environment", "host", "seconds", "at", "sealed")
 EVIDENCE_COMMIT = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 EVIDENCE_DEFINITION = re.compile(r"^sha256:[0-9a-f]{64}$")
 TOOL_OWNED = ("schemaVersion", "version")
@@ -2430,6 +2431,8 @@ def _run_fact_problems(entry: dict) -> list[str]:
     problems = []
     if "where" in entry and entry["where"] not in ("runner", "checkout"):
         problems.append(f"{name}: where is runner or checkout")
+    if "sealed" in entry and entry["sealed"] is not True:
+        problems.append(f"{name}: sealed is true, or left out")
     if "seconds" in entry and (isinstance(entry["seconds"], bool) or not isinstance(entry["seconds"], (int, float))
                                or entry["seconds"] < 0):
         problems.append(f"{name}: seconds is a duration")
@@ -3006,6 +3009,7 @@ def lead_selection_errors(checks: object, binding: dict) -> list[str]:
            if isinstance(check, dict)}
     profiles = binding.get("profiles") if isinstance(binding.get("profiles"), dict) else {}
     ceiling = binding.get("checkTimeoutCeiling")
+    catalogue = {entry["id"]: entry for entry in (binding.get("selection") or {}).get("catalogue") or []}
     for check in checks:
         if not check["argv"]:
             problems.append(f"{check['id']}: argv must not be empty")
@@ -3020,6 +3024,12 @@ def lead_selection_errors(checks: object, binding: dict) -> list[str]:
             problems.append(f"{check['id']}: timeoutSeconds above the ceiling")
         if posixpath.isabs(check["cwd"]) or Path(check["cwd"]).is_absolute() or ".." in re.split(r"[\\/]", check["cwd"]):
             problems.append(f"{check['id']}: cwd leaves the checkout")
+        current = catalogue.get(check["id"])
+        if "files" in check or "files" in (current or {}):
+            # A list is the catalogue's to give: the queue reads it there each time, so no other would ever run.
+            if current is None or check_definition(check, binding) != check_definition(current, binding):
+                problems.append(f"{check['id']}: a check's files are listed in the catalogue; fix: select it by its id")
+    problems += listed_check_problems(checks, binding)
     if not problems:
         done: set[str] = set()
         remaining = list(checks)
@@ -3088,6 +3098,36 @@ def candidate_changes(repo: Path, base_head: str, head: str) -> list[str] | None
     return sorted({path for path in out.split("\0") if path})
 
 
+def listed_check_problems(checks: list[dict], binding: dict) -> list[str]:
+    """Why a check of ``checks`` that lists its files can't run with only those: its list is empty, or its run would
+    need, or be needed by, something a repository of its own doesn't hold."""
+    profiles = binding.get("profiles") if isinstance(binding.get("profiles"), dict) else {}
+    problems = []
+    for check in checks:
+        if "files" not in check:
+            continue
+        name = check.get("id")
+        if not check["files"]:
+            problems.append(f"{name}: files lists nothing; fix: list the files it needs, or remove files")
+        if check.get("prerequisites"):
+            problems.append(f"{name}: a check that lists its files takes no prerequisites, whose output its own "
+                            "repository wouldn't hold; fix: remove files, or the prerequisites")
+        if check.get("scope") == "diff":
+            problems.append(f"{name}: a check that lists its files can't have a diff scope; fix: remove one of them")
+        profile = profiles.get(check.get("environmentProfile")) or {}
+        elements = {*(check.get("argv") or []), *(check.get("namedTests") or []),
+                    *(profile.get("environment") or {}).values(),
+                    *(element for argv in binding.get("prepare") or [] for element in argv)}
+        for placeholder in sorted(elements & {"{treeSha}", "{scopeFile}"}):
+            problems.append(f"{name}: a check that lists its files can't use {placeholder}, in its argv, namedTests or "
+                            "profile or in a prepare step: it names what the list may leave out; fix: remove one of them")
+        for other in checks:
+            if name in (other.get("prerequisites") or []):
+                problems.append(f"{other.get('id')}: names {name} as a prerequisite, and {name} lists its files, so its "
+                                "output is gone when it ends; fix: remove the prerequisite, or the list")
+    return problems
+
+
 def catalogue_problems(binding: dict) -> list[str]:
     """What is wrong with the binding's catalogue, guards, readers and declared callers, beyond their shape."""
     selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
@@ -3111,6 +3151,7 @@ def catalogue_problems(binding: dict) -> list[str]:
         missing = [name for name in entry.get("prerequisites") or [] if name not in ids]
         if missing:
             problems.append(f"/selection/catalogue: {entry.get('id')}'s prerequisites name checks outside the catalogue {missing}")
+    problems.extend(f"/selection/catalogue: {problem}" for problem in listed_check_problems(catalogue, binding))
     # A cycle is traced only through unique ids whose prerequisites all name catalogue checks.
     sound = len(ids) == len(set(ids)) and all(name in ids for entry in catalogue for name in entry.get("prerequisites") or [])
     if sound:
@@ -3261,7 +3302,7 @@ BASE_RERUNS_KEPT = 100
 
 def check_definition(check: dict, binding: dict) -> str:
     """How a check runs, as one digest: its argv, cwd, prerequisites, timeout and environment, and, when it declares
-    them, its scope, pre-existing policy and per-path allowance.
+    them, its scope, pre-existing policy, per-path allowance and listed files.
 
     The argv is digested before its placeholders are filled in, so the same
     definition digests alike on every tree; a reusable check may use only
@@ -3284,9 +3325,10 @@ def check_definition(check: dict, binding: dict) -> str:
         "prepare": binding["prepare"],
         "hooks": binding["hooks"],
     }
-    # Its scope changes what it runs over, its pre-existing policy how its failures are judged, and its per-path
-    # allowance how long it may run. A check that declares none digests as it did before any existed.
-    described.update({key: check[key] for key in ("scope", "preExisting", "timeoutPerPath") if key in check})
+    # Its scope changes what it runs over, its pre-existing policy how its failures are judged, its per-path allowance
+    # how long it may run, and its list which files its run holds. A check that declares none digests as it did before
+    # any existed.
+    described.update({key: check[key] for key in ("scope", "preExisting", "timeoutPerPath", "files") if key in check})
     text = json.dumps(described, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 

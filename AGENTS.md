@@ -47,7 +47,9 @@ no tests, so the full local suite before a tag is the only run of them.
 
 Before tagging, run the full suite locally on macOS with Python 3.11. A release rests
 on that run passing. Nothing else checks it, in CI or in the publish command, so it rests
-on whoever tags. A newer Python can hide what the
+on whoever tags. An earlier run at an identical tree stands in for it when run-delivery's
+`lead-suite --covers <commit to tag> --system macOS --python 3.11` names one; the tag's
+annotation then cites that run's commit, tree and date. A newer Python can hide what the
 declared minimum shows, so a run on one doesn't count. `.python-version` pins `.venv`
 to it, the version CI runs:
 
