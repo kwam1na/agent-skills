@@ -262,6 +262,10 @@ closed delivery isn't expected to update, so it is never out of date.
 The line draws one row per lane and one main line they merge into, and keeps
 the same shape at any delivery size:
 
+- **The rows** stand in lane-number order, then lanes with no number in the
+  record's order, whichever lane lands first. A row's name starts with its lane's
+  number, "Lane 2 · Views", and never says it twice. The ticks keep the merge
+  order, and each lane its colour.
 - **A lane row** is one width whatever its story count: its landed stories fold
   into one bar sized by their count, with how many under it, then at most three
   open stories keep a stop, in the lane's order, and the rest fold into "+n",

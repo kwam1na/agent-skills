@@ -70,7 +70,7 @@ for (const [total, laneCount] of [[5, 2], [24, 6], [48, 8]]) {
     expect(app.querySelectorAll("#line .mg-caret")).toHaveLength(next ? 1 : 0);
     // A lane row is one width whatever its count: five slots, its landed stories folded, at most three stops and "+n".
     expect(app.querySelector("#line .lines-track").style.getPropertyValue("--most")).toBe("5");
-    // Rows come in the order the record first names each lane; each is matched to its lane by name.
+    // Rows come in lane-number order; each is matched to its lane by the number its name starts with.
     for (const row of app.querySelectorAll("#line .line")) {
       const own = lanes[Number(/^Lane (\d+)/.exec(row.querySelector(".name b").textContent)[1]) - 1];
       const open = own.filter((state) => state !== "landed").length;
@@ -306,4 +306,39 @@ test("rejoining, the stream down the main line stops short of the bar, and the t
   const track = drawn.app.querySelector("#line .lines-track");
   expect(Number(svg.getAttribute("height"))).toBeGreaterThan(46);
   expect(track.style.getPropertyValue("--merge-below")).toBe(`${Number(svg.getAttribute("height")) - 46 + 16}px`);
+});
+
+test("lane rows stand in lane-number order, then lanes with no number, each named by its number, while the merge order and colours keep theirs", async () => {
+  const held = (subject, lane, stage, extra = {}) => item(subject, stage, { lane, ...extra });
+  // Lane 2 hands off first, and lane-10 is named before lane-3.
+  const queue = [held("B1", "lane-2", "merged", { order: 1 }), held("T1", "lane-10", "merged", { order: 2 }), held("A1", "lane-1", "queued", { order: 3 })];
+  const planned = [held("K1", "lane-backend", "building"), held("C1", "lane-3", "building"), held("D1", "lane-docs", "building")];
+  const doc = record({ queue, planned, meta: { trackerParent: KEY } });
+  doc.state.lanes = [["lane-10", "Reports"], ["lane-backend", "Backend work"], ["lane-2", "Views"], ["lane-1", "Queue"], ["lane-3", "Records"], ["lane-docs", ""]]
+    .map(([id, title]) => ({ id, title, focus: "", state: "working", waitingOn: null, since: null }));
+  const [{ app }] = await openPage(pageWithRuns(doc, {}, { config: CONFIG }), { now: NOW });
+  const rows = [...app.querySelectorAll("#line .line")];
+  expect(rows.map((row) => row.querySelector(".name b").textContent))
+    .toEqual(["Lane 1 · Queue", "Lane 2 · Views", "Lane 3 · Records", "Lane 10 · Reports", "Backend work", "Docs lane"]);
+  // Each row holds its own lane's stories, in its own colour.
+  expect(rows.map((row) => row.style.getPropertyValue("--c"))).toEqual([1, 2, 3, 4].map((slot) => `var(--l${slot})`).concat(rows.slice(4).map((row) => row.style.getPropertyValue("--c"))));
+  expect(rows.map((row) => [...row.querySelectorAll(".stop-btn")].map((stop) => stop.getAttribute("data-subject")).join())).toEqual(["A1", "", "C1", "", "K1", "D1"]);
+  // The main line's ticks keep the merge order, and each lights the row its lane now has.
+  const ticks = [...app.querySelectorAll("#line .mg-tick")];
+  expect(ticks.slice(0, 3).map((tick) => tick.getAttribute("data-subject"))).toEqual(["B1", "T1", "A1"]);
+  expect(ticks.slice(0, 3).map((tick) => rows[Number(tick.getAttribute("data-lane"))].querySelector(".name b").textContent)).toEqual(["Lane 2 · Views", "Lane 10 · Reports", "Lane 1 · Queue"]);
+});
+
+test("a lane's row never doubles its name, and one with no title or no lane still reads", async () => {
+  const named = async (id, title) => {
+    const doc = record({ planned: [item("A1", "building", { lane: id })], meta: { trackerParent: KEY } });
+    doc.state.lanes = title === null ? [] : [{ id, title, focus: "", state: "working", waitingOn: null, since: null }];
+    const [{ app }] = await openPage(pageWithRuns(doc, {}, { config: CONFIG }), { now: NOW });
+    return app.querySelector("#line .line .name b").textContent;
+  };
+  for (const [id, title, said] of [["lane-1", "Views", "Lane 1 · Views"], ["lane-1", "Lane 1", "Lane 1"], ["lane-1", "lane-1", "Lane 1"], ["lane-3", "Lane three", "Lane 3"],
+    ["lane-1", "Lane 1: Views", "Lane 1 · Views"], ["lane-1", "Lane 1 · Views", "Lane 1 · Views"], ["lane-1", "Lane 10 is next", "Lane 1 · Lane 10 is next"],
+    ["lane-1", "", "Lane 1"], ["lane-1", null, "Lane 1"], ["lane-docs", "Docs", "Docs"], ["lane-docs", null, "Docs lane"], [null, null, "Not yet assigned"]]) {
+    expect([id, title, await named(id, title)]).toEqual([id, title, said]);
+  }
 });

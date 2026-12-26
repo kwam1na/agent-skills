@@ -1224,6 +1224,23 @@
     return numbered ? "Lane " + numbered[1]
       : lane.replace(/^lane-/, "").replace(/^./, function (first) { return first.toUpperCase(); }) + " lane";
   }
+  /** The number of a lane whose id is lane-<number>, or null for any other. */
+  function laneNumber(lane) { var numbered = /^lane-(\d+)$/.exec(lane); return numbered ? Number(numbered[1]) : null; }
+  /** The line's rows: the lanes by number, then those with none, in the order given. The order given is left as it is. */
+  function rowOrder(lanes) {
+    var numbered = lanes.filter(function (lane) { return laneNumber(lane) !== null; });
+    return numbered.sort(function (a, b) { return laneNumber(a) - laneNumber(b); })
+      .concat(lanes.filter(function (lane) { return laneNumber(lane) === null; }));
+  }
+  /** A lane's row by name: its number, then its title. A title that says the number itself, or only the id, isn't said twice. */
+  function rowName(lane, title) {
+    var number = laneNumber(lane);
+    if (!title || title === lane) { return laneLabel(lane); }
+    if (number === null) { return title; }
+    var said = new RegExp("^lane[\\s-]*(?:" + number + "|" + numberWord(number) + ")(?![\\w-])[\\s:\u00b7\u2013\u2014.,-]*", "i");
+    var rest = title.replace(said, "");
+    return laneLabel(lane) + (rest ? " \u00b7 " + rest : "");
+  }
   /** Whether the plan took this piece out: it was no longer meant to land. */
   function removedFromPlan(piece) {
     return Boolean(plan) && planUnits(plan.units).some(function (unit) { return unit.removed === true && unit.subject === piece.item.subject; });
@@ -3407,6 +3424,8 @@
     }
     var lanes = [];
     all.forEach(function (piece) { var lane = piece.item.lane || ""; if (lanes.indexOf(lane) < 0) { lanes.push(lane); } });
+    // Only the rows are put in order: the ticks keep the merge order, and each lights its lane by that lane's row.
+    lanes = rowOrder(lanes);
     // Every lane row is the same width whatever its story count: its landed stories fold into one segment, at most three
     // open ones keep a stop, and the rest fold into "+n". Every story is a tick on the main line past the join.
     var box = el("div", "lines");
@@ -3484,7 +3503,7 @@
       var shownOpen = open.slice(0, OPEN_STOPS);
       if (checked && shownOpen.indexOf(checked) < 0) { shownOpen = shownOpen.slice(0, OPEN_STOPS - 1).concat([checked]); }
       ends.push({ colour: colours[lane], done: landedHere === items.length });
-      add(row, add(el("div", "name"), el("b", null, lane ? names[lane] || lane : noLane(doc)), figures(el("span"), "lane:" + lane, landedHere + " of " + items.length + " landed")));
+      add(row, add(el("div", "name"), el("b", null, lane ? rowName(lane, names[lane]) : noLane(doc)), figures(el("span"), "lane:" + lane, landedHere + " of " + items.length + " landed")));
       var stops = el("div", "stops");
       items.forEach(function (piece) { stages[subjectOf(piece.item)] = unlandedAtClose(doc, piece) ? "unlanded" : stopKind(piece, nowSubject); });
       // The landed stories, folded into one segment that grows with their count, up to a slot's width.
