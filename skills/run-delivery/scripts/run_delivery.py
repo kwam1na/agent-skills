@@ -26225,8 +26225,10 @@ class Supervisor:
     def lose(self) -> bool:
         """Whether it has lost what it serves, or a newly applied generation should serve it instead; the first time
         it loses what it serves, it says so in its log, which stays open."""
-        if self.moved():
-            return True
+        return self.moved() is not None or self.look()
+
+    def look(self) -> bool:
+        """Whether what it serves is gone, whichever generation should serve it."""
         if self.lost is None:
             self.lost = self.gone()
             if self.lost:
@@ -26583,7 +26585,8 @@ class Supervisor:
                 return False
             try:
                 entry[name] = step()
-            except (Stop, ValueError, OSError, subprocess.SubprocessError) as error:
+            # An import fails when the module's file is gone, as while the install is removed: the next look finds that.
+            except (Stop, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
                 entry[name] = f"failed: {error}"
         closed = False
         try:
@@ -26624,7 +26627,7 @@ class Supervisor:
         except HeldElsewhere:
             entry["close"] = ("closed and archived by the delivery holder's machine" if closed
                               else "closed by the delivery holder's machine")
-        except (Stop, ValueError, OSError, subprocess.SubprocessError) as error:
+        except (Stop, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
             entry["close"] = f"failed: {error}"
         if self.lose():
             return False
@@ -26861,6 +26864,10 @@ class Supervisor:
                 self.awake.terminate()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.awake.wait(timeout=5)
+            # Looked for once more: an error outside a pass's steps ends it before it looks, and may come of the loss. Not
+            # once another generation takes over, which serves the record on, whether or not this install is kept.
+            if self.moved_to is None:
+                self.look()
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:

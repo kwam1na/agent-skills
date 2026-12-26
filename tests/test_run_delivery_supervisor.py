@@ -8916,8 +8916,9 @@ import time
 time.sleep(600)
 """
 # One pass of the real supervisor, in its own interpreter, against a fixture's record, with every step stubbed so the
-# pass is exact: the step named in argv[2] removes the record's state file as it runs. It prints the steps that ran,
-# what the pass returned, and how many pass lines the flow log has after it.
+# pass is exact: the step named in argv[2] removes the record's state file as it runs, or, for "close", reading what
+# holds the close needs a missing module. It prints the steps that ran, what the pass returned, how many pass lines the
+# flow log has after it, and what the last one says of the close.
 ONE_PASS = r"""
 import json, sys
 from pathlib import Path
@@ -8945,12 +8946,41 @@ renders = iter(["publish", "render"])
 flow.render_views = lambda *args, **kwargs: step(next(renders, "views"), "rendered")()
 flow.load_state = lambda: {"journal": [], "queue": [], "planned": []}
 flow.lane_words = lambda doc, remembered: {}
-flow.close_holds = lambda *args: ["held for this probe"]
+def holds(*args):
+    if remove_in == "close":
+        import module_missing_at_close
+    return ["held for this probe"]
+flow.close_holds = holds
 before = len(flow.read_log("supervisor", c.delivery))
 supervisor = flow.Supervisor(c, once=True)
 returned = supervisor.one_pass(before + 1)
 print(json.dumps({"ran": ran, "returned": returned, "logged": len(flow.read_log("supervisor", c.delivery)) - before,
-                  "lost": supervisor.lost}))
+                  "lost": supervisor.lost, "close": (flow.read_log("supervisor", c.delivery) or [{}])[-1].get("close")}))
+"""
+
+# The real supervisor, in its own interpreter, with one change: what it serves goes at an exact point of its first pass.
+# "install": the first step removes the install, then needs a module nothing has imported yet. "repository": the record
+# and the repository go as the pass reads the delivery again, before any step.
+GONE_MID_PASS = r"""
+import shutil, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+flow.CFG = c = flow.Config(Path.cwd(), "FX-1")
+def inputs(c):
+    assert "views_common" not in sys.modules, "an earlier step imported it already"
+    shutil.rmtree(flow.GENERATION)
+    flow.plan_validator(c)
+load = c.load_delivery
+def load_delivery(key):
+    shutil.rmtree(c.state)
+    shutil.rmtree(c.root)
+    load(key)
+if sys.argv[2] == "install":
+    flow.inputs_step = inputs
+else:
+    c.load_delivery = load_delivery
+flow.Supervisor(c, once=False).run()
 """
 
 
@@ -9216,6 +9246,57 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
         # A supervisor that stops serving writes no record back: not even the word that it isn't running.
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
+
+    def copied_install(self) -> Path:
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        shutil.copytree(self.generation, install / "generation", symlinks=True)
+        return install / "generation"
+
+    def gone_mid_pass(self, generation: Path, what: str) -> subprocess.CompletedProcess:
+        """Run a supervisor whose install or repository goes mid-pass, and check that its live view went with it."""
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        setup_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        done = subprocess.run([sys.executable, "-B", "-c", GONE_MID_PASS, str(fx.tool.parent), what], cwd=fx.main,
+                              env=running(fx), capture_output=True, text=True, timeout=120)
+        views = [child["pid"] for child in lock_of(fx)["children"] if child["name"] == "live"]
+        self.addCleanup(stop_pids, [f"{pid} recorded" for pid in views])
+        self.assertEqual(len(views), 1, done.stdout + done.stderr)
+        self.assertFalse((generation if what == "install" else fx.main).exists(), "the pass never removed it")
+        self.assertFalse(alive(views[0]), f"the live view outlived its supervisor\n{done.stdout}{done.stderr}")
+        return done
+
+    def test_an_install_removed_before_a_steps_first_import_leaves_no_live_view_running(self) -> None:
+        """The step's import fails, and the supervisor still finds the install gone and stops what it serves."""
+        done = self.gone_mid_pass(self.copied_install(), "install")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("supervisor: stopping: its install", done.stdout)
+
+    def test_a_repository_removed_outside_any_step_leaves_no_live_view_running(self) -> None:
+        """The pass ends in an error no step guards, and the supervisor still looks, as it exits, for what it serves."""
+        done = self.gone_mid_pass(self.generation, "repository")
+        self.assertIn("FileNotFoundError", done.stderr)
+        self.assertIn("supervisor: stopping: its record", done.stdout)
+        self.assertNotIn("the final", done.stdout, "it wrote to a record that is gone")
+
+    def test_a_module_missing_from_an_install_still_there_fails_its_step_and_ends_nothing(self) -> None:
+        generation = self.copied_install()
+        (generation / "skills/delivery-views/scripts/program_state.py").unlink()
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        recorded = self.started(fx)
+        wait_for(lambda: len(passes(fx)) >= 2 or not alive(recorded["pid"]), "a second pass")
+        self.assertTrue(alive(recorded["pid"]), self.supervisor_log(fx))
+        self.assertEqual([entry["card"] for entry in passes(fx)[:2]], ["failed: No module named 'program_state'"] * 2)
+        self.assertEqual([c["name"] for c in recorded["children"] if not alive(c["pid"])], [])
+
+    def test_a_module_missing_as_a_pass_reads_its_close_fails_the_close_and_the_pass_is_logged(self) -> None:
+        result = self.one_pass("close")
+        self.assertEqual((result["returned"], result["logged"]), (False, 1), result)
+        self.assertEqual(result["close"], "failed: No module named 'module_missing_at_close'")
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
