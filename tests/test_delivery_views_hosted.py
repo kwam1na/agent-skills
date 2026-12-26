@@ -1011,6 +1011,17 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
         self.assertEqual(sent[0][1]['view']['title'],'Renamed')
 
+    def test_a_binding_that_changed_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """A binding read again with another publisher, the configuration and the record unchanged, is collected in full
+        at the next confirmation."""
+        def change():
+            binding={**self.inputs.binding,'state':{**self.inputs.binding['state'],'publishers':[{'argv':['another']}]}}
+            self.inputs=SimpleNamespace(**{**vars(self.inputs),'binding':binding})
+        sent,collected,_=self.confirmations({15:change})
+        # Collected once, by the confirmation thirty seconds after the cut, and confirmed: the cut is the same.
+        self.assertEqual([name for name,_ in sent],['confirm','confirm'])
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+
     def test_a_record_replaced_with_the_same_size_and_time_just_before_a_confirmation_is_collected_in_full_at_it(self):
         """A state replaced, its size and modification time kept and only its inode new, within the debounce of the
         next confirmation, is collected in full at that confirmation rather than confirmed from the held cut."""
@@ -1020,6 +1031,20 @@ class CollectionTests(unittest.TestCase):
         sent,collected,_=self.confirmations({29.5:replace})
         # Collected by the confirmation, before the main loop's debounce would have.
         self.assertTrue(collected and collected[0]<29.5+hosted.DEBOUNCE,collected)
+
+    def test_a_status_override_that_expires_while_the_record_is_idle_is_collected_in_full_at_the_next_confirmation(self):
+        """The record's status line is worked out against the clock: an override that expires while nothing is written
+        is collected in full at the next confirmation, whose cut carries the derived line, as at the base."""
+        import datetime
+        start=datetime.datetime(2026,11,15,tzinfo=datetime.timezone.utc)
+        at=lambda seconds:(start+datetime.timedelta(seconds=seconds)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+        self.document['meta']['statusOverride']={'text':'Held for the lead','setAt':at(0),'expiresAt':at(45)}
+        self.write_state()
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.render.review_state,'now',side_effect=lambda:at(hosted.time.monotonic())))
+        self.assertEqual(json.loads(cut)['document']['status']['source'],'override')
+        self.assertEqual([name for name,_ in sent],['confirm','snapshots'])
+        self.assertEqual(sent[1][1]['document']['status']['source'],'derived')
+        self.assertEqual(len(collected),1);self.assertTrue(45<=collected[0]<=60,collected)
 
     def test_an_idle_minute_validates_its_cut_once(self):
         """The same bytes validate as they did: an idle minute's confirmations, over the cut the first collection
@@ -1032,7 +1057,7 @@ class CollectionTests(unittest.TestCase):
 
     def test_a_closed_records_moving_reads_carry_no_machine_as_its_cut_carries_none(self):
         """A closed delivery's cut carries no machine, so what a confirmation reads of it carries none either, while an
-        open one's carries the machine's public row."""
+        open or reopened one's carries the machine's public row."""
         machine={'name':'m','capacity':10,'used':2,'running':[{'label':'x','delivery':'D','story':'S','repository':'r','slots':2,'exclusive':False,
                  'enqueuedAt':None,'startedAt':None,'expectedEnd':None,'usualSeconds':None}],'waiting':[],'overrides':[],'load':1,'cores':10,
                  'swapUsedBytes':None,'limits':None,'readAt':'2026-11-15T00:00:00Z'}
@@ -1040,6 +1065,9 @@ class CollectionTests(unittest.TestCase):
         with mock.patch.object(hosted.render,'read_machine_block',return_value=machine):
             self.assertIsNone(hosted.moving_reads(self.state,self.inputs,document)['machine'])
             self.assertEqual(hosted.moving_reads(self.state,self.inputs,{**document,'journal':[]})['machine']['running'],[{'slots':2}])
+            # Work after the close reopens it, as the page reads it, and its cut carries the machine again.
+            reopened={**document,'journal':[*document['journal'],{'id':2,'kind':'lane.assigned','at':'2026-11-15T00:00:01Z','lane':'lane-1','subject':'APP-1','data':{}}]}
+            self.assertEqual(hosted.moving_reads(self.state,self.inputs,reopened)['machine']['running'],[{'slots':2}])
 
     def watched(self,arguments,api,step,collect=None):
         """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
@@ -1307,6 +1335,19 @@ class CollectionTests(unittest.TestCase):
         self.assertNotIn(TOKEN,json.dumps(value));self.assertNotIn('SECOND_CANARY',json.dumps(value))
         self.assertEqual(hosted.CHILDREN,set())
 
+
+    def test_a_real_collection_child_hands_its_watcher_the_base_an_in_process_collection_keeps(self):
+        """A watcher remakes a held cut from the fingerprint base its child collection hands back: the real child gives
+        the base an in-process collection of the same inputs keeps, under its cut's own fingerprint, and nothing else."""
+        arguments=self.prepare_watch();hosted.BASES.clear();self.addCleanup(hosted.BASES.clear)
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            value=hosted.child_collect(arguments,self.inputs)
+        handed=dict(hosted.BASES);hosted.BASES.clear()
+        # From where the child runs, which its relative configuration and binding paths are read against.
+        with contextlib.chdir(self.root):kept=hosted.collect(self.inputs,arguments)
+        self.assertEqual(list(handed),[value['sourceFingerprint']])
+        self.assertEqual(value['sourceFingerprint'],kept['sourceFingerprint'])
+        self.assertEqual(handed,hosted.BASES)
 
 class KeptTests(unittest.TestCase):
     """A watcher's kept reads: decision 1's three properties, and that an unchanged file isn't read again."""

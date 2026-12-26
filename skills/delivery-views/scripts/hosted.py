@@ -1041,7 +1041,8 @@ def read_runs(doc,config,argv,run):
 
 def moving_reads(directory,inputs,document):
     """What a cut reads that moves without a record write, as the cut would carry it: the lanes' run files, the
-    machine's ledger and the runs view the record names. `document` is the record as `record_document` reads it."""
+    machine's ledger and the runs view the record names, and what the record's view works out against the clock, its
+    status line and queue estimates. `document` is the record as `record_document` reads it."""
     config=inputs.config;argv=views.runs_argv(config,inputs.root);trace=[]
     scrub=list(set(config['scrubEnv'])|{config['hosted']['tokenEnv']})
     def run(*args):
@@ -1058,7 +1059,9 @@ def moving_reads(directory,inputs,document):
     last=[entry['kind'] for entry in document.get('journal') or []
           if isinstance(entry,dict) and entry.get('kind') in ('delivery.closed',*render.REOPENING)][-1:]
     machine=None if last==['delivery.closed'] else public._public_machine(render.read_machine_block(directory),stories)
-    return {'runs':trace,'laneRuns':public._public_lane_runs(render.read_lane_runs_block(directory,document)),'machine':machine}
+    # An override that expires, or a check that runs past its median, moves these with the clock alone.
+    clock=[render.review_state.delivery_status(document['state'],document['journal']),render.review_state.queue_estimates(document['state'])]
+    return {'runs':trace,'clock':clock,'laneRuns':public._public_lane_runs(render.read_lane_runs_block(directory,document)),'machine':machine}
 
 
 def input_keys(paths,inputs):
@@ -1679,11 +1682,13 @@ def watch(arguments,inputs):
                                 # moves without a write is read, and the same reads give the same cut. Anything that
                                 # can't be read here is left to the collection, which says why.
                                 try:keys,moving=input_keys(inventory,fresh),moving_reads(directory,fresh,kept.record(directory))
-                                except (PublishError,views.RunUnavailable,public.ProjectionError,OSError,ValueError):keys=moving=None
-                                if keys is not None and held is not None and held['keys']==keys and held['moving']['runs']==moving['runs']:
-                                    value,base=json.loads(held['cut']),held['base']
-                                    # Only the lanes' runs or the machine moved: the same record's cut, remade with theirs.
-                                    if held['moving']!=moving:value=remade(value,base,moving)
+                                except (PublishError,views.RunUnavailable,public.ProjectionError,OSError,ValueError,KeyError,TypeError):
+                                    keys=moving=None
+                                if (keys is not None and held is not None and held['keys']==keys
+                                        and [held['moving'][name] for name in ('runs','clock')]==[moving[name] for name in ('runs','clock')]):
+                                    # The same record's cut, remade with the lanes' runs and the machine read now: what the
+                                    # held cut carries of them may have been read later than `held['moving']`.
+                                    value,base=remade(json.loads(held['cut']),held['base'],moving),held['base']
                                 else:
                                     value=child_collect(arguments,fresh)
                                     base=BASES.get(value.get('sourceFingerprint')) if isinstance(value,dict) else None

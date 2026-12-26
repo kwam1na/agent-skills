@@ -2223,13 +2223,16 @@ class PendingFinalTests(unittest.TestCase):
             flow.main(['hosted-retry','--pending'])
         self.assertEqual(retried,[(self.archives/'APP-1'/'one'/'state',True)])
         self.assertEqual(printed.getvalue().splitlines(),[f"hosted: {self.archives/'APP-1'/'one'/'state'}: pending"])
-    def archived(self,delivery,*,finished=True,published=None,terminal=None):
-        """An archive under the archive location: its record, closed at 00:00:01 when `finished`; its identity, holding a
-        receipt published at `published` (ISO) when given; and a request in the `terminal` state when given."""
+    def archived(self,delivery,*,finished=True,published=None,terminal=None,updated='2026-11-15T00:00:01Z',
+                 finish_mark='2026-11-15T00:00:01Z',noted=None):
+        """An archive under the archive location: its record, closed at 00:00 and finished at `finish_mark` when
+        `finished`, its state updated at `updated`, with an entry after the close at `noted` when given; its identity,
+        holding a receipt published at `published` (ISO) when given; and a request in the `terminal` state when given."""
         record=self.archives/delivery/'closed'/'state';record.mkdir(parents=True)
-        state=render.review_state.initial_state('Archived');state['meta']['updatedAt']='2026-11-15T00:00:01Z'
+        state=render.review_state.initial_state('Archived');state['meta']['updatedAt']=updated
         journal=[{'id':10,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}}]
-        if finished:state['meta']['closing']={'started':{'entry':10,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':10,'at':'2026-11-15T00:00:01Z'}}
+        if noted is not None:journal.append({'id':11,'kind':'decision.recorded','at':noted,'subject':None,'lane':None,'data':{}})
+        if finished:state['meta']['closing']={'started':{'entry':10,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':10,'at':finish_mark}}
         (record/'state.json').write_text(json.dumps(state));(record/'journal.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in journal))
         publisher=hosted.Publisher(record,CFG['hosted'],delivery,FakeAPI())
         if published is not None:
@@ -2253,7 +2256,12 @@ class PendingFinalTests(unittest.TestCase):
               self.archived('APP-3',published='2026-11-14T00:00:00Z'):'final-publication-pending',
               self.archived('APP-4'):'final-publication-pending',
               # After the close's entry, before its finish mark: a cut of a record that hadn't finished.
-              self.archived('APP-10',published='2026-11-15T00:00:00.500Z'):'final-publication-pending'}
+              self.archived('APP-10',published='2026-11-15T00:00:00.500Z'):'final-publication-pending',
+              self.archived('APP-11',published='2026-11-15T00:00:05Z',terminal='publication-pending'):'final-publication-pending',
+              # A receipt after two of the record's last-write stamps and before the third, for each of the three.
+              self.archived('APP-12',published='2026-11-15T00:00:05Z',updated='2026-11-15T00:00:09Z'):'final-publication-pending',
+              self.archived('APP-13',published='2026-11-15T00:00:05Z',finish_mark='2026-11-15T00:00:09Z'):'final-publication-pending',
+              self.archived('APP-14',published='2026-11-15T00:00:05Z',noted='2026-11-15T00:00:09Z'):'final-publication-pending'}
         settled={self.archived('APP-5',published='2026-11-15T00:00:05Z',terminal='published-held'):'final-published',
                  self.archived('APP-6',published='2026-11-15T00:00:05Z',terminal='published'):'pending',
                  self.archived('APP-7',published='2026-11-15T00:00:05Z'):'final-published',

@@ -1778,10 +1778,12 @@ later than before.
 A confirmation collects again only what moves without a record write. While every
 file the last cut read keeps its key, and the configuration and binding are
 unchanged, it reads the lanes' run files, the machine's ledger and the runs view
-the record names. With those unchanged it sends the cut it holds. With the runs
-view unchanged and a lane's run or the machine moved, it sends that cut with their
-new reading in place of the old, the cut a collection would give. Anything else is
-collected in full, as is any record write, so the page is as fresh as before.
+the record names, and works out from the record it holds what moves with the clock
+alone: its status line, which an override's expiry changes, and its queue
+estimates. With the runs view and those unchanged, it sends the cut it holds, with
+the lanes' runs and the machine as it reads them now: the cut a collection would
+give. Anything else is collected in full, as is any record write, so the page is
+as fresh as before.
 
 A watcher with nothing to send exits. An archive's watcher exits once its final
 cut has published, its window has ended, or its request can't be read for any
