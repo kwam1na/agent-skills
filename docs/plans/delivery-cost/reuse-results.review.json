@@ -1,0 +1,133 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/reuse-results.md",
+  "planSha256": "14b160414b4423e4ed21ea27f259fa9051e3aa4f336e321d3ea3f8c8da3d0779",
+  "planCommit": "b3bc4127128badd4cb2ec99117125f71b8e31f7b",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "69d10d39576c5481eaa508ce1ccec56beda3d57e",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-25T15:03:12.103421Z",
+      "finishedAt": "2026-12-25T15:06:58.430237Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "9e581add2af66132c4624ed101e29846aba36090",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-25T15:26:29.913499Z",
+      "finishedAt": "2026-12-25T15:29:28.705771Z",
+      "open": [
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "b3bc4127128badd4cb2ec99117125f71b8e31f7b",
+      "outcome": "aligned",
+      "startedAt": "2026-12-25T15:29:58.417453Z",
+      "finishedAt": "2026-12-25T15:31:31.476451Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-reuse-results.plan",
+        "candidateRef": "b3bc4127128badd4cb2ec99117125f71b8e31f7b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "evidence": [
+          "Reviewed tree eb186feb1eab3f53b066ab2aaebdc837e64fef8e. At the start and at the end, `git rev-parse HEAD^{tree}` returned it and `git status --porcelain` was empty.",
+          "Carried findings: outcome-correctness-r1-1 to r1-5 were closed in round 2, and none is open. The delta leaves the text that fixed r1-1, r1-2, r1-3 and r1-5 unchanged (docs/plans/delivery-cost/reuse-results.md:99-102, docs/plans/delivery-cost/reuse-results.md:83-84, docs/plans/delivery-cost/reuse-results.md:176-178, docs/plans/delivery-cost/reuse-results.md:152-154). It extends r1-4's text without loosening it (docs/plans/delivery-cost/reuse-results.md:124-130), so all five still hold.",
+          "The two P2 notes from round 2 are adopted: a check the integration head's catalogue no longer holds is owed nothing and is named (docs/plans/delivery-cost/reuse-results.md:130), and an excused failure that can't be placed counts as in every listed check (docs/plans/delivery-cost/reuse-results.md:126-127).",
+          "Delta reviewed: `git diff 9e581add2af66132c4624ed101e29846aba36090..b3bc4127128badd4cb2ec99117125f71b8e31f7b`, three files. The plan under review was read in full where it changed and in context elsewhere, and the program plan's epic 4 edits were read for consistency with it. `plan.review.json` is the program plan's own review record and was only skimmed. No new P0 or P1 finding.",
+          "The ownership rule for sealed folders matches what `lead-suite` does now with its pid and process start (skills/run-delivery/scripts/run_delivery.py:26752-26755), and V26-3812 tests both a dead and a live owner (docs/plans/delivery-cost/reuse-results.md:227). The rule that a `check` of only some tests never counts matches how `tree_records` separates partial runs (skills/run-delivery/scripts/run_delivery.py:9006-9014).",
+          "P2 note: decision 7 lets the latest finished whole run decide, \"whether it was a `check` or a suite that covers it\" (docs/plans/delivery-cost/reuse-results.md:128). A failed suite covers nothing, so read literally, a whole `check` that passed and then a suite that failed in that check at the same tree leaves the pass standing. R1 tests only the other order (docs/plans/delivery-cost/reuse-results.md:278-279), and `lead_integrate` reads no suite result today (skills/run-delivery/scripts/run_delivery.py:27120-27122). Not filed: the check did pass whole at that tree, so a wrong reuse is still caught, and the guide already holds the step on such a suite until it is diagnosed (skills/orchestrate-work/references/orchestration-guide.md:948). R1 can say that a finished full suite whose failures include the check, or can't be placed, counts as a failed run of it, and add that order to the criterion.",
+          "Declined: the program plan changed after its recorded round 3, so `planSha256` in `plan.review.json` names the earlier text. That file belongs to another review subject, and this plan's first handoff has the operator approve the changed epic 4 (docs/plans/delivery-cost/reuse-results.md:339).",
+          "The program plan's epic 4 now agrees with this plan: it says a check fails without a file it needs, and that the safety net is a rerun in a whole checkout (docs/plans/delivery-cost/plan.md:125-133).",
+          "Docs response judged with the rest: unchanged and sufficient.",
+          "No sensors, tests or mutants were run, as the brief sets for a plan review. The judgement rests on reading the plan and the code it changes. The plan's measured times and trial counts were not reproduced.",
+          "Model class: Claude Opus 5.6 (claude-opus-5-6). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed to it.",
+          "Approval conditions: none, because this result raises no finding."
+        ],
+        "resolvedFindings": []
+      },
+      "resultSha256": "b5ae88818d19faf5d3cd5d6d33aaa8ad2b6caac91c2ae9c1502a669ba52378c6"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-reuse-results.plan",
+        "candidateRef": "b3bc4127128badd4cb2ec99117125f71b8e31f7b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted. The latest finished whole run at the tree decides for each check, and a `check` of only some of its tests never counts (docs/plans/delivery-cost/reuse-results.md:128-129). R1 tests a pass then a failure, a failure then a pass, and a passing `check --tests` (docs/plans/delivery-cost/reuse-results.md:278-279)."
+          },
+          {
+            "id": "adversarial-testing-r2-2",
+            "state": "fixed",
+            "resolution": "Adopted. A changed path that matches the list runs the check again though `selection.unread` matches it, on a carry and on a lane's record, and though a lead's grant covers the check (docs/plans/delivery-cost/reuse-results.md:225-226)."
+          },
+          {
+            "id": "adversarial-testing-r2-3",
+            "state": "fixed",
+            "resolution": "Adopted. The sealed folder records its owner's pid and start time, and a later run clears only one whose owner is gone (docs/plans/delivery-cost/reuse-results.md:93-95). Both sides are tested (docs/plans/delivery-cost/reuse-results.md:227)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree eb186feb1eab3f53b066ab2aaebdc837e64fef8e. Start check: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty. End check: the same, both passed.",
+          "Verification round: the three carried findings were re-checked against the revision and their approval conditions, and each is fixed as proposed. The delta was derived with `git diff` from 9e581add2af66132c4624ed101e29846aba36090. All of its changes to the plan under review were read. Its edits to `docs/plans/delivery-cost/plan.md` and `docs/plans/delivery-cost/plan.review.json` were read for consistency only, since they are another review's subject.",
+          "The round 2 notes were adopted too: an excused failure that can't be placed counts as in every listed check (docs/plans/delivery-cost/reuse-results.md:126-127), a check no longer in the catalogue is owed nothing and is named (docs/plans/delivery-cost/reuse-results.md:130), and each check marked `inFullHealth` is shown to run in a full suite's log (docs/plans/delivery-cost/reuse-results.md:311).",
+          "P2 note: decision 7 lets the latest whole run decide when it is a `check` or \"a suite that covers it\" (docs/plans/delivery-cost/reuse-results.md:128), and a failed suite covers nothing (docs/plans/delivery-cost/reuse-results.md:124-126). So a passing whole `check` followed by a full suite in which that same check fails reads as passed. R1 tests only the other order (docs/plans/delivery-cost/reuse-results.md:278-279). Say that a suite whose failures include the check, or can't be placed, counts as a failed run of it, and test that order. Not filed: a whole run did pass at the tree, and the failed suite is itself on the record.",
+          "P2 note: two rules new in this revision have no done-when line of their own, the excused failure that can't be placed (docs/plans/delivery-cost/reuse-results.md:126-127) and the check gone from the catalogue (docs/plans/delivery-cost/reuse-results.md:130). Not filed: `known_flakes` excuses a failure only once it finds the check that owns it, so the first is hard to reach (skills/orchestrate-work/scripts/check_failures.py:379-407), and the second blocks nothing if it is wrong in the strict direction. One R1 line each would settle them.",
+          "No test, sensor or mutant was run, as the brief scopes none. Mutations were reasoned from the revised lines and the code they change or call. No file was added to the checkout.",
+          "Model class: Claude Opus (claude-opus-5-6). Realization basis: host-convention.",
+          "Limitation: a native subagent; no progress or permission signals are exposed to it.",
+          "Approval conditions: no finding is raised this round, so none is outstanding. The P2 notes are advice and don't block approval."
+        ]
+      },
+      "resultSha256": "c3b256235f7bb00a56a5875f9c71ab462a79953de6162438a4e9f4fbd266eef1"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 12, 3, 0."
+  ]
+}
