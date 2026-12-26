@@ -3609,6 +3609,10 @@
           "type": "planDecisions",
           "optional": true
         },
+        "titles": {
+          "type": "names",
+          "optional": true
+        },
         "outcome": {
           "type": "decisionOutcome",
           "optional": true

@@ -410,7 +410,10 @@
           "body": [
             "At least halved, or you accept the number."
           ],
-          "kept": true
+          "kept": true,
+          "said": [
+            "At least halved."
+          ]
         }
       ],
       "superseded": [

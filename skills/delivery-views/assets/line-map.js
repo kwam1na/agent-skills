@@ -5202,58 +5202,86 @@
     return entriesOf(doc).filter(function (entry) { return entry.kind === "decision.recorded"; }).map(function (entry) {
       return { id: entry.id, at: entry.at, subject: text(entry.subject), text: text(entry.data.text), why: text(entry.data.why),
         by: text(entry.data.by), outcome: text(entry.data.outcome),
-        decides: list(entry.data.decides).filter(function (n) { return typeof n === "number"; }),
+        decides: list(entry.data.decides).filter(function (n) { return typeof n === "number"; }), titles: list(entry.data.titles).map(text),
         supersedes: list(entry.data.supersedes).map(text).filter(Boolean) };
     });
   }
+  /** A decision's title as its identity: its words alone, without marks, case or a closing stop, as lead-decide's plan reader has it. */
+  function decisionTitle(head) { return text(head).replace(/[`*.\s]+/g, " ").trim().toLowerCase(); }
   /**
-   * What the plan chapter shows of the plan's decisions: `decisions`, each with the calls on it; `rows`, a row for each
-   * decision a call changed and each heading a call superseded, in the plan's order then the order they were first
-   * superseded; and `kept`, each decision the plan kept for the operator that the lead made a call on. A preview was never
-   * approved, so it has none of them.
+   * What the plan chapter shows of the plan's decisions: `decisions`, the plan's own then those it held once and holds no
+   * longer, each with the calls on it; `rows`, a row for each decision a call changed and each heading a call superseded,
+   * in the plan's order then the order they were first superseded; and `kept`, each decision the plan kept for the
+   * operator that the lead made a call on. A call stays with the decision it named by number and title, whatever number
+   * that has now; with no title recorded, it goes by the number. A preview was never approved, so it has none of them.
    */
   function planDecided(doc) {
     var calls = isObject(plan.preview) ? [] : planCalls(doc);
-    var decisions = list(plan.decisions).filter(function (entry) { return isObject(entry) && typeof entry.n === "number" && text(entry.head); })
-      .map(function (entry) {
-        var shape = decisionOf(entry);
-        var before = Array.isArray(entry.said) ? decisionOf({ head: shape.head, body: entry.said }).body : null;
-        return { n: entry.n, head: shape.head, body: shape.body, kept: entry.kept === true, said: before || (shape.body.length ? shape.body : [shape.head]),
-          calls: calls.filter(function (call) { return call.decides.indexOf(entry.n) >= 0; }) };
+    function read(entries, gone) {
+      return list(entries).filter(function (entry) { return isObject(entry) && typeof entry.n === "number" && text(entry.head); }).map(function (entry) {
+        var shape = decisionOf(entry), own = shape.body.length ? shape.body : [shape.head];
+        var then = Array.isArray(entry.said) ? decisionOf({ head: shape.head, body: entry.said }).body : [];
+        return { n: entry.n, id: (gone ? "was-" : "") + entry.n, head: shape.head, body: shape.body, own: own, said: then.length ? then : own, reworded: then.length > 0,
+          kept: entry.kept === true, keptSince: entry.keptSince === true, added: gone ? null : entry.added, was: gone ? null : entry.was, gone: gone, calls: [] };
       });
-    var byNumber = Object.create(null), rows = [], sections = Object.create(null);
-    decisions.forEach(function (decision) { byNumber[decision.n] = decision; });
-    // The lead's own call on a decision the plan kept for the operator.
-    function took(call) { return call.by === "lead" && call.decides.some(function (n) { return byNumber[n] && byNumber[n].kept; }); }
-    // A part's row: its latest change is what holds now, the changes before it are earlier ones, and what acts on it after is "then".
-    function row(id, name, changes, said, acting, moved) {
-      var now = changes[changes.length - 1];
-      var then = acting.filter(function (call) { return changes.indexOf(call) < 0 && calls.indexOf(call) > calls.indexOf(now); });
-      return { id: id, name: name, now: now, earlier: changes.slice(0, -1), said: said, then: then, moved: moved || changes.concat(then).some(took) };
     }
-    var numbers = [];
+    var now = read(plan.decisions, false), decisions = now.concat(read(plan.removedDecisions, true)), unlisted = [];
+    function named(n, title) {
+      var found = decisions.concat(unlisted).filter(function (decision) { return title ? decisionTitle(decision.head) === decisionTitle(title) : decision.n === n; });
+      var one = found.filter(function (decision) { return decision.n === n; })[0] || found[0];
+      if (one) { return one; }
+      // The plan holds no such decision, so the call stands under what it named, never under another that has its number.
+      one = { n: n, id: "was-" + n + "-" + (decisions.length + unlisted.length), head: title, body: [], own: [], said: [], gone: true, calls: [] };
+      (title && now.length ? decisions : unlisted).push(one);
+      return one;
+    }
     calls.forEach(function (call) {
-      if (call.outcome === "changed") { call.decides.forEach(function (n) { if (numbers.indexOf(n) < 0) { numbers.push(n); } }); }
+      call.on = [];
+      call.decides.forEach(function (n, i) {
+        var decision = named(n, call.titles[i]);
+        if (call.on.indexOf(decision) < 0) { call.on.push(decision); decision.calls.push(call); }
+      });
     });
-    numbers.sort(function (a, b) { return a - b; }).forEach(function (n) {
-      var acting = calls.filter(function (call) { return call.decides.indexOf(n) >= 0; });
-      var decision = byNumber[n];
-      rows.push(row("d" + n, "Decision " + n + (decision ? " · " + decision.head.replace(/\.$/, "") : ""),
-        acting.filter(function (call) { return call.outcome === "changed"; }),
-        decision ? decision.said : [], acting, false));
-    });
+    // The lead's own call on a decision the plan kept for the operator.
+    function took(call) { return call.by === "lead" && call.on.some(function (decision) { return decision.kept; }); }
+    // A part's row: its latest change is what holds now, the changes before it are earlier ones, and what acts on it after is "then".
+    function row(id, name, changes, part, acting, moved) {
+      var last = changes[changes.length - 1];
+      var then = acting.filter(function (call) { return changes.indexOf(call) < 0 && calls.indexOf(call) > calls.indexOf(last); });
+      return Object.assign({ id: id, name: name, now: last, earlier: changes.slice(0, -1), then: then, moved: moved || changes.concat(then).some(took) }, part);
+    }
+    function changed(call) { return call.outcome === "changed"; }
+    var rows = decisions.concat(unlisted).filter(function (decision) { return decision.calls.some(changed); })
+      .sort(function (a, b) { return a.n - b.n; }).map(function (decision) {
+        return row("d" + decision.id, "Decision " + decision.n + (decision.head ? " · " + decision.head.replace(/\.$/, "") : ""), decision.calls.filter(changed),
+          { said: decision.said, own: decision.reworded ? decision.own : [], added: decision.added }, decision.calls, false);
+      });
+    var sections = Object.create(null), headings = [];
     list(plan.superseded).filter(isObject).forEach(function (part) { sections[text(part.heading)] = part; });
-    var headings = [];
     calls.forEach(function (call) { call.supersedes.forEach(function (heading) { if (headings.indexOf(heading) < 0) { headings.push(heading); } }); });
     headings.forEach(function (heading, i) {
       var part = sections[heading] || {}, held = list(part.decisions);
       // Superseding the section that kept decisions for the operator is what moved them.
-      rows.push(Object.assign(row("h" + (i + 1), heading, calls.filter(function (call) { return call.supersedes.indexOf(heading) >= 0; }),
-        text(part.text) ? [text(part.text)] : [], calls.filter(function (call) { return call.decides.some(function (n) { return held.indexOf(n) >= 0; }); }),
-        held.length > 0), { heading: heading }));
+      rows.push(row("h" + (i + 1), heading, calls.filter(function (call) { return call.supersedes.indexOf(heading) >= 0; }),
+        { heading: heading, said: text(part.text) ? [text(part.text)] : [], own: [], added: part.added },
+        calls.filter(function (call) { return call.on.some(function (decision) { return held.indexOf(decision.n) >= 0; }); }), held.length > 0));
     });
-    return { decisions: decisions, rows: rows, took: took,
-      kept: decisions.filter(function (decision) { return decision.calls.some(took); }) };
+    return { decisions: decisions, calls: calls, rows: rows, took: took,
+      kept: decisions.filter(function (decision) { return decision.kept && decision.calls.some(took); }) };
+  }
+
+  /** When the plan gained a part, by the day its text gives: "Added Dec 25", or "Added since the start". */
+  function addedWhen(added) {
+    var day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text(added));
+    if (!day || !MONTHS[day[2] - 1]) { return "Added since the start"; }
+    return "Added " + MONTHS[day[2] - 1] + " " + Number(day[3]) + (Number(day[1]) === new Date(Date.now()).getFullYear() ? "" : ", " + day[1]);
+  }
+  /** Where a decision and the plan at the delivery's start disagree, in a few words; null where they don't. */
+  function decisionMark(decision) {
+    if (decision.gone) { return "No longer in the plan"; }
+    if (decision.added) { return addedWhen(decision.added); }
+    var was = typeof decision.was === "number" ? "Was decision " + decision.was : "";
+    return was && decision.reworded ? was + ", reworded since the start" : was || (decision.reworded ? "Reworded since the start" : null);
   }
 
   /** A call's day, "Dec 24", with the year only when it isn't this one. */
@@ -5306,14 +5334,14 @@
   function keptLine(doc, decided) {
     if (!decided.kept.length) { return null; }
     var latest = null;
-    planCalls(doc).forEach(function (call) { if (decided.took(call)) { latest = call; } });
-    var on = decided.kept.filter(function (decision) { return latest.decides.indexOf(decision.n) >= 0; });
+    decided.calls.forEach(function (call) { if (decided.took(call)) { latest = call; } });
+    var on = decided.kept.filter(function (decision) { return latest.on.indexOf(decision) >= 0; });
     var others = decided.kept.filter(function (decision) { return on.indexOf(decision) < 0; });
     var many = decided.kept.length, shared = Boolean(collabOf(doc));
     function way(decision, words) {
-      var link = withKey(el("a", "dc-review", words), "review-call", String(decision.n));
-      link.href = "#plan-decision-" + decision.n;
-      link.addEventListener("click", function (event) { event.preventDefault(); openDecision(decision.n); });
+      var link = withKey(el("a", "dc-review", words), "review-call", decision.id);
+      link.href = "#plan-decision-" + decision.id;
+      link.addEventListener("click", function (event) { event.preventDefault(); openDecision(decision.id); });
       return link;
     }
     var line = add(el("p", "plan-kept"), (many === 1 ? "One" : capital(numberWord(many))) + (shared ? " of the operator's calls " : " of your calls ") +
@@ -5351,7 +5379,11 @@
         });
         return ul;
       }
-      if (row.said.length) { fact(plan.wordsFrom === "current" ? "Plan says now" : "Plan said", planWords(el("div", "dc-plan"), row.said, linked)); }
+      if (row.said.length) {
+        fact(row.added ? "Plan says" : plan.wordsFrom === "current" ? "Plan says now" : "Plan said",
+          add(planWords(el("div", "dc-plan"), row.said, linked), row.added ? el("p", "dc-note", addedWhen(row.added) + ", so these are its words today.") : null));
+      }
+      if (row.own.length) { fact("Plan says now", planWords(el("div", "dc-plan"), row.own, linked)); }
       if (row.earlier.length) { fact("Before", listed(row.earlier)); }
       fact("Why", worded("p", null, row.now.why));
       if (row.then.length) { fact("Then", listed(row.then)); }
@@ -5363,9 +5395,9 @@
     });
     return add(box, wordsNote());
   }
-  /** That the approved plan couldn't be read, so its current words stand in for what it said and what it kept. */
+  /** That the plan as the delivery started couldn't be read, so its current words stand in for what it said and what it kept. */
   function wordsNote() {
-    return plan.wordsFrom === "current" ? el("p", "dc-note", "The plan as approved couldn't be read, so this goes by the plan's current words.") : null;
+    return plan.wordsFrom === "current" ? el("p", "dc-note", "The plan as the delivery started couldn't be read, so this goes by the plan's current words.") : null;
   }
   /** Where a superseded part stands, it says so and when, with the way to what changed. */
   function supersededMark(row, className, from) {
@@ -5678,7 +5710,7 @@
     if (!decision.calls.length) { return null; }
     var told = decision.calls.filter(function (call) { return OUTCOME_WORDS[call.outcome]; });
     var last = (told.length ? told : decision.calls).slice(-1)[0];
-    return add(el("span", "pd-tag"), decision.calls.some(took) ? el("span", "dc-kept-dot") : null,
+    return add(el("span", "pd-tag"), decision.kept && decision.calls.some(took) ? el("span", "dc-kept-dot") : null,
       (OUTCOME_WORDS[last.outcome] || "Call made") + " · " + callDay(last.at));
   }
   /** One call on a decision: what, why, who and when. One that was the operator's and the lead made is marked so. */
@@ -5686,7 +5718,7 @@
     var mine = took && decision.kept && call.by === "lead";
     return add(el("div", "pd-call" + (mine ? " kept" : "")),
       mine ? el("p", "pd-kept", (collabOf(doc) ? "Kept for the operator in the plan" : "Kept for you in the plan") + " · made by the lead") : null,
-      worded("p", "pd-what", call.text), worded("p", "pd-why", call.why), callBy(doc, call, "decision-" + decision.n, callTime(call.at)));
+      worded("p", "pd-what", call.text), worded("p", "pd-why", call.why), callBy(doc, call, "decision-" + decision.id, callTime(call.at)));
   }
   /**
    * The plan's decisions, numbered as the plan numbers them: each headline always shows, so the calls read at a glance,
@@ -5697,7 +5729,8 @@
     var box = el("div", "plan-decided");
     var rows = el("ol", "plan-decisions");
     var boxes = [];
-    var numbers = decisions.map(function (decision) { return decision.n; });
+    var current = decisions.filter(function (decision) { return !decision.gone; });
+    var numbers = current.map(function (decision) { return decision.n; });
     function words(said) { return decisionWords(said, numbers); }
     var all = withKey(el("button", "pd-all"), "decisions", "all");
     all.type = "button";
@@ -5711,23 +5744,30 @@
     }
     function sayAll() { all.textContent = allOpen() ? "Close all" : "Open all"; }
     decisions.forEach(function (decision) {
-      var n = decision.n, calls = list(decision.calls);
-      var row = el("li", "pd");
-      row.id = "plan-decision-" + n;
+      var id = decided ? decision.id : String(decision.n), calls = list(decision.calls);
+      var row = el("li", "pd" + (decision.gone ? " gone" : ""));
+      row.id = "plan-decision-" + id;
       var head = add.apply(null, [el("span", "pd-head")].concat(words(decision.head)));
-      var line = [el("span", "pd-n", String(n)), head, decided ? decisionTag(decision, decided.took) : null];
-      if (!decision.body.length && !calls.length) {
+      var mark = decided ? decisionMark(decision) : null;
+      var line = [el("span", "pd-n", String(decision.n)), head, mark ? el("span", "pd-mark", mark) : null, decided ? decisionTag(decision, decided.took) : null];
+      var next = decision.gone ? current.filter(function (other) { return other.n === decision.n; })[0] : null;
+      var notes = [next ? "Decision " + next.n + " is now “" + next.head.replace(/\.$/, "") + "”." : null,
+        decision.keptSince ? "The plan kept this for " + (collabOf(doc) ? "the operator" : "you") + " after the delivery started." : null].filter(Boolean);
+      if (!decision.body.length && !calls.length && !notes.length && !decision.reworded) {
         rows.appendChild(add(row, add.apply(null, [el("div", "pd-line")].concat(line))));
         return;
       }
-      var body = planWords(el("div", "pd-body"), decision.body, words);
+      // A number in words the plan no longer holds may name another decision now, so it is no link.
+      var body = planWords(el("div", "pd-body"), decision.reworded ? decision.said : decision.body, decision.reworded || decision.gone ? linked : words);
+      if (decision.reworded) { planWords(add(body, el("p", "dc-note", "The plan has been reworded since the delivery started. It now says:")), decision.own, words); }
+      notes.forEach(function (note) { body.appendChild(worded("p", "dc-note", note)); });
       calls.forEach(function (call) { body.appendChild(callNode(doc, call, decision, decided.took)); });
       var fold = el("details", "pd-fold");
-      fold.setAttribute("data-n", String(n));
+      fold.setAttribute("data-n", id);
       boxes.push(fold);
       rows.appendChild(add(row, add(fold, add.apply(null, [el("summary", "pd-line")].concat(line)), body)));
-      page.fold(fold, { key: "decision:" + n, of: row, onChange: sayAll, onOpen: sayAll });
-      if (decided && calls.some(decided.took)) { startOpen(fold, "decision:" + n); }
+      page.fold(fold, { key: "decision:" + id, of: row, onChange: sayAll, onOpen: sayAll });
+      if (decision.kept && calls.some(decided.took)) { startOpen(fold, "decision:" + id); }
     });
     if (boxes.length) {
       all.addEventListener("click", function () {

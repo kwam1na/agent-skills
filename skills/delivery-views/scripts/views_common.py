@@ -764,7 +764,7 @@ PLAN_DECISION_BLOCKS, PLAN_DECISION_ITEMS = 20, 20
 PLAN_RECORD_KINDS = ("handed", "merged", "review")
 PLAN_CHANGE_KINDS = ("added", "removed", "relaxed", "changed", "finish")
 PLAN_KEYS = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
-             "changes", "evidence", "approvals", "outOfScope", "decisions", "superseded", "wordsFrom",
+             "changes", "evidence", "approvals", "outOfScope", "decisions", "removedDecisions", "superseded", "wordsFrom",
              "planReview", "closeOut", "preview")
 PLAN_REQUIRED = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
                  "changes", "evidence")
@@ -816,14 +816,21 @@ def _plan_decision_words(value: dict, where: str) -> None:
     _text(value["head"], f"{where}.head", PLAN_TEXT)
     if "body" not in value:
         return
-    if not _bounded(value["body"], f"{where}.body", PLAN_DECISION_BLOCKS):
-        raise ConfigError(f"{where}.body: must hold at least one block")
     _plan_blocks(value["body"], f"{where}.body")
+
+
+def _plan_added(value: dict, where: str) -> None:
+    """A part the plan gained after the delivery started: the day its text gives, else true."""
+    if "added" in value and value["added"] is not True and not (
+            isinstance(value["added"], str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value["added"])):
+        raise ConfigError(f"{where}.added: must be true or a day such as 2026-12-25")
 
 
 def _plan_blocks(value: object, where: str) -> None:
     """Paragraphs and `{items}` lists of bullets, within their caps."""
-    for j, block in enumerate(_bounded(value, where, PLAN_DECISION_BLOCKS)):
+    if not _bounded(value, where, PLAN_DECISION_BLOCKS):
+        raise ConfigError(f"{where}: must hold at least one block")
+    for j, block in enumerate(value):
         at = f"{where}[{j}]"
         if isinstance(block, str):
             _text(block, at, PLAN_TEXT)
@@ -1165,20 +1172,26 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
                 named.add(story)
     for i, text in enumerate(_bounded(plan.get("outOfScope", []), "outOfScope", PLAN_LIST)):
         _text(text, f"outOfScope[{i}]", PLAN_TEXT)
-    numbers: set[int] = set()
-    for i, decision in enumerate(_bounded(plan.get("decisions", []), "decisions", PLAN_LIST)):
-        at = f"decisions[{i}]"
-        _plan_object(decision, at, {"n", "head", "body", "kept", "said"}, {"n", "head"})
-        _plan_number(decision["n"], f"{at}.n", numbers)
-        _plan_decision_words(decision, at)
-        if "kept" in decision and not isinstance(decision["kept"], bool):
-            raise ConfigError(f"{at}.kept: must be true or false")
-        if "said" in decision:
-            _plan_blocks(decision["said"], f"{at}.said")
+    for name, since in (("decisions", {"said", "was", "added", "keptSince"}), ("removedDecisions", set())):
+        numbers: set[int] = set()
+        for i, decision in enumerate(_bounded(plan.get(name, []), name, PLAN_LIST)):
+            at = f"{name}[{i}]"
+            _plan_object(decision, at, {"n", "head", "body", "kept", *since}, {"n", "head"})
+            _plan_number(decision["n"], f"{at}.n", numbers)
+            _plan_decision_words(decision, at)
+            for key in ("kept", "keptSince"):
+                if key in decision and not isinstance(decision[key], bool):
+                    raise ConfigError(f"{at}.{key}: must be true or false")
+            if "said" in decision:
+                _plan_blocks(decision["said"], f"{at}.said")
+            if "was" in decision:
+                _plan_number(decision["was"], f"{at}.was", set())
+            _plan_added(decision, at)
     headings: set[str] = set()
     for i, part in enumerate(_bounded(plan.get("superseded", []), "superseded", PLAN_LIST)):
         at = f"superseded[{i}]"
-        _plan_object(part, at, {"heading", "text", "decisions"}, {"heading"})
+        _plan_object(part, at, {"heading", "text", "decisions", "added"}, {"heading"})
+        _plan_added(part, at)
         if _text(part["heading"], f"{at}.heading", PLAN_TEXT) in headings:
             raise ConfigError(f"{at}.heading: repeats a heading")
         headings.add(part["heading"])

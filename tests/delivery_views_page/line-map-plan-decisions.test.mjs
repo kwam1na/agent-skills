@@ -71,19 +71,52 @@ test("a changed part opens to what the plan said, why, the calls that followed, 
 test("a change says what the approved plan said, not a later edit, and says so when that couldn't be read", async () => {
   const edited = [{ ...DECISIONS[2], body: ["Only this machine's."], said: ["At least ten merged stories.", { items: ["From both."] }] }, DECISIONS[3]];
   const [{ app }] = await shown(delivery([REPLAY], { decisions: edited }));
-  expect(texts(app, "#plan .dc-fact")).toEqual(["Plan saidAt least ten merged stories.From both.", "WhyThe other was offline."]);
-  expect(app.querySelector("#plan-decision-6 .pd-body p").textContent).toBe("Only this machine's.");
-  expect(app.querySelector("#plan .dc-note")).toBeNull();
-  // A decision the approved plan didn't have said nothing then.
-  const [added] = await shown(delivery([REPLAY], { decisions: [{ ...edited[0], said: [] }] }));
-  expect(texts(added.app, "#plan .dc-label")).toEqual(["Why"]);
-  const note = "The plan as approved couldn't be read, so this goes by the plan's current words.";
+  expect(texts(app, "#plan .dc-fact")).toEqual(["Plan saidAt least ten merged stories.From both.", "Plan says nowOnly this machine's.", "WhyThe other was offline."]);
+  expect(texts(app, "#plan-decision-6 .pd-body > p").slice(0, 3)).toEqual(["At least ten merged stories.", "The plan has been reworded since the delivery started. It now says:", "Only this machine's."]);
+  expect(app.querySelector("#plan-decision-6 .pd-mark").textContent).toBe("Reworded since the start");
+  const note = "The plan as the delivery started couldn't be read, so this goes by the plan's current words.";
   const [now] = await shown(delivery([REPLAY], { decisions: DECISIONS, wordsFrom: "current" }));
   expect(texts(now.app, "#plan .dc-label")).toEqual(["Plan says now", "Why"]);
   expect([texts(now.app, "#plan .plan-changed .dc-note"), texts(now.app, `${FOLD} .dc-note`)]).toEqual([[note], [note]]);
   // With nothing kept and nothing changed, nothing rests on the approved words.
   const [none] = await shown(delivery([], { decisions: DECISIONS.slice(0, 1), wordsFrom: "current" }));
   expect(none.app.querySelector("#plan .dc-note")).toBeNull();
+});
+
+test("a decision or heading the plan gained since the start is marked, with the day its text gives", async () => {
+  const gained = [DECISIONS[0], { n: 13, head: "A call names its decision.", body: ["Added on 2026-10-25."], added: "2026-10-25", kept: true },
+    { n: 14, head: "Undated", added: true }, { n: 15, head: "Last year's", added: "2025-12-25" }, { ...DECISIONS[3], keptSince: true }];
+  const on = call(1, { text: "Three facts.", why: "The canvas.", decides: [13], titles: ["A call names its decision."], outcome: "changed", by: "operator", supersedes: ["Late"] });
+  const [{ app }] = await shown(delivery([on], { decisions: gained, superseded: [{ heading: "Late", text: "New.", added: true }] }));
+  expect(texts(app, `${FOLD} .pd-line`).slice(1, 4)).toEqual(["13A call names its decision.Added Oct 25Changed · Oct 30", "14UndatedAdded since the start", "15Last year'sAdded Dec 25, 2025"]);
+  expect(texts(app, "#plan .dc-fact")).toEqual(["Plan saysAdded on 2026-10-25.Added Oct 25, so these are its words today.", "WhyThe canvas.",
+    "Plan saysNew.Added since the start, so these are its words today.", "WhyThe canvas."]);
+  expect(texts(app, "#plan-decision-7 .dc-note")).toEqual(["The plan kept this for you after the delivery started."]);
+  expect(app.querySelector("#plan-decision-1 .pd-mark")).toBeNull();
+});
+
+test("a renumbered plan keeps each call with the decision it named, and a dropped decision doesn't vanish", async () => {
+  // The halving was 7 and is now 6; the replay is gone, and 7 is another decision now.
+  const decisions = [{ n: 6, head: "The `halving`", body: ["At least halved."], kept: true, was: 7 }, { n: 7, head: "Another rule.", body: ["New."], added: true }];
+  const removedDecisions = [{ n: 6, head: "The replay.", body: ["Ten stories, as decision 7 has it."] }];
+  const titled = (entry, title) => ({ ...entry, data: { ...entry.data, titles: [title] } });
+  const lost = call(7, { text: "Set aside.", why: "Asked.", decides: [9], titles: ["A rule since dropped"], outcome: "settled", by: "lead" });
+  const calls = [titled(REPLAY, "The replay."), titled(HALVING, "The halving"), lost];
+  const [{ app }, gone] = await shown(delivery(calls, { decisions, removedDecisions }), [{ click: "#plan .plan-kept a" }]);
+  expect([...app.querySelectorAll(`${FOLD} .pd`)].map((row) => [row.id, row.querySelector(".pd-head").textContent, row.querySelector(".pd-mark")?.textContent ?? null, [...row.querySelectorAll(".pd-what")].map((what) => what.textContent)])).toEqual([
+    ["plan-decision-6", "The halving", "Was decision 7", ["Accepted at 38 checks, not 30."]],
+    ["plan-decision-7", "Another rule.", "Added since the start", []],
+    ["plan-decision-was-6", "The replay.", "No longer in the plan", ["Only this machine's archives were read."]],
+    ["plan-decision-was-9-3", "A rule since dropped", "No longer in the plan", ["Set aside."]]]);
+  expect(texts(app, "#plan .dc-name")).toEqual(["Decision 6 · The replay"]);
+  expect(openOnes(app)).toEqual(["6"]);
+  expect(gone.focused).toBe("fold:decision:6");
+  // It says what has its number now, and a number in its old words is no link to that.
+  expect(texts(app, "#plan-decision-was-6 .dc-note")).toEqual(["Decision 6 is now “The halving”."]);
+  expect(app.querySelector("#plan-decision-was-6 .pd-ref")).toBeNull();
+  // A decision both reworded and renumbered says both.
+  const both = await shown(delivery([], { decisions: [{ ...decisions[0], said: ["Halved."] }] }));
+  expect(both[0].app.querySelector("#plan-decision-6 .pd-mark").textContent).toBe("Was decision 7, reworded since the start");
 });
 
 test("a part changed twice shows the latest, with the change before it when opened", async () => {

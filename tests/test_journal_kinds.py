@@ -131,7 +131,7 @@ TABLE = {
     "gap.noted": ("S", "note", "class *text* *why* by release? generation? command? evidence? occurrenceOf?", "", "-"),
     "blocker.resolved": ("H", "landed", "*why*", "answers:blocker.recorded,deferral.breached",
                          "ticket-or-epic: Blocker resolved"),
-    "decision.recorded": ("H", "decision", "*text* *why* carries? into? supersedes? decides? outcome? by?", "",
+    "decision.recorded": ("H", "decision", "*text* *why* carries? into? supersedes? decides? titles? outcome? by?", "",
                           "ticket-or-epic: Decision"),
     "lease.granted": ("S", "note", "lease holder", "", "ticket-or-epic: Lease granted"),
     "lease.released": ("S", "note", "lease holder", "answers:lease.granted", "ticket-or-epic: Lease released"),
@@ -637,7 +637,7 @@ class JournalFactsTests(unittest.TestCase):
                 self.refused("decision.recorded", {**call, **facts}, expected)
         for outcome in ("settled", "changed", "not-met", "widened"):
             for by in ("lead", "operator"):
-                facts = {**call, "decides": [7, 4], "outcome": outcome, "by": by}
+                facts = {**call, "decides": [7, 4], "titles": ["The halving.", "The `rule`"], "outcome": outcome, "by": by}
                 self.assertEqual(self.append("decision.recorded", facts)["data"], facts)
         self.assertEqual(self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})["data"]["why"], "It holds.")
         self.assertEqual(self.append("blocker.recorded", {"text": "The lead must choose."})["data"]["text"], "The lead must choose.")

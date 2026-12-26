@@ -202,7 +202,9 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
   only spaces. Give them with `--text` and `--why`. A decision may also say
-  `decides`, the numbers of the plan decisions it acts on, `outcome`, one of
+  `decides`, the numbers of the plan decisions it acts on, `titles`, their
+  titles in the same order, which hold it to them when the plan is renumbered,
+  `outcome`, one of
   `settled`, `changed`, `not-met` and `widened`, and `by`, `lead` or `operator`.
   An entry with no `by` names no decider.
 - **A kind may be left out of a lane's line.** `"laneLine": false` on a kind says that its entries tell nothing of how

@@ -1281,7 +1281,7 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
 .dc-then .took { font-weight: 500; }
 .dc-then .dc-kept-dot { margin-left: 4px; vertical-align: 1px; }
 .dc-reason { color: var(--soft); }
-.dc-note { margin: 0; padding: 8px 0; font-size: 13px; color: var(--faint); }
+.dc-note { margin: 0; padding: 4px 0; font-size: 13px; color: var(--faint); }
 .dc-by { margin: 0; font-size: 13px; color: var(--faint); }
 /* The plan's decisions: a numbered headline each, read at a glance; one with reasons opens to its paragraphs and bullets. */
 .plan-decided { display: grid; gap: 4px; }
@@ -1298,8 +1298,10 @@ summary.pd-line::-webkit-details-marker { display: none; }
 summary.pd-line:hover::after { border-color: var(--ink); }
 .pd-n { font-size: 15px; line-height: 22px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .pd-head { grid-column: 2; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
-.pd-tag { grid-column: 3; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 22px; color: var(--faint); white-space: nowrap; }
-summary.pd-line::after { grid-column: 4; }
+.pd-mark { grid-column: 2; grid-row: 2; font-size: 13px; line-height: 20px; color: var(--faint); }
+.pd.gone .pd-head { color: var(--soft); }
+.pd-tag { grid-column: 3; grid-row: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 22px; color: var(--faint); white-space: nowrap; }
+summary.pd-line::after { grid-column: 4; grid-row: 1; }
 .pd-body { margin: -4px 0 0 40px; padding-bottom: 14px; max-width: 72ch; font-size: 14px; line-height: 1.55; color: var(--soft);
   display: grid; gap: 8px; overflow-wrap: anywhere; text-wrap: pretty; }
 .pd-body p, .pd-body ul { margin: 0; }
@@ -1336,7 +1338,7 @@ summary.pd-line::after { grid-column: 4; }
   .dc-facts { margin-left: 0; }
   .plan-fold > summary { flex-wrap: wrap; }
   .pd-tools { margin-top: 0; }
-  .pd-tag { grid-column: 2; grid-row: 2; justify-self: start; }
+  .pd-tag { grid-column: 2; grid-row: 3; justify-self: start; }
   summary.pd-line::after { grid-column: 4; grid-row: 1; }
   .pd-body { margin-left: 0; }
 }

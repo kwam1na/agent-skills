@@ -304,9 +304,11 @@ class PlanContractTests(unittest.TestCase):
         validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
         decisions = [{"n": 1, "head": "What counts as code"},
                      {"n": 7, "head": "The halving", "body": ["At least halved.", {"items": ["Or you accept it."]}], "kept": True,
-                      "said": ["Halved.", {"items": ["No other way."]}]}, {"n": 8, "head": "Added since", "said": []}]
+                      "said": ["Halved.", {"items": ["No other way."]}], "was": 6, "keptSince": True},
+                     {"n": 8, "head": "Added since", "added": "2026-12-25"}, {"n": 9, "head": "Undated", "added": True}]
         superseded = [{"heading": "Sensors"}, {"heading": "Approval handoffs", "text": "You decide these.", "decisions": [7]}]
-        held = {**plan(), "decisions": decisions, "superseded": superseded, "wordsFrom": "current"}
+        held = {**plan(), "decisions": decisions, "superseded": [*superseded, {"heading": "New", "added": True}],
+                "removedDecisions": [{"n": 7, "head": "Dropped", "body": ["Gone."], "kept": False}], "wordsFrom": "current"}
         full = {**plan(), "decisions": [{"n": n, "head": "h" * 600} for n in range(1, 101)],
                 "superseded": [{"heading": f"H{n}", "text": "t" * 600} for n in range(100)]}
         for document in (held, full, {**plan(), "decisions": [], "superseded": []}):
@@ -328,6 +330,12 @@ class PlanContractTests(unittest.TestCase):
             "decisions[0].said[1].items: must hold at least one item": (
                 {"decisions": [{**one, "said": ["Halved.", {"items": []}]}]}, True),
             "decisions[0].said: holds 21 entries, over the cap of 20": ({"decisions": [{**one, "said": ["p"] * 21}]}, True),
+            "decisions[0].said: must hold at least one block": ({"decisions": [{**one, "said": []}]}, True),
+            "decisions[0].was: must be a whole number from 1": ({"decisions": [{**one, "was": 0}]}, True),
+            "decisions[0].added: must be true or a day such as 2026-12-25": ({"decisions": [{**one, "added": "soon"}]}, True),
+            "superseded[0].added: must be true or a day such as 2026-12-25": ({"superseded": [{"heading": "S", "added": False}]}, True),
+            "decisions[0].keptSince: must be true or false": ({"decisions": [{**one, "keptSince": 1}]}, True),
+            "removedDecisions[0]: holds an unknown key": ({"removedDecisions": [{**one, "said": ["p"]}]}, True),
             "wordsFrom: must be current": ({"wordsFrom": "approved"}, True),
             "superseded[0].heading: is required": ({"superseded": [{"text": "t"}]}, True),
             "superseded[1].heading: repeats a heading": ({"superseded": [part, {"heading": part["heading"]}]}, False),

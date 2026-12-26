@@ -16265,34 +16265,78 @@ def approved_plan(c, journal: list[dict]) -> str | None:
     return shown.stdout if shown.returncode == 0 and shown.stdout.strip() else None
 
 
+def decision_title(head: str) -> str:
+    """A decision's title as its identity: its words alone, without marks, case or a closing stop."""
+    return " ".join(re.sub(r"[`*.]", " ", head).split()).lower()
+
+
+def same_decisions(then: dict[int, dict], now_: dict[int, dict]) -> dict[int, int]:
+    """Which decision of the plan at the start each decision of today's plan is, by number: the one with its number and
+    title, else one with its title under another number. A number alone is never enough, since a plan may reuse it."""
+    title = lambda decision: decision_title(decision["head"])
+    same = {n: n for n, decision in now_.items() if n in then and title(then[n]) == title(decision)}
+    for n, decision in now_.items():
+        if n not in same:
+            old = next((m for m in sorted(then) if m not in same.values() and title(then[m]) == title(decision)), None)
+            if old is not None:
+                same[n] = old
+    return same
+
+
+def added_day(words: str) -> str | bool:
+    """When a part the plan gained says it was added, "Added on 2026-12-25", else True."""
+    day = re.search(r"\bAdded (?:on )?(\d{4}-\d\d-\d\d)\b", words)
+    return day.group(1) if day else True
+
+
 def plan_decided(c) -> dict:
-    """The plan's `decisions` as it stands, with what the approved plan said where that differs and `kept` on each it
-    kept for the operator, and `superseded`: what the plan said under each heading a journalled decision supersedes.
-    What it said and kept are read from the plan as approved, so a later edit takes neither back; a decision it kept
-    since then counts too. When git can't give the approved plan, `wordsFrom` says the current words stand in for it."""
+    """The plan's `decisions` as it stands, each with what has changed since the delivery started: `said`, its words
+    then; `was`, its number then; `added`, for one the plan has gained; `kept` for the operator, and `keptSince` when
+    only since. `removedDecisions` are those it held then and holds no longer. `superseded` is what it said under each
+    heading a journalled decision supersedes. The words then are the plan's at the commit the record started from, so
+    a later edit takes back neither what it said nor what it kept. When git can't give them, `wordsFrom` says the
+    current words stand in."""
     path = c.root / c.plan
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     if not text:
         return {}
     journal = read_journal_quietly(c.state)
     approved = approved_plan(c, journal)
-    then = text if approved is None else approved
-    kept = sorted({*kept_decisions(then), *kept_decisions(text)})
+    start = text if approved is None else approved
     cap = PREVIEW_CAPS["decisions"][0]
-    before = numbered_decisions(decisions_section(then))
+    then, today = (dict(list(numbered_decisions(decisions_section(words)).items())[:cap]) for words in (start, text))
+    kept_then, kept_today = kept_decisions(start), kept_decisions(text)
+    same = same_decisions(then, today)
     decisions = []
-    for n, decision in list(numbered_decisions(decisions_section(text)).items())[:cap]:
-        old = before.get(n)
-        said = {} if old == decision else {"said": [] if old is None else old.get("body") or [old["head"]]}
-        decisions.append({"n": n, **decision, **({"kept": True} if n in kept else {}), **said})
+    for n, decision in today.items():
+        old = same.get(n)
+        entry = {"n": n, **decision}
+        if old in kept_then or n in kept_today:
+            entry["kept"] = True
+        if old is None:
+            entry["added"] = added_day(" ".join(words for block in [decision["head"], *decision.get("body", [])]
+                                                for words in ([block] if isinstance(block, str) else block["items"])))
+        else:
+            if then[old].get("body") != decision.get("body"):
+                entry["said"] = then[old].get("body") or [then[old]["head"]]
+            if old != n:
+                entry["was"] = old
+            if entry.get("kept") and old not in kept_then:
+                entry["keptSince"] = True
+        decisions.append(entry)
+    removed = [{"n": n, **decision, **({"kept": True} if n in kept_then else {})}
+               for n, decision in then.items() if n not in same.values()]
+    kept = sorted({entry["n"] for entry in [*decisions, *removed] if entry.get("kept")})
     headings = dict.fromkeys(heading for entry in journal if entry.get("kind") == "decision.recorded"
                              for heading in (entry.get("data") or {}).get("supersedes") or [] if len(heading) <= 600)
     superseded = []
     for heading in list(headings)[:cap]:
-        said = section_words(then, heading)
-        superseded.append({"heading": heading, **({"text": said} if said else {}),
+        held = any(level in (2, 3) and " ".join(name.split()) == heading for level, name, _ in plan_sections(start))
+        said = section_words(start if held else text, heading)
+        superseded.append({"heading": heading, **({"text": said} if said else {}), **({} if held else {"added": added_day(said)}),
                            **({"decisions": kept} if heading == "Approval handoffs" and kept else {})})
-    return {**({"decisions": decisions} if decisions else {}), **({"superseded": superseded} if superseded else {}),
+    return {**({"decisions": decisions} if decisions else {}), **({"removedDecisions": removed} if removed else {}),
+            **({"superseded": superseded} if superseded else {}),
             **({"wordsFrom": "current"} if approved is None and (decisions or superseded) else {})}
 
 
@@ -28257,16 +28301,18 @@ def superseded_headings(c, given: list[str]) -> list[str]:
     return list(dict.fromkeys(said))
 
 
-def acted_on(c, given: list[int]) -> list[int]:
-    """The plan decisions a call acts on, each a number the delivery's plan has; refused, naming it, for any other."""
+def acted_on(c, given: list[int]) -> tuple[list[int], list[str]]:
+    """The plan decisions a call acts on, each a number the delivery's plan has, and their titles, which hold the call to
+    them when the plan is renumbered; refused, naming it, for any other number."""
     path = c.root / c.plan
-    numbers = list(numbered_decisions(decisions_section(path.read_text(encoding="utf-8")))) if path.is_file() else []
+    numbers = numbered_decisions(decisions_section(path.read_text(encoding="utf-8"))) if path.is_file() else {}
     unknown = [str(n) for n in given if n not in numbers]
     if unknown:
         raise Stop(f"{c.plan} has no decision {', '.join(unknown)}, so nothing was recorded; it numbers "
                    f"{', '.join(map(str, numbers))}" if numbers else
                    f"{c.plan} has no decisions for --decides to name, so nothing was recorded")
-    return list(dict.fromkeys(given))
+    decided = list(dict.fromkeys(given))
+    return decided, [numbers[n]["head"] for n in decided]
 
 
 def chapter_rebuilt(c) -> str:
@@ -28297,12 +28343,12 @@ def lead_decide(args) -> None:
     if supersedes:
         supersedes = superseded_headings(cfg(), supersedes)
     if decides:
-        decides = acted_on(cfg(), decides)
+        decides, titles = acted_on(cfg(), decides)
     if carries is not None or into is not None or supersedes or decides or by:
         if carries is not None or into is not None:
             check_carry(cfg(), args.subject, carries, into)
         data = {"text": text, "why": why, **({"carries": carries, "into": into} if carries is not None else {}),
-                **({"supersedes": supersedes} if supersedes else {}), **({"decides": decides} if decides else {}),
+                **({"supersedes": supersedes} if supersedes else {}), **({"decides": decides, "titles": titles} if decides else {}),
                 **({"outcome": outcome} if outcome else {}), **({"by": by} if by else {})}
         done = state_tool("journal", "--kind", "decision.recorded", "--data", json.dumps(data), *causes(args.because),
                           *(["--subject", args.subject] if args.subject else []))
