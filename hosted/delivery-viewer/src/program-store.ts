@@ -28,6 +28,8 @@ export interface ProgramLine {
   followUp?: ProgramFollowUp;
   href: string | null;
   stories: unknown[];
+  /** The line's lane runs going now; absent when none goes. */
+  runs?: unknown[];
   [field: string]: unknown;
 }
 /** A closed member's follow-up: its key, how many of its pull requests merged of how many, and its state. */
@@ -78,6 +80,8 @@ export interface ProgramCut {
     ready?: ProgramReady };
   lines: ProgramLine[];
   warnings: string[];
+  /** The machine the lines' work runs on: absent when nothing runs or waits there, and from an older watcher's cut. */
+  machine?: Record<string, unknown>;
 }
 /** A cut's attention list, empty for a cut an older watcher published without one. */
 export function attentionOf(cut: ProgramCut): ProgramAttention {

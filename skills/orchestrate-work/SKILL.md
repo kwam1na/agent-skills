@@ -286,6 +286,8 @@ With run-delivery the wait is `run_delivery.py lead-wait`, which wraps it,
 keeps its arguments, output and exit, and holds a lease in the record while it
 runs, so the supervisor's "Needs you" and the live view say when the lead isn't
 listening, and the lead commands print the exact `lead-wait` to start.
+That is the one-shot form. `lead-wait --follow` refuses on a host that sets
+`CLAUDECODE`, which may not pass its lines on.
 
 The wait reads the record and the machine only, and returns on a hand-off, a
 failed check, a merge, a stop, a broken base, a blocker, a blocked lane, or
@@ -297,6 +299,9 @@ wake carries the machine ledger in `machine`.
 A lane whose row has stood still past `--quiet-seconds`, an hour by default, is
 information, not a reason to return: `quietLanes` names it when the wait next ends,
 once a quiet stretch, and it may be waiting on a long review for good reason.
+A lane whose `gate` or `check` is running is judged by that run instead: one that
+advances is never quiet, one that stopped is named with its check, and one that
+ended counts as the lane moving.
 A stall is a "Needs you" item that stood too long: with run-delivery's supervisor
 running, a lead's item standing past `attention.leadSeconds` is marked overdue, a
 lane quiet past `attention.laneQuietSeconds` is a `laneQuiet` item, and the wait
@@ -1115,6 +1120,7 @@ an unshared record every step runs, as before. run-delivery's
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
+| `laneRuns` | every machine, ending only the killed runs its own seat started, whose progress files are there |
 | `peerWaits`, `laneChanges`, `needs`, `render`, `latest` | every machine, writing only files beside its own record |
 | `inputs` | every machine: what its seat carries kept for its partition, and its peers' carried inputs taken in |
 
@@ -1153,7 +1159,7 @@ replaced, by the journal.
 | --- | --- |
 | `state.json`, `journal.jsonl` | carried: the record itself, by each seat's partition |
 | `state.lock`, `lane-ownership.lock`, `plan.lock`, `queue.lock`, `supervisor.lock` | local |
-| flow logs `supervisor`, `prepares`, `suite`, `ship-gates`; `sessions.json`, `needs-you.json`, `parked.json`, `lane-changes.json`, `peer-waits.json`, `live.json` and `supervisor.json` with their writes' temporary `.live.json.{pid}` and `.supervisor.json.{pid}`, `snapshots`; the peer registry and the machine ledger | local |
+| flow logs `supervisor`, `prepares`, `suite`, `ship-gates`; `sessions.json`, `needs-you.json`, `parked.json`, `lane-changes.json`, `peer-waits.json`, `live.json` and `supervisor.json` with their writes' temporary `.live.json.{pid}` and `.supervisor.json.{pid}`, `snapshots`, `lane-runs`; the peer registry and the machine ledger | local |
 | `flow-log` | local: the folder holding the flow logs, each by its own row here |
 | flow logs `acceptance`, `app-checks`, `lane-starts` | carried by the lane's holder: `acceptance` keyed by subject and head, `lane-starts` by subject and the assignment it follows, `app-checks` keeping every entry. Every seat's entries are read in the order of the lane tenure each was written in, then its writer's own order |
 | flow logs `{name}.peers` | local: each carried log's peers' entries as this machine took them from their partitions, with journal ids translated to its own |
@@ -1165,7 +1171,7 @@ replaced, by the journal.
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
 | `friction-default.md` | local to `delivery`'s holder: the "What was hard" section the friction stub last wrote from the record. A seat taking delivery has none, so it keeps the carried section as written |
-| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.restart`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
+| `full-health.lock`, `full-health.give`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.restart`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | `assignments/{key}.md` | local to `delivery`'s holder, whose `assignments` step writes a queued assignment's message there when it gives it; the record's `lane.assigned` entry, which answers the `assignment.queued` one, is what reaches peers |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |

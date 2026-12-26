@@ -513,7 +513,7 @@
                 }
               }
             },
-            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound, unlisted: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why, a member the hub looked for and hasn't seen yet, with why: what it looked for and where, or a line no Epics row names, drawn from a delivery that claims the program, with why. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound; and a line no Epics row names unlisted beside those. A mark never changes the state."
+            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound, unlisted: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour) or couldn't be read (`unread-card: answered 403` on a line that stands on its member's card, `unread-copy: …` on an earlier copy, since the time those facts are from), with why, a member the hub looked for and hasn't seen yet, with why: what it looked for and where, or a line no Epics row names, drawn from a delivery that claims the program, with why. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound; and a line no Epics row names unlisted beside those. A mark never changes the state."
           },
           "stops": {
             "type": [
@@ -616,6 +616,55 @@
                 "handed": {
                   "type": "boolean",
                   "description": "Handed off: in the merge queue, not yet merged."
+                }
+              }
+            }
+          },
+          "runs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The line's lane runs going now: absent when none goes. A run on another machine has its story and kind alone.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "story",
+                "kind"
+              ],
+              "properties": {
+                "story": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "kind": {
+                  "enum": [
+                    "gate",
+                    "check"
+                  ]
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "done": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "check": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                },
+                "waiting": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
                 }
               }
             }
@@ -728,6 +777,199 @@
         "minLength": 1,
         "maxLength": 2000
       }
+    },
+    "machine": {
+      "description": "What the publishing machine is running and what waits for room on it: absent when no run holds or waits for a slot. A claim of a member has its stories and times; any other is the slots it takes and nothing else. Never the machine's name, nor a claim's label, repository, reason, process or path.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capacity",
+            "used",
+            "load",
+            "cores",
+            "swapUsedBytes",
+            "running",
+            "waiting"
+          ],
+          "properties": {
+            "capacity": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "load": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "cores": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "swapUsedBytes": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "running": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ours",
+                      "stories",
+                      "slots",
+                      "exclusive"
+                    ],
+                    "properties": {
+                      "ours": {
+                        "const": true
+                      },
+                      "stories": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "exclusive": {
+                        "type": "boolean"
+                      },
+                      "startedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      },
+                      "expectedEnd": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      },
+                      "usualSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "slots"
+                    ],
+                    "properties": {
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "waiting": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ours",
+                      "stories",
+                      "slots",
+                      "exclusive"
+                    ],
+                    "properties": {
+                      "ours": {
+                        "const": true
+                      },
+                      "stories": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "exclusive": {
+                        "type": "boolean"
+                      },
+                      "enqueuedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "slots"
+                    ],
+                    "properties": {
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unavailable"
+          ],
+          "properties": {
+            "unavailable": {
+              "const": true
+            }
+          }
+        }
+      ]
     }
   }
 }

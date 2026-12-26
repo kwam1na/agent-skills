@@ -177,6 +177,151 @@
         "maxLength": 600
       }
     },
+    "decisions": {
+      "description": "The plan's decisions, each by the number the plan gives it, once the plan is approved. `kept` marks one the plan kept for the operator.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "n",
+          "head"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "head": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "body": {
+            "$ref": "#/$defs/decisionBody"
+          },
+          "kept": {
+            "type": "boolean"
+          },
+          "said": {
+            "description": "What the plan said for this decision when the delivery started, where its words have changed since.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/decisionBlock"
+            }
+          },
+          "was": {
+            "description": "The number the decision had when the delivery started, where the plan has renumbered it since.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "added": {
+            "description": "The plan gained the decision after the delivery started: the day its text gives, else true.",
+            "anyOf": [
+              {
+                "enum": [
+                  true
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              }
+            ]
+          },
+          "keptSince": {
+            "description": "The plan kept the decision for the operator only after the delivery started.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "removedDecisions": {
+      "description": "The decisions the plan held when the delivery started and holds no longer, by the number and title they had.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "n",
+          "head"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "head": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "body": {
+            "$ref": "#/$defs/decisionBody"
+          },
+          "kept": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "superseded": {
+      "description": "What the plan said under each heading a later decision supersedes: the heading, its words, and the decisions it kept for the operator, by number.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "heading"
+        ],
+        "properties": {
+          "heading": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "decisions": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "added": {
+            "description": "The plan gained the heading after the delivery started, so its words are today's: the day its text gives, else true.",
+            "anyOf": [
+              {
+                "enum": [
+                  true
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "wordsFrom": {
+      "description": "Present only when the plan as the delivery started couldn't be read: what the plan said, and what it kept for the operator, are its current words.",
+      "enum": [
+        "current"
+      ]
+    },
     "planReview": {
       "type": "object",
       "additionalProperties": false,
@@ -306,37 +451,7 @@
                     "maxLength": 600
                   },
                   "body": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 20,
-                    "items": {
-                      "oneOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 600
-                        },
-                        {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "items"
-                          ],
-                          "properties": {
-                            "items": {
-                              "type": "array",
-                              "minItems": 1,
-                              "maxItems": 20,
-                              "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 600
-                              }
-                            }
-                          }
-                        }
-                      ]
-                    }
+                    "$ref": "#/$defs/decisionBody"
                   }
                 }
               }
@@ -924,6 +1039,42 @@
           }
         }
       }
+    },
+    "decisionBody": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/decisionBlock"
+      }
+    },
+    "decisionBlock": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

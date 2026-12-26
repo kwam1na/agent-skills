@@ -624,6 +624,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
+        # A landing names a branch of the member's own repository, so only this one's default branch is known by name.
+        if entry["repository"] is None and not (
+                entry.get("listed") is False and unlisted[entry["row"] - last - 1].get("peer")):
+            release = program_state.landed_release(held, release, default)
         if before is not None and (not is_delivered or held is None):
             # Its folder gives nothing now: it keeps the line its last build drew, with its release as the forge says.
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
@@ -682,9 +686,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
 def match_claims(rows: list[dict], claims: Iterable[dict], plan: str, warnings: list[str],
                  problems: list[dict]) -> tuple[dict[int, dict], list[dict]]:
     """Each claim matched to the row that names its key, else to the row that links its plan: {row: its claim}, and the
-    claims no row names, in the order given. A foreign claim, for another program, is matched to nothing, and is a
-    warning and a membership problem naming both plans, or, flagged `gone`, the program plan that is no longer there:
-    the row's delivery says it belongs elsewhere, so this program's membership isn't settled."""
+    claims no row names, in the order given. A claim with no key whose plan is the program plan itself, as the card its
+    preview publishes, is no member and is left out. A foreign claim, for another program, is matched to nothing, and
+    is a warning and a membership problem naming both plans, or, flagged `gone`, the program plan that is no longer
+    there: the row's delivery says it belongs elsewhere, so this program's membership isn't settled."""
     by_key = {row["key"]: row["row"] for row in rows if row["key"]}
     by_plan = {row["plan"]: row["row"] for row in rows if row["plan"]}
     claimed, unlisted = {}, []
@@ -700,10 +705,10 @@ def match_claims(rows: list[dict], claims: Iterable[dict], plan: str, warnings: 
                              "cause": said})
             continue
         number = by_key.get(claim.get("key")) or by_plan.get(claim.get("plan"))
-        if number is None:
-            unlisted.append(claim)
-        else:
+        if number is not None:
             claimed.setdefault(number, claim)
+        elif claim.get("key") or claim["plan"] != plan:  # the program plan's own planning card is no member
+            unlisted.append(claim)
     return claimed, unlisted
 
 
@@ -808,12 +813,14 @@ def kept_line(line: dict, attention: object, since: str | None, *, row: int,
               release: dict | None = None) -> tuple[dict, dict]:
     """A line kept as it was last built, since its folder gives nothing now, and the sheet's reading of it: its found,
     state, stops, release and parties as built. A closed line stays final, with no marks, but takes `release`, the
-    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built; its parties,
+    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built, but a line
+    built On main stays there unless a ship pull request is open, as one that landed by its record alone; its parties,
     its release's, end once it reads On main. Any other line is `stale` since it was built. Its needs and parties' times are the ones the last build's attention list held for
     its row. An earlier build's Running reads Idle."""
     state = "Idle" if line["state"] in program_state.LEGACY_STATES else line["state"]
     closed = state in program_state.CLOSED_STATES
-    if closed and release is not None:
+    if closed and release is not None and not (
+            state == "On main" and release.get("state") is None and not release.get("waiting")):
         state = release["state"] if release.get("state") in ("On main", "In QA") else (
             "Ended" if line["state"] == "Ended" else "Closed")
         line = {**line, "release": release}

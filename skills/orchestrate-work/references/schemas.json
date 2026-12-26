@@ -2353,7 +2353,7 @@
   "journal-kinds/1": {
     "$id": "urn:agent-skills:orchestrate-work:journal-kinds:1",
     "title": "journal-kinds/1",
-    "description": "The registry of journal kinds, references/journal-kinds.json: the only place a kind or a tone is described. Each kind gives its data's fields, typed or prose, its links, whether it opens a thread, its altitude and tone, its label, its words and explanation, its tracker update, and whether and how it posts to a messaging channel.",
+    "description": "The registry of journal kinds, references/journal-kinds.json: the only place a kind or a tone is described. Each kind gives its data's fields, typed or prose, its links, whether it opens a thread, its altitude and tone, its label, its words and explanation, its tracker update, whether and how it posts to a messaging channel, and whether a lane's line leaves it out.",
     "type": "object",
     "additionalProperties": false,
     "required": [
@@ -2640,6 +2640,10 @@
                 }
               }
             ]
+          },
+          "laneLine": {
+            "description": "false when an entry of this kind says nothing about how far a story has got, so a view leaves it out of the lane's line, which shows the latest entry about its story. Absent on every other kind.",
+            "const": false
           }
         }
       }
@@ -5312,6 +5316,13 @@
             "type": "null"
           }
         ]
+      },
+      "stories": {
+        "description": "Every story a queue turn lands, in the order it takes them. A claim that is no turn's, or that an older release made, has none.",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/name"
+        }
       }
     },
     "$defs": {

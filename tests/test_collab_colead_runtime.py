@@ -2296,7 +2296,7 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
             now = rd.utc_stamp(time.time())
             (machine.directory / rd.LEAD_WAIT_LEASE).write_text(json.dumps(
                 {"pid": rd.os.getppid(), "startedAt": now, "updatedAt": now, "after": 0, "checkout": "/other",
-                 "follow": True, "pidStarted": "then", "session": "session-a"}))
+                 "follow": False, "pidStarted": "then", "session": "session-a"}))
 
         def wait(machine) -> str:
             """lead-wait --target-quiet 5 from session-b on `machine`: what it printed. The waits it starts and the

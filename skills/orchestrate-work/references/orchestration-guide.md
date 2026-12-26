@@ -166,6 +166,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | --- | --- |
   | `lane.assigned` | `assignment.queued` |
   | `review.round` | `review.started` |
+  | `lane.run.finished` | `lane.run.started` |
   | `candidate.handed` | `candidate.stopped` |
   | `handoff.requeued` | `candidate.stopped` |
   | `base.repaired` | `base.broken` |
@@ -200,7 +201,25 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   and the sync loop work.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
-  only spaces. Give them with `--text` and `--why`.
+  only spaces. Give them with `--text` and `--why`. A decision may also say
+  `decides`, the numbers of the plan decisions it acts on, `titles`, their
+  titles in the same order, which hold it to them when the plan is renumbered,
+  `outcome`, one of
+  `settled`, `changed`, `not-met` and `widened`, and `by`, `lead` or `operator`.
+  An entry with no `by` names no decider.
+- **A kind may be left out of a lane's line.** `"laneLine": false` on a kind says that its entries tell nothing of how
+  far the lane's story has got, so a view choosing the entry a lane's line shows passes over it. The flag has no other
+  value: a kind without it takes the line, and so does a new one. It is set on every bookkeeping kind but
+  `review.lens.returned` and `turn.joined`, which do say where a story is, and on `gap.noted`, `hook.held`,
+  `peer.merged`, `message.received` and `message.sent`.
+- **A lane's run is two entries, whatever it runs.** run-delivery's `gate` and `check` journal `lane.run.started`
+  (`run`, `kind`, `head`, `total`, and `seat` on a shared record) and one `lane.run.finished` answering it, with every
+  check's result. "A lane's run as it goes" says what happens between them.
+- **A lane's run ends once.** A `lane.run.finished` is refused with `lane_run_closed`, and nothing is written, unless
+  it answers a `lane.run.started` of the same subject and `run` that nothing has answered yet. The state tool reads
+  that under the lock it appends under, so of several that find a killed run open, one closes it. Another lane's end is
+  refused with `writer_not_owned`, and on a shared record another seat's with `lane_run_not_owned`; a run's own lane
+  may end it after the story moved on.
 - **A lens returns once to each start of a round.** A `review.lens.returned`
   whose subject, `round` and `lens` match one journaled since that subject's
   latest `review.started` is refused with `lens_return_duplicate`, and nothing
@@ -266,6 +285,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.recorded` | None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views. | nowhere | - |
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
 | `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
+| `lane.run.started` | None: the run shows in the record and the views while it goes. | nowhere | - |
+| `lane.run.finished` | None: the hand-off's own update names the checks the lane ran, and the run shows in the record and the views. | nowhere | - |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
 | `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views, which name each note. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
@@ -1267,6 +1288,12 @@ when it refuses: the head is not a commit, its tree has no valid binding for
 this base, a check is unknown, a check needs a placeholder other than
 `{treeSha}` and `{workRoot}`, or git fails.
 
+Its claims on the machine name the `--delivery` and `--story` it is given.
+With `--progress FILE` it keeps that file saying where it is, as "A lane's run
+as it goes" describes; `--progress-run ID` names the run the file must hold,
+so a run whose file a later one took leaves it alone. A file it can't read or
+write changes no result and no exit code.
+
 A check and a `prepare` step get a declared environment, in the queue as in
 `run-checks`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG` and
 every `LC_*` name, the names the binding lists in `inherit`, then the binding's
@@ -1493,20 +1520,33 @@ it missed. On a terminal it says on standard error after which journal entry it 
 which merges standard error with the wait's one document, it says nothing. Without `--output` it writes the
 result to the flow log's `<delivery>.wait.json`. While it
 runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
-`checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
+`checkout`, `follow`, `pidStarted`, `parent`, `session` and `host`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
-never disagree.
+never disagree; the messaging loop's own copy of the rule is held to it by one table of leases.
 
-The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
-the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
+The lease's `limits` says what the running wait measures the machine by: `loadMultiple`, the load that wakes the lead as
+a multiple of the cores, `swapGrowthBytes`, and `swapBaselineBytes`, the swap in use it measures that growth from, left
+out where swap can't be read. They are the ones the wait was started with, and under `--follow` each restarted wait's
+replace them. The views' machine panel shows a limit beside its figure only from a live lease, and the figure alone
+without one.
+
+The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of the
+process that started it, and `session` the host's session id when the host exports one. A listener whose starting
 process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
 itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
-messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake,
-`{"ok": false, "code": "listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread
-wake holds the lead's stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One
-whose close finished, or whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when both ids are
-known. A lease from an older generation, without these fields, is read by its pid and age alone.
+messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake, `{"ok": false, "code":
+"listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread wake holds the lead's
+stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One whose close finished, or
+whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when
+both ids are known. A lease from an older generation, without these fields, is read by its pid and age alone, unless it
+is a `--follow` listener's.
+
+The lease's `host` says which host ran the command: the id run-delivery's `hooks.json` uses for the host that sets
+`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, when either was set as the listener started, else null. Every reader judges
+by it, never by where the reader itself runs, since the supervisor and the live view may run without those variables. A
+`--follow` lease from that host counts as no listener, for the reason given below. A follow lease with no `host`, from
+an earlier release, counts as no listener too: read as heard, it could hide a lead that hears nothing.
 
 A listener whose parent is pid 1 when it starts reads pid 1's command name once, with `ps -o comm= -p 1`, by its
 basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` are an init's names: the
@@ -1524,11 +1564,34 @@ A "Needs you" item can stand too long. The supervisor marks a lead's item `overd
 its `since` is older than `attention.leadSeconds` (30 minutes by default; level `lead`) or `attention.operatorSeconds`
 (an hour; level `operator`, which the hub shows the operator). Only stalls age: a stop, a broken base, a blocker, a
 held runner, an unaccepted merge, a blocked or asking lane, a failed full health run, a story ready to start, a
-stranded assignment, a quiet lane, a deaf listener and a stopped hosted watcher. Progress and holds the lead chose, a
+stranded assignment, a quiet lane, a deaf listener and a stopped hosted watcher. An unread wake ages too, from when
+the oldest unread one was logged, whatever listens: past `attention.unreadWakeSeconds` (30 minutes) it is overdue at
+the operator's level at once, since the lead it should tell isn't reading, and `lead-wake` clears it. Progress and holds the lead chose, a
 running health or suite run, a pause, a park, a report, a stale snapshot, open feedback, and an item with no `since`
-never do, and overdue changes no item's holding, who or text. A lane at work whose row has stood still past
+never do, and overdue changes no item's holding, who or text. A lane at work that has stood still past
 `attention.laneQuietSeconds` (an hour) is a `laneQuiet` item, aging from when it turned quiet. Each limit is 0 to turn
 its rule off.
+
+A lane whose story has a run going (see "A lane's run as it goes") is judged quiet by the run, not by its row, in the
+wait's `quietLanes` and in "Needs you" alike, each by its own limit:
+
+- A run that advances is never quiet, however long it takes. It has stopped once its `advancedAt` is older than the
+  limit, or than twice the usual time of the check in hand when that is longer. The item then names the check and how
+  long it has stood, or says the run stopped while preparing or between checks, and it clears when the run advances or
+  ends: the row moving doesn't clear it.
+- A run waiting for machine slots isn't quiet. A long wait for a claim wakes the lead by itself. Nor is a run going on
+  after a later run of its story took the file: its copy under `displaced` no longer moves, so nothing says whether the
+  run advances.
+- A run moves its lane's clock. Once it has ended, the lane is judged from the later of its row and the run's
+  `lane.run.finished`. One whose process is gone, its pid ended or held by a process that started at another time, counts
+  to its last `advancedAt`, and so does one that ended with `stopped: true`: closing a killed run moves nothing further.
+- On a shared record only the seat that started a run can match its process. Another seat reports that lane neither
+  advancing nor quiet while the lane's latest run has no end in the record.
+- A lane with several runs going is quiet when all of them have stopped, and is named by the one that advanced last. A
+  lane that ran nothing since its row moved is judged by its row alone.
+
+An entry of `quietLanes` for a stopped run carries `run`: its `story` and `kind`, `stoppedAt` (`checking`, `preparing`
+or `between`), the `check` it stands on, `advancedAt`, and `limitSeconds`, the time it was given.
 
 The wait reads the running supervisor's `needs-you.json` each poll while it is fresh. Each item of an attention kind
 (`listenerDeaf`, `laneQuiet`, `hostedStopped`) and each overdue item is a token, its kind, source and level, `new` for
@@ -1543,12 +1606,16 @@ kind and the listener's pid, and saying to stop that listener by its pid and sta
 names. It clears once the lease's `after` passes the entry.
 
 A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
-is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops
+is this session's own or either session id is unknown. A follow lease that counts as no listener because of its `host` is
+replaced instead, whichever session holds it: the new wait stops the old listener by its pid while that pid's start
+time matches `pidStarted`, waits until it has stopped its own wait and dropped its lease, and only then starts, so two
+never write one output. A pid that is now another process's is left alone and the lease taken. Where the lease records no
+start time, or the pid's can't be read, nothing is signalled and the new wait refuses, naming the pid to stop. When both are known and differ, it takes the lease: it stops
 the old listener by its pid only while that pid's start time still matches `pidStarted`, and otherwise takes the lease
 as stale without a signal, saying which it did.
 
 Each result that is a wake goes into a wake log beside the flow logs, `<delivery>.wakes.jsonl`, one document a line
-with its wake number: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
+with its wake number and `at`, when it was logged: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
 lane, or a failed wait with its error. An expiry with nothing to say is no wake and is not logged. `lead-wake` prints
 each wake not yet read, oldest first, in the lead's words, or as documents with `--json`, and marks the last one shown
 read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next. Only `lead-wake`
@@ -1560,10 +1627,15 @@ next one itself, with the arguments the result's `restart` names, so a held sign
 `after` moves with each restart. Each wake is logged and printed as one line of JSON naming its number, what woke it
 and the wake log; an expiry with nothing to say restarts silently. A failed wait is logged and ends the listener with
 its exit code. It ends, removing its lease, when it is stopped by a signal, when the process that started it is gone,
-when the delivery's close has finished, or when its record is gone. `--follow` suits a host that passes a running
-background command's lines to its session as they come; a host that tells its session only when a background command
-ends keeps the one-shot form, which the commands print. Start either as the host's own background command, never with
-a shell `&`: the host does not track a command its shell backgrounded, so its wake reaches nobody.
+when the delivery's close has finished, or when its record is gone. Its lines help only a session its host passes them
+to.
+
+A host that sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` uses the one-shot form, which the commands print. There, a
+background `Bash` command reports only its end, `Monitor` passes each line on but ends its command after at most 30
+minutes, and nothing tells the tool which of them started it. So `lead-wait --follow` refuses there, before it changes
+anything: it says why, prints the one-shot to run, and says what becomes of a `--follow` that already runs. On any
+other host it runs as above. Start either as the host's own background command, never with a shell `&`: the host does
+not track a command its shell backgrounded, so its wake reaches nobody.
 
 - `lead-init`, `lead-assign`, `lead-accept` and `lead-run --resume` end, while a lane works or a candidate is queued,
   with the exact `lead-wait` to start in the background: the last wait's `restart`, so nothing journalled since that
@@ -1666,6 +1738,9 @@ python3 -B <skill>/scripts/machine.py admit <claim id> --why W
 python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
 ```
 
+- **Names.** A claim made in a delivery names it in `delivery` and its story in `story`. A queue turn's claim names every
+  story the turn lands in `stories`, and in `story` too when there is one; a candidate that joins the waiting turn is
+  added. A claim without `stories` has no such field.
 - **Defaults.** `run` claims its slots and waits while the machine is full, for as long as it takes unless
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
@@ -1690,6 +1765,38 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   the waiters in order and the last five overrides with their reasons. With no live claim and no override in the
   history the section is left out, and a ledger that can't be read is shown as unavailable. A ledger that can't be
   used never stops a run: the command says so and runs unclaimed.
+
+### A lane's run as it goes
+
+While a story's `gate` or `check` runs, one JSON file in the record's `lane-runs` folder, named for the story, says
+where the run is. run-delivery writes it, and `run-checks`, given `--progress`, goes on writing it from its own process.
+It is local to the machine, never journalled and never carried. Its fields:
+
+| Field | What it says |
+| --- | --- |
+| `version` | the shape, "lane-run/1"; a reader takes a file of any other for no run |
+| `run`, `story`, `kind`, `head`, `startedAt` | the run its `lane.run.started` entry names, `gate` or `check`, the head it runs at and when it began |
+| `pid`, `pidStarted` | the command's own process and when that process started, so a pid another process took since is told apart |
+| `total`, `done`, `results` | how many checks the run holds, its prerequisites and guards counted and a guard's reused pass not; how many ended; and each one's result |
+| `preparing` | true from the start until a check may start: the checkout and the prepare steps |
+| `check` | the check in hand, `{id, startedAt, usualSeconds}`, or null; `usualSeconds` is what the machine ledger measured the check to take, left out until it has |
+| `waiting` | the check waiting for machine slots, `{check, slots, since}`, or null |
+| `advancedAt` | when the run last got further: it began, preparation ended, or a check started or ended. A wait for slots doesn't move it |
+| `finishedAt` | when the run ended, present once it has |
+| `displaced` | earlier runs of the story with no end in the record yet when a later one took the file, still going or killed, each as its own file last stood; left out when there are none |
+
+A result is `{check, result, seconds, failing, more}`: `failing` names at most ten failing tests and `more` counts the
+rest, each present only when there are some, and `partial` is true for a run of some of a check's tests. It never holds
+output or a log's path. The `lane.run.finished` entry holds the same results, `failed` naming the checks that didn't
+pass, and its `result` is `passed`, `failed`, or `stopped` for a run that ended with no verdict: killed, interrupted, or
+refused, as when `HEAD` moved under a `gate`. A stopped run also says `stopped: true`. A `check` names the head it began
+at, whatever the checkout holds by the time it ends. The file stays after the run, until the story's next run takes it.
+
+A run whose process is gone before it journaled its end is ended by whichever comes first: the story's next `gate` or
+`check`, its hand-off, or the supervisor's next pass. The entry takes the results from the file. A run with no file, or
+one that can't be read, stays open, and so does a run whose process still lives. On a shared record a seat ends only the
+runs it started; one started before the record was shared is the first seat's. Neither the file nor the entries ever change a run: one that can't be written is said on stderr, and
+the run's result and exit code stand. The delivery's own key, which the lead checks, is no story and has neither.
 
 ### Leases
 

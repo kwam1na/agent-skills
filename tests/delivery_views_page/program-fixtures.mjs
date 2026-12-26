@@ -229,13 +229,19 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
       const held = records[line.row] ?? (DELIVERED.includes(line.state) && line.found?.path ? recordFor(line) : null);
       if (held) {
         mkdirSync(folder, { recursive: true });
-        writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
-        writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        // A member read from its card alone holds no record: only `files`, its card among them.
+        if (held.state) {
+          writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
+          writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        }
         if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
         // What else its folder holds beside the record, such as its hosted publisher's files. A hosted copy holds when
         // its page last confirmed the cut, as program-view keeps it: a minute ago, unless told otherwise.
         const confirmed = line.found?.source === "hosted" ? { "hosted-current.json": { sourceConfirmedAt: Date.parse(NOW) - 60000 } } : {};
-        for (const [name, value] of Object.entries({ ...confirmed, ...(held.files ?? {}) })) writeFileSync(path.join(folder, name), JSON.stringify(value));
+        for (const [name, value] of Object.entries({ ...confirmed, ...(held.files ?? {}) })) {
+          mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+          writeFileSync(path.join(folder, name), JSON.stringify(value));
+        }
       }
       if (line.found && line.found.path) line.found.path = folder;
       delete line.needs; // the fixture's words for its record's item, never a member of program.json
@@ -244,7 +250,8 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
     const file = path.join(root, "program", "program", "program.json");
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, text ?? JSON.stringify(copy, null, 2) + "\n");
-    const env = { ...process.env };
+    // A ledger of its own, holding nothing: the page would otherwise draw whatever runs on this machine.
+    const env = { ...process.env, AGENT_SKILLS_MACHINE_DIR: path.join(root, "machine") };
     delete env.DELIVERY_LIVE_SERVERS;
     if (listed.length) env.DELIVERY_LIVE_SERVERS = JSON.stringify(listed);
     const result = runSync(PYTHON, ["-B", RENDER, "program", "--program", file, "--now", NOW], { cwd: root, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

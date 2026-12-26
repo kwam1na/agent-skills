@@ -22,6 +22,11 @@
       "layer": "schema"
     },
     {
+      "file": "valid-plan-decisions.json",
+      "valid": true,
+      "layer": "schema"
+    },
+    {
       "file": "valid-clipped-plan.json",
       "valid": true,
       "layer": "schema"

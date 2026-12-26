@@ -1,0 +1,432 @@
+{
+  "schemaVersion": "hosted-delivery-snapshot/3",
+  "sourceFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+  "document": {
+    "state": {
+      "version": 3,
+      "meta": {
+        "headline": "Plan decisions",
+        "updatedAt": "2026-10-30T10:30:00Z"
+      },
+      "lanes": [],
+      "queue": [],
+      "planned": [
+        {
+          "subject": "FX-2",
+          "title": "Show the greeting",
+          "lane": "lane-1",
+          "stage": "planned"
+        }
+      ],
+      "finish": [],
+      "followups": [],
+      "leases": []
+    },
+    "journal": [
+      {
+        "id": 1,
+        "at": "2026-10-30T10:05:00Z",
+        "kind": "decision.recorded",
+        "lane": null,
+        "subject": null,
+        "data": {
+          "text": "Your calls went to the lead.",
+          "why": "You let the lead decide.",
+          "supersedes": [
+            "Approval handoffs"
+          ],
+          "by": "operator"
+        }
+      },
+      {
+        "id": 2,
+        "at": "2026-10-30T10:10:00Z",
+        "kind": "decision.recorded",
+        "lane": null,
+        "subject": null,
+        "data": {
+          "text": "Accepted at 38 checks, not 30.",
+          "why": "Only step (c) gets under 30.",
+          "decides": [
+            2
+          ],
+          "outcome": "not-met",
+          "by": "lead"
+        }
+      }
+    ],
+    "story": {
+      "schemaVersion": "story/1",
+      "state": "open",
+      "digest": {
+        "landed": 0,
+        "pieces": 1,
+        "startedAt": "2026-10-30T10:05:00Z",
+        "closedAt": null,
+        "took": null,
+        "setbacks": {
+          "closed": 0,
+          "cost": 0,
+          "standing": []
+        },
+        "decisions": 2,
+        "words": {
+          "head": "Nothing has landed yet.",
+          "line": "No setbacks. The lead made two decisions."
+        }
+      },
+      "chapters": [
+        {
+          "id": "c1",
+          "form": "start",
+          "subject": null,
+          "pieceTitle": null,
+          "at": "2026-10-30T10:05:00Z",
+          "entries": [
+            1,
+            2
+          ],
+          "beats": [
+            "b1",
+            "b2"
+          ],
+          "standing": [],
+          "notLanded": [],
+          "words": {
+            "head": "Getting started",
+            "line": "",
+            "standing": []
+          },
+          "setbacks": []
+        }
+      ],
+      "beats": [
+        {
+          "id": "b1",
+          "chapter": "c1",
+          "form": "entry",
+          "altitudes": [
+            "headline",
+            "story",
+            "everything"
+          ],
+          "at": "2026-10-30T10:05:00Z",
+          "entries": [
+            1
+          ],
+          "thread": null,
+          "kind": "decision.recorded",
+          "tone": "decision",
+          "label": "Decision",
+          "words": {
+            "head": "Your calls went to the lead.",
+            "line": "You let the lead decide."
+          },
+          "explain": "The lead or the operator made a call, and said why.",
+          "items": []
+        },
+        {
+          "id": "b2",
+          "chapter": "c1",
+          "form": "entry",
+          "altitudes": [
+            "headline",
+            "story",
+            "everything"
+          ],
+          "at": "2026-10-30T10:10:00Z",
+          "entries": [
+            2
+          ],
+          "thread": null,
+          "kind": "decision.recorded",
+          "tone": "decision",
+          "label": "Decision",
+          "words": {
+            "head": "Accepted at 38 checks, not 30.",
+            "line": "Only step (c) gets under 30."
+          },
+          "explain": "The lead or the operator made a call, and said why.",
+          "items": []
+        }
+      ],
+      "threads": [],
+      "ledger": [],
+      "tones": [
+        {
+          "tone": "landed",
+          "word": "Landed"
+        },
+        {
+          "tone": "ready",
+          "word": "Ready to check"
+        },
+        {
+          "tone": "decision",
+          "word": "Decision"
+        },
+        {
+          "tone": "problem",
+          "word": "Setback"
+        },
+        {
+          "tone": "note",
+          "word": "Other update"
+        }
+      ]
+    }
+  },
+  "runs": {},
+  "reviews": {},
+  "view": {
+    "title": "Delivery",
+    "themeKey": "hosted-delivery",
+    "history": null,
+    "runs": false,
+    "lenses": {
+      "lens.outcome-correctness": {
+        "name": "Outcome correctness",
+        "icon": "bullseye"
+      },
+      "lens.adversarial-testing": {
+        "name": "Adversarial testing",
+        "icon": "spy"
+      }
+    },
+    "repository": "example/app"
+  },
+  "links": {
+    "issues": {},
+    "changes": {},
+    "commits": {}
+  },
+  "plan": {
+    "plan": {
+      "schemaVersion": "delivery-plan/1",
+      "updated": "2026-10-30T12:00:00.123Z",
+      "outcome": {
+        "summary": "A greeting on the front page.",
+        "text": "The front page greets every visitor."
+      },
+      "requiredLenses": [
+        "lens.outcome-correctness",
+        "lens.adversarial-testing"
+      ],
+      "proofKinds": [
+        {
+          "id": "review",
+          "label": "Review",
+          "source": "record"
+        },
+        {
+          "id": "merged",
+          "label": "Merged",
+          "source": "record"
+        },
+        {
+          "id": "in-app",
+          "label": "In-app",
+          "source": "producer"
+        }
+      ],
+      "units": [
+        {
+          "subject": "FX-2",
+          "label": "S1",
+          "title": "Show the greeting",
+          "criteria": [
+            {
+              "id": "AC1",
+              "text": "The page shows the greeting."
+            },
+            {
+              "id": "AC2",
+              "text": "The greeting survives a reload."
+            }
+          ],
+          "proofs": [
+            "review",
+            "merged",
+            "in-app"
+          ]
+        },
+        {
+          "subject": "FX-3",
+          "title": "Drop the banner",
+          "removed": true,
+          "criteria": [
+            {
+              "id": "AC3",
+              "text": "No banner."
+            }
+          ],
+          "proofs": [
+            "review"
+          ]
+        }
+      ],
+      "finish": [
+        {
+          "id": "acs",
+          "label": "Criteria",
+          "text": "Every criterion is proven",
+          "at": "2026-10-30T10:00:00Z",
+          "covers": {
+            "criteria": "all",
+            "proofs": [
+              "review",
+              "merged"
+            ]
+          }
+        },
+        {
+          "id": "evidence",
+          "label": "Evidence",
+          "text": "The in-app checks pass",
+          "at": "2026-10-30T10:00:00Z",
+          "covers": {
+            "criteria": [],
+            "proofs": [
+              "in-app"
+            ]
+          }
+        }
+      ],
+      "approved": {
+        "at": "2026-10-30T09:00:00Z",
+        "review": "docs/plans/fx.review.json",
+        "snapshot": {
+          "units": [
+            {
+              "subject": "FX-2",
+              "label": "S1",
+              "title": "Show the greeting",
+              "criteria": [
+                {
+                  "id": "AC1",
+                  "text": "The page shows the greeting."
+                },
+                {
+                  "id": "AC2",
+                  "text": "The greeting survives a reload."
+                }
+              ],
+              "proofs": [
+                "review",
+                "merged",
+                "in-app"
+              ]
+            }
+          ],
+          "finish": [
+            {
+              "id": "acs",
+              "label": "Criteria",
+              "text": "Every criterion is proven",
+              "at": "2026-10-30T10:00:00Z",
+              "covers": {
+                "criteria": "all",
+                "proofs": [
+                  "review",
+                  "merged"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "changes": [
+        {
+          "id": "c1",
+          "at": "2026-10-30T11:00:00Z",
+          "kind": "relaxed",
+          "subjects": [
+            "FX-2"
+          ],
+          "criteria": [
+            "AC2"
+          ],
+          "by": "the operator",
+          "why": "A reload is enough.",
+          "before": "The greeting survives a restart.",
+          "after": "The greeting survives a reload.",
+          "ref": "https://tracker.test/FX-2"
+        },
+        {
+          "id": "c2",
+          "at": "2026-10-30T11:30:00Z",
+          "kind": "finish",
+          "subjects": [],
+          "by": "unrecorded",
+          "title": "Evidence line",
+          "source": "plan-changes.jsonl",
+          "before": {
+            "criteria": "all",
+            "proofs": []
+          },
+          "after": {
+            "criteria": [],
+            "proofs": [
+              "in-app"
+            ]
+          }
+        }
+      ],
+      "evidence": {
+        "FX-2": {
+          "in-app": {
+            "state": "waived",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "at": "2026-10-30T11:45:00Z",
+            "reason": "No data in the fixture.",
+            "items": [
+              "needs-loaded"
+            ]
+          }
+        }
+      },
+      "approvals": [
+        {
+          "text": "The release",
+          "state": "waiting",
+          "who": "the operator"
+        },
+        {
+          "text": "The plan",
+          "state": "done"
+        }
+      ],
+      "outOfScope": [
+        "Editing the plan from the page."
+      ],
+      "decisions": [
+        {
+          "n": 1,
+          "head": "What counts as code"
+        },
+        {
+          "n": 2,
+          "head": "The halving",
+          "body": [
+            "At least halved, or you accept the number."
+          ],
+          "kept": true,
+          "said": [
+            "At least halved."
+          ]
+        }
+      ],
+      "superseded": [
+        {
+          "heading": "Approval handoffs",
+          "text": "You decide these.",
+          "decisions": [
+            2
+          ]
+        }
+      ]
+    }
+  },
+  "needs": null,
+  "leftOpen": null
+}

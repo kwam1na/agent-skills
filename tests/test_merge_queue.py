@@ -7148,17 +7148,58 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         state_tool.accept_handoff(adopter.state, "feature")
         return head
 
-    def when(self, ready: Callable[[], bool], act: Callable[[], None]) -> threading.Thread:
-        """Run ``act`` beside the queue once ``ready`` holds."""
+    def when(self, ready: Callable[[], bool], act: Callable[[], None], what: str) -> threading.Thread:
+        """Run ``act`` beside the queue once ``ready`` holds. If it never holds within the deadline, ``act`` never
+        runs and the test fails, naming ``what`` it waited for: acting anyway would be acting before its condition."""
+        missed: list[str] = []
+
         def wait() -> None:
             deadline = time.monotonic() + self.DEADLINE
-            while time.monotonic() < deadline and not ready():
+            while not ready():
+                if time.monotonic() >= deadline:
+                    missed.append(f"waited {self.DEADLINE}s for {what}, which never held: it did not act")
+                    return
                 time.sleep(0.05)
             act()
+
+        def held() -> None:
+            if missed:
+                self.fail(missed[0])
         thread = threading.Thread(target=wait)
         thread.start()
-        self.addCleanup(thread.join, self.DEADLINE)
+        # Cleanups run last first: the thread is joined, then what it missed fails the test.
+        self.addCleanup(held)
+        self.addCleanup(thread.join, self.DEADLINE + 5)
         return thread
+
+    def test_a_wait_whose_condition_never_holds_fails_its_test_by_name_and_never_acts(self) -> None:
+        acted: list[str] = []
+        held = threading.Event()
+
+        class Row(type(self)):
+            DEADLINE = 0.3
+
+            def setUp(self) -> None:
+                pass
+
+            def test_never(self) -> None:
+                self.when(lambda: False, lambda: acted.append("never"), "a file that never comes")
+
+            def test_holds(self) -> None:
+                self.when(held.is_set, lambda: acted.append("held"), "the event")
+                held.set()
+
+        results = {}
+        for name in ("test_never", "test_holds"):
+            results[name] = unittest.TestResult()
+            Row(name).run(results[name])
+        # The wait ran in a thread, yet its test is red, naming what it waited for; its action never ran.
+        [(_, failure)] = results["test_never"].failures
+        self.assertIn("waited 0.3s for a file that never comes, which never held: it did not act", failure)
+        self.assertEqual(results["test_never"].errors, [])
+        # A condition that holds acts once and leaves its test green.
+        self.assertTrue(results["test_holds"].wasSuccessful(), results["test_holds"].failures)
+        self.assertEqual(acted, ["held"])
 
     def assertGone(self, pid: int) -> None:
         with self.assertRaises(ProcessLookupError):
@@ -7187,7 +7228,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         started = Path(str(adopter.log) + ".started")
         heads: list[str] = []
         self.when(lambda: started.exists() and self.journal(adopter, "check.failed"),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the slow check to start and unit's failure")
         began = time.monotonic()
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertLess(time.monotonic() - began, self.DEADLINE)
@@ -7210,7 +7251,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         retry = Path(str(adopter.log) + ".retry")
         heads: list[str] = []
-        self.when(retry.exists, lambda: heads.append(self.supersede(adopter)))
+        self.when(retry.exists, lambda: heads.append(self.supersede(adopter)), "the flaky check's retry to record its pid")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertGone(int(retry.read_text()))
         self.assertSuperseded(adopter, document, heads[0], "checks")
@@ -7269,7 +7310,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         heads: list[str] = []
         self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-2"))),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the base retry's pid file")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertSuperseded(adopter, document, heads[0], "base-rerun")
         [retried] = self.journal(adopter, "check.retried")
@@ -7283,7 +7324,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         pids = lambda: [path for path in adopter.log.parent.glob(adopter.log.name + ".pid-*")
                         if not path.name.endswith(".tmp")]
         heads: list[str] = []
-        self.when(lambda: bool(pids()), lambda: heads.append(self.supersede(adopter)))
+        self.when(lambda: bool(pids()), lambda: heads.append(self.supersede(adopter)), "the base re-run's pid file")
         began = time.monotonic()
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertLess(time.monotonic() - began, self.DEADLINE)
@@ -7322,7 +7363,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         heads: list[str] = []
         self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the base re-run's pid file")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertSuperseded(adopter, document, heads[0], "base-rerun")
         # Each check ran once on the candidate; only `stop` ran on the base.
@@ -7356,7 +7397,8 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                                                 why="it fails on main for the lead too", self_repair=True)
 
                 if name == "while it runs":
-                    self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))), broken)
+                    self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))), broken,
+                              "the base re-run's pid file")
                     results = self.run_queue(adopter, "feature")
                 else:
                     results = self.run_queue(adopter, "feature", seams={"before_stop_write": lambda *_: broken()})
@@ -13138,7 +13180,8 @@ class MachineClaimQueueTests(MergeQueueTestCase):
             self.ledger().record_cost(identity, "check", check_id, queue.machine.Measured(0, 100, 100 * slots, "passed"))
 
     def turns(self) -> list[dict]:
-        return [claim for claim in [*self.ledger().reading()["running"], *self.ledger().reading()["waiting"]]
+        reading = self.ledger().reading()  # once: a claim admitted between two readings would be in neither list
+        return [claim for claim in [*reading["running"], *reading["waiting"]]
                 if claim["subject"] == "turn"]
 
     def admissions(self, subject: str = "turn") -> list[dict]:
@@ -13459,13 +13502,15 @@ class MachineClaimQueueTests(MergeQueueTestCase):
             waited.extend(self.turns())
             self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
             self.until(lambda: self.turns()[0]["label"] == "queue turn: feature, second")
+            self.assertEqual(self.turns()[0]["stories"], ["feature", "second"])
 
         results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
         self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
                          [result.document()["stop"] for result in results])
         self.assertEqual(turns, [("batch", ["feature", "second"])])
         [first] = waited
-        self.assertEqual((first["slots"], first["label"], first["story"]), (1, "queue turn: feature", "feature"))
+        self.assertEqual((first["slots"], first["label"], first["story"], first["stories"]),
+                         (1, "queue turn: feature", "feature", ["feature"]))
         # The claim that waited is the one admitted, keeping its place, resized and relabelled for the batch.
         [admitted] = self.admissions()
         self.assertEqual((admitted["claim"], admitted["slots"], admitted["label"], admitted["story"]),
@@ -13762,6 +13807,118 @@ class RunChecksClaimTests(MergeQueueTestCase):
         reason = subprocess.run([*base, "--why", "w"], capture_output=True, text=True, timeout=120)
         self.assertEqual(reason.returncode, 2)
         self.assertIn("--why goes with --now", reason.stderr)
+
+    def test_a_run_says_where_it_is_as_each_check_claims_starts_and_ends_and_its_claims_say_whose_they_are(self) -> None:
+        MachineClaimQueueTests.capacity(self, 1)
+        ledger = queue.machine.Ledger(self.machine_directory, stderr=io.StringIO())
+        path, seen = self.directory / "lane-runs/APP-1.json", self.directory / "seen.json"
+        # The first check copies the file as it stands while it runs; the second needs one that fails, so it is skipped.
+        looks = {"id": "looks", "argv": [PY, "-c", "import shutil, sys; shutil.copy(*sys.argv[1:])", str(path), str(seen)],
+                 "cwd": ".", "reasons": ["probe"], "prerequisites": []}
+        fails = {**looks, "id": "fails", "argv": [PY, "-c", "for n in range(25): print('FAIL: test_%02d' % n)\nraise SystemExit(1)"]}
+        skipped = {**looks, "id": "skipped", "prerequisites": ["fails"]}
+        adopter = self.adopter({"alwaysRun": [looks], "fallback": [fails, skipped],
+                                "checkOutput": {"failurePattern": r"^FAIL: (?P<id>\S+)"}})
+        ledger.record_cost(queue.machine.repository_identity(adopter.operator), "check", "looks",
+                           queue.machine.Measured(0, 40.0, 40.0, "passed"))
+        holder = ledger.acquire("run", "full", slots=1)
+        self.addCleanup(holder.release)
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        run_ = queue.RunProgress.begin(path, kind="check", total=3)
+        self.assertEqual((run_.document["preparing"], run_.document["done"]), (True, 0))
+        begun = "2026-01-01T00:00:00Z"
+        run_.write(advancedAt=begun)
+        done = subprocess.Popen([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.operator), "--remote",
+                                 "origin", "--base", "main", "run-checks", "--head", head, "--checks", "looks,skipped",
+                                 "--delivery", "D-1", "--story", "APP-1", "--progress", str(path), "--progress-run",
+                                 run_.document["run"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (done.poll() is None and done.kill(), done.wait(30), done.stdout.close(), done.stderr.close()))
+        MachineClaimQueueTests.until(lambda: (queue.read_run_progress(path) or {}).get("waiting") or done.poll() is not None)
+        self.assertIsNone(done.poll(), done.poll() is not None and done.communicate())
+        waits = queue.read_run_progress(path)
+        self.assertEqual((waits["preparing"], waits["check"], waits["done"], waits["total"]), (False, None, 0, 3))
+        [claim] = ledger.reading()["waiting"]
+        self.assertEqual(waits["waiting"], {"check": "looks", "slots": 1, "since": claim["enqueuedAt"]})
+        self.assertEqual((claim["delivery"], claim["story"], "stories" in claim), ("D-1", "APP-1", False))
+        self.assertGreater(waits["advancedAt"], begun, "preparation ended, which advances the run")
+        holder.release()
+        out, err = done.communicate(timeout=120)
+        self.assertEqual(done.returncode, 1, err)
+        held = json.loads(seen.read_text())
+        self.assertEqual((held["check"]["id"], held["check"]["usualSeconds"], held["waiting"], held["done"]),
+                         ("looks", 40.0, None, 0))
+        ended = queue.read_run_progress(path)
+        self.assertEqual((ended["run"], ended["check"], ended["waiting"], ended["preparing"], ended["done"]),
+                         (run_.document["run"], None, None, False, 3))
+        records = {record["check"]: record for record in json.loads(out)}
+        self.assertEqual(ended["results"], [
+            {"check": "looks", "result": "passed", "seconds": records["looks"]["seconds"]},
+            {"check": "fails", "result": "failed", "seconds": records["fails"]["seconds"],
+             "failing": [f"test_{n:02d}" for n in range(10)], "more": 15},
+            {"check": "skipped", "result": "skipped"}])
+        self.assertNotIn("logs", path.read_text())
+
+    def test_only_the_end_of_preparation_and_a_check_starting_or_ending_advance_a_run(self) -> None:
+        """In process, over a clock that moves at every reading, so each write shows whether it moved advancedAt. The run
+        joined has a result already, as a gate's second run-checks does, and prepares again."""
+        MachineClaimQueueTests.capacity(self, 1)
+        holder = queue.machine.Ledger(self.machine_directory, stderr=io.StringIO()).acquire("run", "full", slots=1)
+        self.addCleanup(holder.release)
+        adopter = self.adopter()
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        path, writes, minutes = self.directory / "lane-runs/APP-1.json", [], iter(range(60))
+        save = queue.RunProgress._save
+
+        def saved(progress, take=False) -> None:
+            save(progress, take)
+            said = json.loads(path.read_text())
+            writes.append(said)
+            if said["waiting"]:
+                holder.release()
+
+        with mock.patch.object(queue, "now", lambda: f"2026-01-01T00:{next(minutes):02d}:00Z"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            earlier = queue.RunProgress.begin(path, kind="gate", total=2)
+            earlier.write(preparing=False, results=[{"check": "lint", "result": "passed"}])
+            with mock.patch.object(queue.RunProgress, "_save", saved):
+                [record] = queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                            checks=["fallback"], progress=(path, earlier.document["run"]))
+        self.assertEqual(record["result"], "passed")
+        steps, last = [], earlier.document["advancedAt"]
+        for said in writes:
+            doing = "preparing" if said["preparing"] else "waiting" if said["waiting"] else \
+                "checking" if said["check"] else f"{said['done']} done"
+            step = (doing, said["advancedAt"] > last)
+            steps += [step] if step not in steps[-1:] else []
+            last = said["advancedAt"]
+        self.assertEqual(steps, [("preparing", False), ("1 done", True), ("waiting", False), ("checking", True),
+                                 ("2 done", True), ("2 done", False)])
+
+    def test_a_result_says_when_only_some_of_a_checks_tests_ran(self) -> None:
+        record = {"check": "unit", "result": "passed"}
+        self.assertEqual(queue.run_result(record), record)
+        self.assertEqual(queue.run_result({**record, "only": ["t1"]}), {**record, "partial": True})
+
+    def test_a_progress_file_that_cannot_be_written_changes_nothing_and_a_later_runs_is_left_alone(self) -> None:
+        adopter = self.adopter()
+        head = run("rev-parse", "origin/main", cwd=adopter.operator)
+        ran = lambda progress: queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                                checks=["fallback"], progress=progress)
+        blocked = self.directory / "a-file"
+        blocked.write_text("not a folder")
+        self.assertEqual([record["result"] for record in ran((blocked / "APP-1.json", None))], ["passed"])
+        path = self.directory / "lane-runs/APP-1.json"
+        later = queue.RunProgress.begin(path, kind="gate", total=2)
+        before = path.read_bytes()
+        self.assertEqual([record["result"] for record in ran((path, "an-earlier-run"))], ["passed"])
+        self.assertEqual(path.read_bytes(), before)
+        # With no run named it says where it is in whatever run the file names; with no file, it is a run of its own.
+        ran((path, None))
+        self.assertEqual((queue.read_run_progress(path)["run"], queue.read_run_progress(path)["done"]),
+                         (later.document["run"], 1))
+        path.unlink()
+        ran((path, None))
+        self.assertEqual([result["check"] for result in queue.read_run_progress(path)["results"]], ["fallback"])
 
     def test_a_measured_run_reads_its_output_as_text_mode_does(self) -> None:
         done = queue.run_process([PY, "-c", "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\r\\xff'); "

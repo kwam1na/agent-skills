@@ -413,15 +413,15 @@ class Claim:
                 continue
             self.ledger.pause(self, deadline)
 
-    def resize(self, slots: int, **names: str | None) -> bool:
-        """Change a claim's slots, and its ``label`` or ``story`` when given. A waiting claim changes either way and
-        keeps its place in the line; a running one grows at once only inside ``holding_slot()``. False, changing
+    def resize(self, slots: int, **names: str | list[str] | None) -> bool:
+        """Change a claim's slots, and its ``label``, ``story`` or ``stories`` when given. A waiting claim changes either
+        way and keeps its place in the line; a running one grows at once only inside ``holding_slot()``. False, changing
         nothing, when a claim last seen waiting was admitted since: what it was admitted for is fixed."""
         if self.record is None:
             return True
-        unknown = set(names) - {"label", "story"}
+        unknown = set(names) - {"label", "story", "stories"}
         if unknown:
-            raise TypeError(f"resize names only a label or a story, not {', '.join(sorted(unknown))}")
+            raise TypeError(f"resize names only a label, a story or its stories, not {', '.join(sorted(unknown))}")
         if slots == self.record["slots"] and all(self.record.get(key) == value for key, value in names.items()):
             return True
         ledger = self.ledger
@@ -699,9 +699,10 @@ class Ledger:
 
     def request(self, kind: str, subject: str, *, label: str | None = None, slots: int = 1,
                 exclusive: bool = False, repository: str | None = None, delivery: str | None = None,
-                story: str | None = None, now_why: str | None = None) -> Claim:
+                story: str | None = None, now_why: str | None = None, stories: list[str] | None = None) -> Claim:
         """Enqueue a claim without waiting. It is admitted at once when its process holds a merge slot, when
-        ``now_why`` steps off the default, or when the admission rule allows; otherwise ``poll`` or ``wait``."""
+        ``now_why`` steps off the default, or when the admission rule allows; otherwise ``poll`` or ``wait``.
+        ``stories`` names every story a queue turn lands; a claim given none has no such field."""
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
         if slots < 1:
@@ -713,14 +714,19 @@ class Ledger:
                 self.say(f"running under claim {ancestor['id']} ({ancestor.get('label')})")
                 return Claim(self, None, under=ancestor,
                              identity={"repository": repository, "kind": kind, "subject": subject})
-            return self._enqueue(kind, subject, label, slots, exclusive, repository, delivery, story, now_why)
+            return self._enqueue(kind, subject, label, slots, exclusive, repository, delivery, story, now_why,
+                                 stories)
         except LedgerUnavailable as error:
             return self._unclaimed(error)
 
-    def acquire(self, kind: str, subject: str, *, wait_seconds: float | None = None, **request: object) -> Claim:
-        """Enqueue and wait until admitted. A capped wait that ends unadmitted raises ``GaveUp``."""
+    def acquire(self, kind: str, subject: str, *, wait_seconds: float | None = None,
+                enqueued: Callable[[Claim], None] | None = None, **request: object) -> Claim:
+        """Enqueue and wait until admitted. A capped wait that ends unadmitted raises ``GaveUp``. ``enqueued`` is told
+        the claim once it is in the ledger, before any wait."""
         claim = self.request(kind, subject, **request)  # type: ignore[arg-type]
         try:
+            if enqueued is not None:
+                enqueued(claim)
             claim.wait(wait_seconds)
         except LedgerUnavailable as error:
             claim.release()
@@ -750,7 +756,8 @@ class Ledger:
             return next((claim for claim in self.live() if claim["id"] == named), None)
 
     def _enqueue(self, kind: str, subject: str, label: str, slots: int, exclusive: bool, repository: str | None,
-                 delivery: str | None, story: str | None, now_why: str | None) -> Claim:
+                 delivery: str | None, story: str | None, now_why: str | None,
+                 stories: list[str] | None = None) -> Claim:
         with self.locked():
             estimate = self.estimate(repository, kind, subject, slots)
             record = {
@@ -758,7 +765,7 @@ class Ledger:
                 "slots": estimate["slots"], "exclusive": exclusive, "kind": kind, "subject": subject, "label": label,
                 "repository": repository, "delivery": delivery, "story": story, "pid": os.getpid(),
                 "enqueuedAt": _iso(self.clock()), "startedAt": None, "expectedEnd": None, "estimate": estimate,
-                "admittedBy": None, "why": None,
+                "admittedBy": None, "why": None, **({"stories": list(stories)} if stories else {}),
             }
             path = self.claim_path(record["id"])
             try:

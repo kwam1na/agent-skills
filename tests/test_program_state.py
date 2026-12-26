@@ -172,6 +172,22 @@ class LineStateTests(unittest.TestCase):
         self.assertEqual(ps.line_state("Ready", ps.record_facts(state, journal, None, live=False), None), "Closed")
 
 
+class LandedReleaseTests(unittest.TestCase):
+    """`landed_release`: On main from the record's own landing, where the ship pull requests say nothing."""
+
+    def test_only_a_closed_member_landed_on_the_default_branch_with_no_word_from_its_ships_reads_on_main(self) -> None:
+        landed = {**facts(closed=True), "landed": ["main"]}
+        nothing = {"state": None, "branch": None, "waiting": False}
+        for release in (None, nothing):
+            self.assertEqual(ps.landed_release(landed, release, "main"), ON_MAIN)
+        for release in (ON_MAIN, IN_QA, IN_QA_WAITING, OPEN_ONLY):
+            self.assertIs(ps.landed_release(landed, release, "main"), release)
+        for held, default in ((None, "main"), ({**landed, "closed": False}, "main"), ({**landed, "landed": ["dev-alt-3"]}, "main"),
+                              ({**landed, "landed": []}, "main"), (facts(closed=True), "main"), (landed, "trunk"), (landed, None)):
+            with self.subTest(held=held and held.get("landed"), default=default):
+                self.assertIs(ps.landed_release(held, nothing, default), nothing)
+
+
 class StatesFromRecordsTests(unittest.TestCase):
     """Each state, and each adjacent pair of states, from a hand-made record."""
 
@@ -242,6 +258,27 @@ class CardFactsTests(unittest.TestCase):
                                         "stops": [3, 1]}, NOW)["integration"], "integrate/x")
         self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "stops": [3, 1]}, NOW)["stops"],
                          [0, 0])
+
+    def test_a_card_standing_in_for_a_page_that_could_not_be_read_says_so_from_when_it_was_written(self) -> None:
+        for phase, state in (("running", "Idle"), ("closed", "Closed")):
+            with self.subTest(phase=phase):
+                card = {"phase": phase, "at": ago(minutes=5), "stops": [0, 18],
+                        "page": "https://views.example/d/" + "e" * 64}
+                drawn = ps.line(1, "Ready", ps.card_facts(card, NOW, "answered 403"), None, NOW)
+                self.assertEqual((drawn["state"], drawn["marks"]), (state, [
+                    {"kind": "page", "since": ago(minutes=5), "why": "unread-card: answered 403"}]))
+        # A card that names no page has none to be refused.
+        self.assertIsNone(ps.card_facts({**card, "page": None}, NOW, "answered 403")["page"])
+
+    def test_the_reason_a_page_could_not_be_read_is_kept_beside_the_card(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.assertIsNone(ps.unread(folder))
+            for held, said in (({"unread": "answered 403"}, "answered 403"), ({"sourceConfirmedAt": 5}, None),
+                               ({"unread": ""}, None), ({"unread": 403}, None), ([], None)):
+                with self.subTest(held=held):
+                    (folder / "hosted-current.json").write_text(json.dumps(held))
+                    self.assertEqual(ps.unread(folder), said)
 
 
 class NeedsTests(unittest.TestCase):
@@ -650,6 +687,21 @@ class MarksTests(unittest.TestCase):
         self.assertEqual((drawn["state"], [mark for mark in drawn["marks"] if mark["kind"] == "page"]),
                          ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
 
+    def test_a_copy_whose_page_could_not_be_read_says_so_since_its_facts_and_keeps_a_recent_copys_items(self) -> None:
+        for confirmed, since, state in ((ago(minutes=5), ago(minutes=5), "Needs you"), (ago(hours=2), ago(hours=2), "Idle"),
+                                        (ago(hours=1), ago(hours=1), "Needs you"),
+                                        (ago(hours=1, seconds=1), ago(hours=1, seconds=1), "Idle"),
+                                        (None, ago(), "Idle")):
+            with self.subTest(confirmed=confirmed):
+                folder = member_folder(self, {}, [], needs_list(QUESTION), confirmed=confirmed)
+                current = folder / "hosted-current.json"
+                held = json.loads(current.read_text()) if current.exists() else {"sourceConfirmedAt": None}
+                current.write_text(json.dumps({**held, "unread": "answered 403"}))
+                drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
+                self.assertEqual(drawn["state"], state)
+                self.assertEqual([mark for mark in drawn["marks"] if mark["kind"] == "page"],
+                                 [{"kind": "page", "since": since, "why": "unread-copy: answered 403"}])
+
     def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
         self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound", "unlisted"))
 
@@ -659,6 +711,39 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(drawn["marks"], [{"kind": "quiet", "since": ago(hours=7)}])
         drawn, _ = read_record({"lanes": [lane("lane-1", "waiting", "Finance")]}, journal, needs_list())
         self.assertEqual(drawn["marks"], [])
+
+    def test_a_lane_s_run_going_here_keeps_its_line_building_and_not_quiet_while_it_gets_further(self) -> None:
+        start = {"id": 1, "kind": "lane.run.started", "at": ago(hours=8), "lane": "lane-1", "subject": "PH-1",
+                 "data": {"run": "r1", "kind": "check", "head": "a" * 40, "total": 5}}
+        end = {"id": 2, "kind": "lane.run.finished", "at": ago(hours=7), "subject": "PH-1", "answers": [1], "data": {}}
+        file = {"version": "lane-run/1", "run": "r1", "total": 5, "done": 0, "results": [], "advancedAt": ago(minutes=1)}
+
+        def read(journal: list, **changes) -> dict:
+            folder = member_folder(self, {}, journal, needs_list())
+            (folder / "lane-runs").mkdir()
+            (folder / "lane-runs" / "PH-1.json").write_text(json.dumps({**file, **changes}))
+            return ps.line(1, "Ready", ps.folder_facts(folder, live=True, now=NOW), None, NOW)
+        quiet = {"kind": "quiet", "since": ago(hours=8)}
+        self.assertEqual([read([start])[name] for name in ("state", "marks")], ["Building", []])
+        # One that hasn't got further for over six hours is quiet, since it last did.
+        self.assertEqual(read([start], advancedAt=ago(hours=7))["marks"], [{"kind": "quiet", "since": ago(hours=7)}])
+        # Only a failed check is counted failed, not one skipped for it.
+        results = [{"check": name, "result": name} for name in ("passed", "failed", "skipped")]
+        folder = member_folder(self, {}, [start])
+        (folder / "lane-runs").mkdir()
+        (folder / "lane-runs" / "PH-1.json").write_text(json.dumps({**file, "done": 3, "results": results}))
+        self.assertEqual(ps.runs_going(folder, [start]), [{"story": "PH-1", "kind": "check", "total": 5, "done": 3, "failed": 1}])
+        # Once the delivery closed, a run nothing answered is no news of it.
+        closed = member_folder(self, {}, [start, {"id": 2, "kind": "delivery.closed", "at": ago(hours=7), "data": {}}])
+        (folder / "lane-runs").rename(closed / "lane-runs")
+        found = ps.folder_facts(closed, live=True, now=NOW)
+        self.assertEqual((found["closed"], found["building"], "advancedAt" in found), (True, False, False))
+        # A file of another run, of another version, of a run that ended or of one its entry ended says nothing.
+        for name, journal, changes, since in (("another run", [start], {"run": "r0"}, 8), ("version", [start], {"version": "lane-run/2"}, 8),
+                                              ("ended", [start], {"finishedAt": ago(minutes=1)}, 8), ("answered", [start, end], {}, 7)):
+            with self.subTest(name):
+                drawn = read(journal, **changes)
+                self.assertEqual((drawn["state"], drawn["marks"]), ("Idle", [{**quiet, "since": ago(hours=since)}]))
 
 
 class RecordFactsTests(unittest.TestCase):
@@ -677,7 +762,25 @@ class RecordFactsTests(unittest.TestCase):
                                  "listener": True, "lastEntry": ago(hours=2), "listAt": ago(minutes=2), "readAt": None,
                                  "stops": [2, 4], "queued": True, "review": False, "building": False,
                                  "waits": [{"party": "Finance", "since": ago(hours=2)}],
-                                 "releaseWaits": [], "integration": "integration-PH-1"})
+                                 "releaseWaits": [], "landed": [], "integration": "integration-PH-1"})
+
+    def test_a_landing_counts_until_a_story_merges_after_it_in_the_records_own_order(self) -> None:
+        def landed(*kinds: tuple[str, str | None]) -> list[str]:
+            # The times run backwards: entries from two machines are in the record's order, not their clocks'.
+            journal = [{"id": n, "kind": kind, "at": ago(hours=n), "data": {"target": target, "head": "a" * 40}}
+                       for n, (kind, target) in enumerate(kinds, start=1)]
+            return ps.record_facts({}, journal, None, live=False)["landed"]
+        merged, closed = ("candidate.merged", None), ("delivery.closed", None)
+        self.assertEqual(landed(merged, closed), [])
+        self.assertEqual(landed(merged, closed, ("integration.landed", "main")), ["main"])
+        self.assertEqual(landed(merged, ("integration.landed", "dev-alt-3"), ("integration.landed", "main"), closed),
+                         ["dev-alt-3", "main"])
+        # Reopened: a story merged after the landing hasn't landed, until the delivery lands again.
+        again = (merged, closed, ("integration.landed", "main"), merged, closed)
+        self.assertEqual(landed(*again), [])
+        self.assertEqual(landed(*again, ("integration.landed", "main")), ["main"])
+        for data in (None, {}, {"target": 5}, {"target": ""}):
+            self.assertEqual(ps.record_facts({}, [{"kind": "integration.landed", "data": data}], None, live=True)["landed"], [])
 
     def test_a_queue_holding_only_landed_or_stopped_candidates_is_not_merging(self) -> None:
         state = {"planned": [{"subject": "PH-1", "stage": "building"}],

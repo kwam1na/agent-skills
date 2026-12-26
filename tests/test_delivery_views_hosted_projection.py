@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -890,6 +891,158 @@ class ProjectionTests(unittest.TestCase):
                              ('links', 'delivery-links'), ('needs', 'delivery-needs'), ('files', 'delivery-files')]:
             self.assertEqual(local[key], block(page, element))
 
+    def test_the_hosted_cuts_carry_the_machine_with_every_foreign_claim_as_slots_alone(self):
+        """Finish line 5: what the machine is doing leaves it, and whose work it is doing does not."""
+        views = render.state_views()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        folder = root / 'planted-machine'
+        self.enterContext(mock.patch.dict(os.environ, {'AGENT_SKILLS_MACHINE_DIR': str(folder)}))
+        self.enterContext(mock.patch.object(views, '_machine_name', return_value='planted-host'))
+        self.enterContext(mock.patch.object(views, 'machine_reading', return_value={
+            'cores': 10, 'load5': 26.44, 'diskFreeBytes': 4171235, 'swapUsedBytes': 21 * 2**30 + 5}))
+        subprocess.run(['git', 'init', '-q', str(root / 'planted-checkout')], check=True)
+        quieten(root / 'planted-checkout')
+        state = root / 'planted-checkout' / 'state'
+        state.mkdir()
+        own = str((root / 'planted-checkout' / '.git').resolve())
+        (state / 'state.json').write_text(json.dumps({'meta': {'headline': 'Ours', 'trackerParent': 'OWN-1'}}))
+        at = [1_800_000_000.0]
+        ledger = views._machine_module().Ledger(folder, clock=lambda: at[0])
+        ledger.set_capacity(10, 'planted-capacity')
+        story, other = [item['subject'] for name in ('queue', 'planned') for item in full_record()[0]['state'].get(name, [])][:2]
+        foreign = {'repository': '/planted/path/planted-repository/.git', 'delivery': 'PLANTED-1', 'story': 'PLANTED-2'}
+        measured = views._machine_module().Measured(0, 2400, None, 'passed')
+        ledger.record_cost(own, 'run', 'planted-planted-own-label', measured)
+        for label, slots, names in (
+                ('planted-forced', 5, {**foreign, 'now_why': 'planted-reason'}),
+                ('planted-own-label', 4, {'repository': own, 'delivery': 'OWN-1', 'story': story}),
+                ('planted-whole', 1, {**foreign, 'stories': ['PLANTED-3', story]}),
+                # The queue's own turn, waiting, with a story this record doesn't hold beside two it does.
+                ('planted-ahead', 6, {**foreign, 'exclusive': True}),
+                ('planted-turn', 3, {'repository': own, 'delivery': 'Ours', 'stories': [other, 'PLANTED-4', story]}),
+                ('planted-suite', 2, {'repository': own, 'delivery': 'Ours', 'exclusive': True})):
+            at[0] += 60
+            self.addCleanup(ledger.request('run', f'planted-{label}', label=label, slots=slots, **names).release)
+        local = render.read_machine_block(state)
+        for planted in ('planted-host', 'planted-forced', 'planted-repository', 'PLANTED-1', 'PLANTED-2', 'PLANTED-3', 'planted-reason'):
+            self.assertIn(planted, json.dumps(local), 'the local page draws it')
+        cut = project_full(machine=local)
+        # What is left is the fixture the hosted viewer's own tests draw, so the page is drawn from this very snapshot.
+        expected = json.loads((ROOT / 'tests/delivery_views_page/machine-hosted.json').read_text(encoding='utf-8'))
+        self.assertEqual(cut['machine'], expected)
+        self.assertEqual([claim.get('stories') for claim in expected['running'] + expected['waiting']],
+                         [None, [story], None, None, [other, story], []])
+        self.assertEqual(([claim.get('usualSeconds') for claim in expected['running']], [claim.get('exclusive') for claim in expected['waiting']]),
+                         ([None, 2400, None], [None, False, True]))
+        # Another's run that has the machine to itself takes all of it, which is all that is said of it.
+        whole = {**local, 'used': 1, 'running': [{**local['running'][0], 'slots': 1, 'exclusive': True}]}
+        self.assertEqual([(value['running'], value['used']) for value in [project_full(machine=whole)['machine']]], [([{'slots': 10}], 10)])
+        # The hub's cut: its members' own claims by the stories its lines draw, and the same nothing of anyone else's.
+        hub = json.loads(ProgramProjectionTests.FIXTURE.read_text())
+        doc = ProgramProjectionTests().doc()
+        drawn = {'1': {'stories': [{'subject': key, 'title': key, 'lane': None, 'landed': False, 'landedAt': None} for key in (story, other)]}}
+        program = public.project_program(doc, drawn, {}, source_fingerprint='c' * 64, machine=local)
+        self.assertEqual(program['machine'], expected)
+        self.assertNotIn('machine', hub)
+        for value, schema in ((cut, public.SCHEMA), (program, public.PROGRAM_SCHEMA)):
+            Draft202012Validator(schema).validate(value)
+            said = json.dumps(value)
+            self.assertNotIn('planted', said.lower())
+            for private in ('4171235', own, str(root), 'readAt', 'OWN-1'):
+                self.assertNotIn(private, said)
+            # A fingerprint or a time may hold the same digits.
+            self.assertNotRegex(said, rf'(?<![0-9a-f.]){os.getpid()}(?![0-9a-f])')
+        # Whatever else a claim may come to hold, the receiver refuses it.
+        for name, more in (('label', 'x'), ('delivery', 'x'), ('repository', 'x'), ('pid', 1), ('startedAt', '2026-10-30T11:00:00Z')):
+            wrong = {**expected, 'running': [{'slots': 5, name: more}]}
+            for value, check in ((cut, public.validate), (program, public.validate_program)):
+                with self.subTest(name, check=check.__name__), self.assertRaises(public.ProjectionError):
+                    check({**value, 'machine': wrong})
+        for name in ('name', 'overrides', 'limits'):
+            for value, check in ((cut, public.validate), (program, public.validate_program)):
+                with self.subTest(name, check=check.__name__), self.assertRaisesRegex(public.ProjectionError, 'snapshot.unknown_field'):
+                    check({**value, 'machine': {**expected, name: None}})
+
+    def test_the_hosted_machine_says_only_that_a_ledger_can_t_be_read_and_nothing_of_one_with_no_claim(self):
+        block = {'name': 'planted-host', 'unavailable': "it can't be read at /planted/path"}
+        self.assertEqual(project_full(machine=block)['machine'], {'unavailable': True})
+        Draft202012Validator(public.SCHEMA).validate(project_full(machine=block))
+        idle = {'name': 'planted-host', 'capacity': 10, 'used': 0, 'running': [], 'waiting': [], 'load': 1.2, 'cores': 10,
+                'swapUsedBytes': None, 'limits': None, 'readAt': '2026-10-30T11:00:00Z',
+                'overrides': [{'label': 'planted', 'how': 'now', 'at': None, 'why': 'planted'}]}
+        for machine in (idle, None):
+            self.assertEqual(project_full(machine=machine), project_full())
+        # Figures this system can't read stay unknown, and a small swap isn't rounded to none.
+        busy = {**idle, 'used': 1, 'running': [{'slots': 1}], 'load': None, 'cores': None, 'swapUsedBytes': 440 * 2**20}
+        self.assertEqual(project_full(machine=busy)['machine'], {'capacity': 10, 'used': 1, 'load': None, 'cores': None,
+                         'swapUsedBytes': 512 * 2**20, 'running': [{'slots': 1}], 'waiting': []})
+
+    def test_a_closed_delivery_s_cut_and_a_complete_program_s_hold_no_machine(self):
+        busy = {'name': None, 'capacity': 10, 'used': 1, 'running': [{'slots': 1}], 'waiting': [], 'overrides': [], 'load': 2,
+                'cores': 10, 'swapUsedBytes': None, 'limits': None, 'readAt': None}
+        doc = full_record()[0]
+        cut = lambda: public.project(doc, {}, FORGE, source_fingerprint='1' * 64, repository=ROOT, machine=busy)
+        doc['journal'] = [entry for entry in doc['journal'] if entry['kind'] != 'delivery.closed']
+        self.assertIn('machine', cut())
+        doc['journal'].append({'id': 9003, 'at': '2026-10-30T12:00:00Z', 'kind': 'delivery.closed', 'lane': None, 'subject': None, 'data': {}})
+        self.assertNotIn('machine', cut())
+        # Work after the close reopens it, as the page and the watcher read it.
+        for kind in ('lane.assigned', 'candidate.handed', 'check.started'):
+            doc['journal'].append({'id': 9004, 'at': '2026-10-30T13:00:00Z', 'kind': kind, 'lane': 'lane-1', 'subject': None, 'data': {}})
+            with self.subTest(kind):
+                self.assertIn('machine', cut())
+            doc['journal'].pop()
+        program = ProgramProjectionTests().doc()
+        fingerprints = set()
+        for machine in (None, busy, {**busy, 'load': 2.3}, {**busy, 'load': 7}):
+            fingerprints.add(public.project_program(program, {}, {}, source_fingerprint='c' * 64, machine=machine)['sourceFingerprint'])
+        self.assertEqual(len(fingerprints), 3, 'another reading is another cut, and one that says the same is not')
+        self.assertIn('c' * 64, fingerprints)
+        program['program']['state'] = 'Complete'
+        self.assertNotIn('machine', public.project_program(program, {}, {}, source_fingerprint='c' * 64, machine=busy))
+
+    def test_a_held_run_publishes_its_count_check_results_and_failing_tests_and_no_path_pid_or_log(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        doc = full_record()[0]
+        file = json.loads((ROOT / 'tests/delivery_views_page/lane-run-file.json').read_text())
+        story = doc['state']['planned'][0]['subject'] if doc['state'].get('planned') else doc['state']['queue'][0]['subject']
+        start = {'id': 9001, 'at': '2026-10-30T11:00:00Z', 'kind': 'lane.run.started', 'lane': 'lane-1', 'subject': story,
+                 'data': {'run': file['run'], 'kind': 'check', 'head': file['head'], 'total': 5}}
+        planted = ['/planted/checkout/tests/test_pay.py::test_a', 'C:\\planted\\test_b', 'tests.test_pay.CardTests.test_c']
+        failed = {'check': 'tests.test_pay', 'result': 'failed', 'seconds': 61.5, 'failing': planted, 'more': 3, 'log': '/planted/run.log'}
+        (state / 'lane-runs').mkdir()
+        (state / 'lane-runs' / f'{story}.json').write_text(json.dumps(
+            {**file, 'results': [file['results'][0], failed], 'done': 2, 'log': '/planted/run.log', 'output': '/planted/out',
+             'pid': 4171234, 'displaced': [{**file, 'run': 'planted'}]}))
+        doc['journal'].append(start)
+        cut = lambda: public.project(doc, {}, FORGE, source_fingerprint='1' * 64, repository=ROOT,
+                                     lane_runs=render.read_lane_runs_block(state, doc))
+        value = cut()
+        Draft202012Validator(public.SCHEMA).validate(value)
+        self.assertEqual(value['laneRuns'][story], {
+            'run': file['run'], 'total': 5, 'done': 2, 'preparing': False, 'startedAt': file['startedAt'],
+            'advancedAt': file['advancedAt'], 'check': file['check'],
+            'results': [file['results'][0], {'check': 'tests.test_pay', 'result': 'failed', 'seconds': 61.5,
+                                             'failing': ['tests.test_pay.CardTests.test_c'], 'more': 5}]})
+        self.assertIn({'story': story, 'entry': 9001}, value['document']['laneLines'].values())
+        said = json.dumps(value)
+        for local in ('planted', '4171234', 'pidStarted', file['pidStarted'], 'run.log'):
+            self.assertNotIn(local, said)
+        # The run's own closing entry holds the same results, and says no more of the machine; the record keeps its own.
+        doc['journal'].append({'id': 9002, 'at': '2026-10-30T12:00:00Z', 'kind': 'lane.run.finished', 'lane': 'lane-1', 'subject': story,
+                               'answers': [9001], 'data': {'run': file['run'], 'kind': 'check', 'head': file['head'], 'result': 'failed',
+                                                           'results': [{name: failed[name] for name in ('check', 'result', 'seconds', 'failing', 'more')}],
+                                                           'failed': ['tests.test_pay']}})
+        ended = cut()
+        self.assertNotIn('laneRuns', ended)
+        self.assertNotIn('planted', json.dumps(ended))
+        self.assertEqual(ended['document']['journal'][-1]['data']['results'][0]['more'], 5)
+        self.assertEqual(doc['journal'][-1]['data']['results'][0]['failing'], planted)
+        # The receiver refuses a cut that carries anything else of the run.
+        for name, more in (('pid', 1), ('log', 'x'), ('head', 'x')):
+            with self.subTest(name), self.assertRaisesRegex(public.ProjectionError, 'snapshot.unknown_field'):
+                public.validate({**value, 'laneRuns': {story: {**value['laneRuns'][story], name: more}}})
+
     def test_the_full_record_publishes_its_story_facts_paths_evidence_and_integration(self):
         value = project_full()
         self.assertEqual(value, json.loads((FIXTURES / 'valid-full-record.json').read_text(encoding='utf-8')))
@@ -1313,6 +1466,18 @@ class ProjectionTests(unittest.TestCase):
             with mock.patch.object(public.time, 'monotonic', side_effect=[0, 0, 61]):
                 with self.assertRaises(public.SourceChanged): public.capture(root, ['state.json'], self.project)
 
+    def test_the_cut_carries_the_plans_decisions_and_the_calls_on_them_as_the_record_holds_them(self):
+        """The plan chapter draws a call under its decision from these facts, so none may be cut on the way."""
+        expected = json.loads((FIXTURES / 'valid-plan-decisions.json').read_text())
+        document = {name: expected['document'][name] for name in ('state', 'journal')}
+        plan = expected['plan']['plan']
+        self.assertTrue(plan['decisions'][1]['kept'] and plan['superseded'])
+        value = public.project(copy.deepcopy(document), {}, FORGE, source_fingerprint='1' * 64, plan={'plan': copy.deepcopy(plan)})
+        self.assertEqual(value['plan'], {'plan': plan})
+        self.assertEqual(value['document']['journal'], document['journal'])
+        self.assertEqual(document['journal'][1]['data'], {'text': 'Accepted at 38 checks, not 30.', 'why': 'Only step (c) gets under 30.',
+                                                          'decides': [2], 'outcome': 'not-met', 'by': 'lead'})
+
     def test_shared_fixtures_have_meaningful_acceptance_and_rejection(self):
         manifest = json.loads((FIXTURES / 'manifest.json').read_text())
         self.assertTrue(any(row['valid'] for row in manifest['cases']))
@@ -1578,6 +1743,15 @@ class ProgramProjectionTests(unittest.TestCase):
         self.assertEqual(cut['lines'][0]['stories'], [{'subject': 'PH-11', 'title': 'Read', 'lane': 'lane-1',
                                                        'landed': True, 'landedAt': None, 'handed': False}])
         self.assertEqual(cut['program']['updated'], '2026-12-03T12:00:00Z')
+        # A line's lanes' runs travel as the hub draws them, and a line with none has no such field.
+        going = [{'story': 'PH-11', 'kind': 'check', 'total': 5, 'done': 3, 'failed': 1, 'check': 'tests.test_pay'},
+                 {'story': 'PH-12', 'kind': 'gate'}]
+        self.assertNotIn('runs', cut['lines'][0])
+        cut = public.project_program(self.doc(), {**drawn, '1': {**drawn['1'], 'runs': going}}, {}, source_fingerprint='c' * 64)
+        Draft202012Validator(self.SCHEMA).validate(cut)
+        self.assertEqual(cut['lines'][0]['runs'], going)
+        with self.assertRaisesRegex(public.ProjectionError, 'snapshot.unknown_field'):
+            public.project_program(self.doc(), {**drawn, '1': {**drawn['1'], 'runs': [{**going[0], 'pid': 1}]}}, {}, source_fingerprint='c' * 64)
 
     def test_a_member_from_another_repository_opens_the_hosted_page_its_row_links_and_carries_its_group(self) -> None:
         """The cross-repository fixture holds to the schema; a projected line keeps its repository, group, who it waits

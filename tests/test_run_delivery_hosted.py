@@ -837,14 +837,18 @@ class OwnedProcessTests(unittest.TestCase):
     def test_terminal_deadline_cancels_hanging_collection_and_upload_processes(self):
         custom=self.root/'sitecustomize.py';original=custom.read_text()
         marker=self.root/'hanging-pid'
+        # Guards against reading the hanging child's pid before it is written: the marker appears only once whole,
+        # by rename, so a wait for it to exist never reads an empty or partial file.
+        mark=(f'def mark():\n part={str(marker)+".part"!r}\n with open(part,"w") as out:out.write(str(os.getpid()))\n'
+              f' os.replace(part,{str(marker)!r})\n')
         for operation in ('collect','snapshots'):
             with self.subTest(operation=operation):
                 custom.write_text(original+
-                    'import time\n'+
-                    (f'if "collect" in sys.argv:\n open({str(marker)!r},"w").write(str(os.getpid()))\n time.sleep(60)\n'
+                    'import time\n'+mark+
+                    ('if "collect" in sys.argv:\n mark()\n time.sleep(60)\n'
                      if operation=='collect' else
                      'request=Real.request\n'+
-                     f'def hanging(self,method,url,*args,**kw):\n if url.endswith("/snapshots"):\n  open({str(marker)!r},"w").write(str(os.getpid()))\n  time.sleep(60)\n return request(self,method,url,*args,**kw)\nReal.request=hanging\n'))
+                     'def hanging(self,method,url,*args,**kw):\n if url.endswith("/snapshots"):\n  mark()\n  time.sleep(60)\n return request(self,method,url,*args,**kw)\nReal.request=hanging\n'))
                 self.command('start');self.finished()
                 self.wait_for(marker.exists)
                 pid=int(marker.read_text());intent=hosted.read_json(self.state/hosted.TERMINAL)
@@ -856,8 +860,9 @@ class OwnedProcessTests(unittest.TestCase):
     def test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity(self):
         c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
             flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
-        # The receiver delays actual snapshot acknowledgements, rather than
-        # replacing the close function or its polling loop.
+        # The receiver delays actual snapshot acknowledgements, rather than replacing the close function or its
+        # polling loop. Guards against a close that returns before the receipt lands: given the whole close budget, so
+        # a slow machine can't use it up, the close waits on the receipt and returns well before its deadline.
         class Delayed(FakeAPI):
             def __call__(self,method,operation,body=None,headers=None):
                 if operation=='snapshots':time.sleep(.3)
@@ -866,9 +871,31 @@ class OwnedProcessTests(unittest.TestCase):
         self.finished()
         began=time.monotonic()
         with mock.patch.dict(os.environ,self.environment):
-            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=2)
-        self.assertLess(time.monotonic()-began,2.5);self.assertEqual(result['state'],'final-published')
+            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=flow.HOSTED_CLOSE_SECONDS)
+        self.assertEqual(result['state'],'final-published')
+        self.assertLess(time.monotonic()-began,flow.HOSTED_CLOSE_SECONDS-5,'the close waited out its budget')
+        self.assertEqual(hosted.read_json(self.state/hosted.IDENTITY)['receipt']['digest'],self.api.session_value['receipt']['digest'])
         self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        # Guards against a close that ignores its `seconds` budget: the receiver holds every snapshot unanswered until
+        # the close has returned, so only the close's own deadline can end it.
+        for path in self.state.glob('hosted-*'):
+            if path.is_file():path.unlink()
+        released=threading.Event();self.addCleanup(released.set)
+        class Held(FakeAPI):
+            def __call__(self,method,operation,body=None,headers=None):
+                if operation=='snapshots':released.wait(60)
+                return super().__call__(method,operation,body,headers)
+        self.api=Held();self.finished()
+        began=time.monotonic()
+        with mock.patch.dict(os.environ,self.environment):
+            result=flow.finalize_hosted(c,self.archive.parent,{'id':1},seconds=3)
+        took=time.monotonic()-began;released.set()
+        self.assertEqual(result['state'],'final-publication-pending')
+        # Both edges: load can only lengthen the close, so the lower edge never flakes, and it fails a close that
+        # gives up on the receipt before its own deadline.
+        self.assertGreaterEqual(took,3-.5,'the close gave up before its own deadline')
+        self.assertLess(took,3+2,'the close ran past its own deadline')
+        self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK),seconds=20)
         # A second close with no available credential still records its intent
         # within the caller's remaining budget; its observer continues separately.
         for path in self.state.glob('hosted-*'):
@@ -1834,6 +1861,21 @@ class InstalledLifecycleTests(unittest.TestCase):
         return out
     def wait_for(self,predicate,seconds=15):
         return self.supervisor.wait_for(predicate,'installed hosted lifecycle',seconds)
+    def wait_named(self,what,predicate,seen,seconds=15):
+        """Wait for `predicate`; past `seconds`, fail naming the wait and what `seen` last read, so the evidence says
+        which wait expired and in what state."""
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline:
+            if predicate():return
+            time.sleep(.2)
+        self.fail(f"{what} didn't happen within {seconds}s; last seen: {seen()}")
+    def hosted_seen(self,cuts=None):
+        status=hosted.read_json(self.state/hosted.STATUS,optional=True) or {}
+        log=self.state/hosted.WATCH_LOG
+        tail=log.read_text().splitlines()[-3:] if log.exists() else []
+        made=sum(op=='snapshots' for op,_,_ in self.observed)
+        return {'status':status.get('state'),'code':status.get('code'),'locked':hosted.locked(self.state/hosted.LOCK),
+                'cuts':made if cuts is None else f'{made} (before the restart: {cuts})','watchLog':tail}
     def wait_archive_published(self,archive):
         self.wait_for(lambda:flow.hosted_info(None,archive=archive).get('state')=='final-published')
         self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK) and not hosted.locked(archive/hosted.LOCK))
@@ -1895,13 +1937,16 @@ class InstalledLifecycleTests(unittest.TestCase):
         self.assertTrue(generic);self.assertFalse(any(generic))
         self.assertTrue(any(auth=='Bearer '+TOKEN for _,auth,_ in self.observed))
     def test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands(self):
+        # Each wait names itself and what it last saw, so a failure under load says which wait expired: the first
+        # watcher, the stop, the restarted watcher's new cut, or its return to current.
         self.command('lead-init','--no-supervisor')
         current=lambda:(hosted.read_json(self.state/hosted.STATUS,optional=True) or {}).get('state')=='current'
-        self.wait_for(current)
+        self.wait_named('the first watcher reaching current',current,self.hosted_seen)
         public_id=hosted.read_json(self.state/hosted.IDENTITY)['publicId']
         # What lead-sync stops before it moves the base: the watcher. Then the restart it runs once the move lands, from
         # a lead process that has quarantined the token, as lead-sync's own is.
-        hosted.stop(self.state);self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        hosted.stop(self.state)
+        self.wait_named('the stopped watcher freeing its lock',lambda:not hosted.locked(self.state/hosted.LOCK),self.hosted_seen)
         cuts=sum(op=='snapshots' for op,_,_ in self.observed)
         self.isolate_supervisor_start('lead_run')
         probe=('import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import run_delivery as f;'
@@ -1909,10 +1954,14 @@ class InstalledLifecycleTests(unittest.TestCase):
                'assert "FIXTURE_PUBLISH_TOKEN" not in __import__("os").environ;'
                'resume=[sys.executable,"-B",sys.argv[2],"--delivery","FX-1","lead-run","--resume"];'
                'print(f.resume_supervisor(c,resume).stdout)')
-        self.delivery.sh(sys.executable,'-B','-c',probe,self.fx.tool.parent,self.fx.tool,cwd=self.fx.main,
-                         env=self.supervisor.running(self.fx))
-        self.wait_for(lambda:sum(op=='snapshots' for op,_,_ in self.observed)>cuts)
-        self.wait_for(current)
+        resumed=self.delivery.sh(sys.executable,'-B','-c',probe,self.fx.tool.parent,self.fx.tool,cwd=self.fx.main,
+                                 env=self.supervisor.running(self.fx))
+        # Guards against a restart that never hands the publisher its token, or that publishes no new cut: either
+        # leaves the count where the stop left it, and this wait fails naming it, with the watcher's own status.
+        seen=lambda:{**self.hosted_seen(cuts),'resume':(resumed.stdout+resumed.stderr)[-400:]}
+        self.wait_named('the restarted watcher publishing a new cut',
+                        lambda:sum(op=='snapshots' for op,_,_ in self.observed)>cuts,seen)
+        self.wait_named('the restarted watcher reaching current',current,seen)
         self.assertEqual(hosted.read_json(self.state/hosted.IDENTITY)['publicId'],public_id)
         log=self.state/hosted.WATCH_LOG
         self.assertNotIn('credential_invalid',log.read_text() if log.exists() else '')

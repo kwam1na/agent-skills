@@ -755,6 +755,20 @@ def stop_supervisors(root: Path) -> None:
         if "render_state.py" in command and any(str(path) in command for path in (root, root.resolve())):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
+    # A record's hosted watcher leads a session of its own too: stop each one an owner file under this folder names, while
+    # its pid still runs a hosted watch of this folder. A worker's cleanup removes the record, which ends it; an
+    # interrupted worker leaves the record, and it would go on for good.
+    for record in locks_under(root, "hosted-owner.json"):
+        try:
+            pid = json.loads(record.read_text()).get("pid")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            continue
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if "hosted.py watch" in command and any(f"{path}{os.sep}" in command for path in (root, root.resolve())):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pid, signal.SIGKILL)
     # A post-merge fullHealth run leads a session of its own, so it outlives its supervisor: stop it while it holds its
     # lock, and only then.
     for lock in locks_under(root, ".full-health.lock"):
@@ -1636,9 +1650,21 @@ class StrategyDelivery:
         return json.loads(sh(sys.executable, "-I", "-B", self.scripts / "rehearse.py", *self.args, "--json",
                              cwd=self.root, env=self.fx.env).stdout)
 
-    def terminal(self, script, *args, ok=True, answer="approve"):
+    def terminal(self, script, *args, ok=True, answer="approve", within=120):
+        """Run a script on a terminal of its own, answer it, and return what it printed. The terminal is read until the
+        script has exited, since on macOS a process can't finish exiting while its output there is unread. One still
+        running after `within` seconds is killed with its process group, and the case fails with the output so far."""
         import select
         reader, writer = os.openpty()
+        output = bytearray()
+
+        def read() -> bool:
+            if not select.select([reader], [], [], 0.1)[0]:
+                return False
+            chunk = os.read(reader, 8192)  # empty at once, every time, once the script's exit has closed its terminal
+            output.extend(chunk)
+            return bool(chunk)
+
         try:
             launch = ("import fcntl,os,sys,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
                       "os.execv(sys.argv[1],sys.argv[1:])")
@@ -1646,17 +1672,23 @@ class StrategyDelivery:
                     str(self.scripts / script), *args]
             with subprocess.Popen(argv, cwd=self.root, env=self.fx.env, start_new_session=True,
                                   stdin=writer, stdout=writer, stderr=writer) as process:
-                os.write(reader, (answer + "\n").encode())
-                deadline, output = time.monotonic() + 30, bytearray()
-                while time.monotonic() < deadline:
-                    if select.select([reader], [], [], 0.1)[0]:
-                        chunk = os.read(reader, 8192)
-                        if not chunk:
+                try:
+                    os.write(reader, (answer + "\n").encode())
+                    deadline = time.monotonic() + within
+                    while time.monotonic() < deadline:
+                        ended = process.poll() is not None  # asked before the read, so its last words are read too
+                        if not read() and ended:
                             break
-                        output.extend(chunk)
-                    elif process.poll() is not None:
-                        break
-                self.case.assertEqual(process.wait(timeout=5), 0 if ok else 1, output.decode())
+                    if process.poll() is None:
+                        self.case.fail(f"{script} was still running after {within}s, so it was stopped; its output so "
+                                       f"far:\n{output.decode(errors='replace')}")
+                finally:
+                    if process.poll() is None:
+                        with contextlib.suppress(ProcessLookupError, PermissionError):
+                            os.killpg(process.pid, signal.SIGKILL)
+                        while process.poll() is None:  # read on, or it can't exit and leaving the `with` waits forever
+                            read()
+                self.case.assertEqual(process.returncode, 0 if ok else 1, output.decode())
                 return output.decode()
         finally:
             os.close(reader)
@@ -1963,6 +1995,9 @@ except admission.Held as error:
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
+    """Stops, idle sessions, controls and executors around an approved assignment. Its launch, seed, grant and
+    reservation cases are ApprovedLaunchTests, so each class runs as a unit well inside the suite's slowest-unit
+    bound: together they ran 448s, against 450s."""
     run_quietly = True
 
     def pending_stop_during_idle_inspection(self):
@@ -2137,6 +2172,12 @@ class ApprovedAssignmentTests(CharacterizationCase):
                     self.assertEqual(first["subjects"], ["FX-2", "FX-3"])
                     self.assertEqual((first["action"], second["action"], second["subjects"]),
                                      ("start", "message", ["FX-3"]))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ApprovedLaunchTests(CharacterizationCase):
+    """Launches, seeds, grants and reservations of an approved assignment: ApprovedAssignmentTests' other half."""
+    run_quietly = True
 
     def test_seed_interruption_and_late_hold_do_not_duplicate_initial_work(self):
         example = StrategyDelivery(self, autonomy="guided")
@@ -8915,7 +8956,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record,
            "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main, env=fx.env)
         flow(*lead, "lead-close", "--without-compounding", "Early close in the fixture.")
-        [archived] = (fx.tmp / "archive/EX-1").glob("*/record/plan.json")
+        [archived] = (fx.tmp / "archive/EX-1").glob("2*/record/plan.json")  # beside `latest`
         self.assertEqual(lines(archived), changed)
         self.assertEqual(json.loads(archived.read_text())["approved"], frozen)
 
@@ -10861,6 +10902,168 @@ class RunDeliveryPlanTests(unittest.TestCase):
         last = self.plan(fx)["changes"][-1]
         self.assertEqual({k: last.get(k) for k in ("kind", "criteria", "by", "before", "after")},
                          {"kind": "changed", "criteria": ["two-scrolls"], "by": "unrecorded", "before": "Thing two scrolls", "after": None})
+
+    PLAN_DECISIONS = ("\n## Decisions\n\n1. **What counts as code.** An import.\n2. **The halving**, at least.\n   - Or you accept it.\n"
+                      "4. **The replay.** Ten stories.\n\n## Sensors\n\nThe suite runs\non the **budget** machine:\n\n- once.\n\n"
+                      "### Deep\n\nMore.\n\n## Approval handoffs\n\nDecision 1 is settled.\n\n1. You accept the number, as\n"
+                      "   Decision 2 has it, or decision 12.\n")
+
+    def decided(self) -> tuple[Fixture, Path]:
+        """A delivery whose plan holds decisions, initialized, and the plan's path."""
+        fx = self.fixture()
+        plan_delivery(fx)
+        plan = fx.main / "docs/plan.md"
+        plan.write_text(re.sub(r"## Decisions\n.*?(?=## Stories)", "", plan.read_text(), flags=re.S) + self.PLAN_DECISIONS)
+        commit(fx.main, "FX-1: the plan's decisions")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return fx, plan
+
+    def config(self, fx: Fixture) -> types.SimpleNamespace:
+        """What reading the plan's decisions takes of a delivery's settings."""
+        return types.SimpleNamespace(root=fx.main, plan=Path("docs/plan.md"), state=fx.tmp / "record")
+
+    def test_the_plan_carries_its_decisions_what_the_approved_one_said_and_each_call_on_them(self) -> None:
+        fx, plan = self.decided()
+        code_, halving, replay = ({"n": 1, "head": "What counts as code.", "body": ["An import."]},
+                                  {"n": 2, "head": "The halving.", "body": ["At least.", {"items": ["Or you accept it."]}], "kept": True},
+                                  {"n": 4, "head": "The replay.", "body": ["Ten stories."]})
+        self.assertEqual(self.plan(fx)["decisions"], [code_, halving, replay])
+        self.assertFalse({"superseded", "wordsFrom"} & set(self.plan(fx)))
+        # Each refusal names what the plan does have, and writes nothing.
+        before = self.written(fx)
+        said = ("lead-decide", "--text", "Accepted at 38.", "--why", "It drops tests.")
+        for extra, words in ((("--decides", "2", "--decides", "3"), "docs/plan.md has no decision 3, so nothing was recorded; it numbers 1, 2, 4"),
+                             (("--outcome", "changed"), "so it needs --decides; nothing was recorded")):
+            code, out = fx.flow(*said, *extra, cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(words, " ".join(out.split()))
+            self.assertEqual(self.written(fx), before)
+        # Since the start: 4 is reworded and kept, 5 and 6 and a section are added. A call rebuilds the chapter at once.
+        plan.write_text(plan.read_text().replace("Ten stories.", "Nine.").replace("The suite runs\n", "It runs\n")
+                        .replace("Decision 2 has it", "agreed") + "2. Decision 4 too.\n")
+        plan.write_text(plan.read_text().replace("\n## Sensors", "5. **Added.** Added on 2026-12-25, since.\n6. **Undated.** Too.\n\n## Late\n\nNew.\n\n## Sensors"))
+        code, out = fx.flow(*said, "--decides", "2", "--decides", "2", "--outcome", "not-met", "--by", "lead", "--supersedes", "Sensors",
+                            "--supersedes", "Approval handoffs", "--supersedes", "Late", "--supersedes", "Deep", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan: changed decisions, superseded", out)
+        entry = [e for e in self.record(fx)["journal"] if e["kind"] == "decision.recorded"][-1]
+        self.assertEqual(entry["data"], {"text": "Accepted at 38.", "why": "It drops tests.", "supersedes": ["Sensors", "Approval handoffs", "Late", "Deep"],
+                                         "decides": [2], "titles": ["The halving."], "outcome": "not-met", "by": "lead"})
+        built = self.plan(fx)
+        self.assertEqual(built["decisions"], [code_, halving, {"n": 4, "head": "The replay.", "body": ["Nine."], "kept": True, "said": ["Ten stories."],
+                                               "keptSince": True},
+                                              {"n": 5, "head": "Added.", "body": ["Added on 2026-12-25, since."], "added": "2026-12-25"},
+                                              {"n": 6, "head": "Undated.", "body": ["Too."], "added": True}])
+        self.assertNotIn("removedDecisions", built)
+        self.assertEqual(built["superseded"], [
+            {"heading": "Sensors", "text": "The suite runs on the budget machine: once."},
+            {"heading": "Approval handoffs", "text": "Decision 1 is settled. You accept the number, as Decision 2 has it, or decision 12.",
+             "decisions": [2, 4]}, {"heading": "Late", "text": "New.", "added": True}, {"heading": "Deep", "text": "More."}])
+        self.assertNotIn("wordsFrom", built)
+
+    def test_a_plan_git_cannot_give_as_approved_says_it_goes_by_its_current_words(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        fx, plan = self.decided()
+        c = self.config(fx)
+        started = next(e for e in self.record(fx)["journal"] if e["kind"] == "record.started")
+        self.assertEqual(tool.approved_plan(c, [started]), plan.read_text())
+        # A commit this machine lacks, one without the plan, and a record that names none.
+        empty = sh("git", "hash-object", "-t", "tree", "-w", "/dev/null", cwd=fx.main).stdout.strip()
+        first = sh("git", "commit-tree", empty, "-m", "no plan", cwd=fx.main).stdout.strip()
+        for base in ({"ref": "x", "head": "0" * 40}, {"ref": "x", "head": first}, {"ref": "x"}, None):
+            with self.subTest(base=base), mock.patch.object(tool, "read_journal_quietly", return_value=[{**started, "data": {"base": base}}]):
+                built = tool.plan_decided(c)
+                self.assertEqual((built["wordsFrom"], [d["n"] for d in built["decisions"] if d.get("kept")]), ("current", [2]))
+        # Decisions the plan has dropped don't vanish, and a plan that never had any carries none of these members.
+        plan.write_text("# A plan\n")
+        self.assertEqual([list(tool.plan_decided(c)), [d["n"] for d in tool.plan_decided(c)["removedDecisions"]]], [["removedDecisions"], [1, 2, 4]])
+        with mock.patch.object(tool, "approved_plan", return_value=None):
+            self.assertEqual(tool.plan_decided(c), {})
+
+    def test_a_renumbered_decision_keeps_its_words_and_one_whose_number_was_reused_is_kept_apart(self) -> None:
+        fx, plan = self.decided()
+        tool, c = fresh_tool("run_delivery_for_plan_decisions"), self.config(fx)
+        # The first is gone, a new one takes the halving's number, and the halving moves to 3 with its handoff unedited.
+        plan.write_text(re.sub(r"## Decisions\n.*?(?=## Sensors)", "## Decisions\n\n2. **Another rule.** New.\n3. **The `Halving`**, at last.\n"
+                               "4. **The replay.** Ten stories.\n\n", plan.read_text(), flags=re.S).replace("Decision 2 has it, or", "agreed, or"))
+        built = tool.plan_decided(c)
+        self.assertEqual(built["decisions"], [
+            {"n": 2, "head": "Another rule.", "body": ["New."], "added": True},
+            {"n": 3, "head": "The `Halving`.", "body": ["At last."], "kept": True, "said": ["At least.", {"items": ["Or you accept it."]}], "was": 2},
+            {"n": 4, "head": "The replay.", "body": ["Ten stories."]}])
+        self.assertEqual(built["removedDecisions"], [{"n": 1, "head": "What counts as code.", "body": ["An import."]}])
+
+    def test_a_record_opened_to_plan_is_approved_as_last_endorsed_and_only_this_plans_numbers_are_kept(self) -> None:
+        fx, plan = self.decided()
+        tool, c = fresh_tool("run_delivery_for_plan_decisions"), self.config(fx)
+        entry = lambda kind, **data: {"kind": kind, "data": data}
+        draft = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        commits = []
+        for words in ("Endorsed.", "Endorsed last.", "Endorsed while the work ran."):
+            plan.write_text(plan.read_text() + words + "\n")
+            commits.append(commit(fx.main, words) or sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        endorsed = [entry("plan.endorsed", commit=head) for head in commits]
+        journal = [entry("record.started", base={"ref": "x", "head": draft}), *endorsed[:2], entry("story.approved"), endorsed[2]]
+        self.assertTrue(tool.approved_plan(c, journal).endswith("Endorsed last.\n"))
+        self.assertNotIn("Endorsed", tool.approved_plan(c, [journal[0], *journal[3:]]))
+        # A tracker with no refine move journals no story.approved: there the first assignment is where the work began.
+        assigned = entry("lane.assigned")
+        self.assertTrue(tool.approved_plan(c, [journal[0], *endorsed[:2], assigned, endorsed[2]]).endswith("Endorsed last.\n"))
+        self.assertNotIn("Endorsed", tool.approved_plan(c, [journal[0], assigned, *endorsed]))
+        handoffs = "## Approval handoffs\n\n- You accept decision 4 or 6 (program decision 9), and decisions 2 to 5.\n- Decision 11.\n"
+        self.assertEqual(tool.kept_decisions(handoffs), [4, 11])
+
+    def test_what_the_plan_holds_past_the_contracts_caps_is_left_out(self) -> None:
+        fx, plan = self.decided()
+        tool, c = fresh_tool("run_delivery_for_plan_decisions"), self.config(fx)
+        many = "".join(f"{n}. **Rule {n}.** Text.\n" for n in range(1, 102))
+        plan.write_text("# P\n\n## Decisions\n\n" + many + "\n## Sensors\n\nA\x07 b.\n")
+        journal = [{"kind": "decision.recorded", "data": {"supersedes": ["Sensors", "h" * 601]}}]
+        with mock.patch.object(tool, "read_journal_quietly", return_value=journal), mock.patch.object(tool, "approved_plan", return_value=None):
+            built = tool.plan_decided(c)
+        self.assertEqual((len(built["decisions"]), built["superseded"]), (100, [{"heading": "Sensors", "text": "A b."}]))
+
+    def test_a_failed_rebuild_leaves_the_call_recorded_once_and_a_seat_without_delivery_builds_nothing(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        fx, _ = self.decided()
+        c = self.config(fx)
+        args = types.SimpleNamespace(text="T", why="W", because=None, subject=None, decides=[1], by="operator")
+        journaled = []
+        done = types.SimpleNamespace(stdout='{"entry": {"id": 9}}')
+        with mock.patch.object(tool, "cfg", return_value=c), \
+                mock.patch.object(tool, "state_tool", lambda *argv, **_: journaled.append(argv) or done), \
+                mock.patch.object(tool, "rebuild_plan", side_effect=tool.Stop("the lock is held")) as rebuild, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            tool.lead_decide(args)
+            self.assertEqual(rebuild.call_count, 1)
+            seat = (types.SimpleNamespace(holds=lambda *_: False), [], "s-1")
+            with mock.patch.object(tool, "shared_seat", return_value=seat):
+                self.assertEqual(tool.chapter_rebuilt(c), "plan: the delivery holder's next pass rebuilds it")
+            self.assertEqual(rebuild.call_count, 1)
+            seat[0].holds = lambda *_: True
+            with mock.patch.object(tool, "shared_seat", return_value=seat):
+                self.assertIn("not rebuilt", tool.chapter_rebuilt(c))
+            self.assertEqual(rebuild.call_count, 2)
+            # Who decided is recorded with nothing else named, and then the chapter has nothing new to read.
+            tool.lead_decide(types.SimpleNamespace(text="T", why="W", because=None, subject=None, by="operator"))
+            self.assertEqual(rebuild.call_count, 2)
+        self.assertEqual(json.loads(journaled.pop()[4]), {"text": "T", "why": "W", "by": "operator"})
+        self.assertEqual([json.loads(argv[argv.index("--data") + 1]) for argv in journaled], [
+            {"text": "T", "why": "W", "decides": [1], "titles": ["What counts as code."], "by": "operator"}])
+        self.assertIn("plan: not rebuilt (the lock is held). The decision is recorded, so don't record it again: the supervisor's "
+                      "next pass rebuilds the plan", said.getvalue())
+
+    def test_decisions_are_numbered_as_their_list_numbers_them_or_by_their_place(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        for body, numbers in (("3. **C.** c\n1. **A.** a\n", [3, 1]), ("1. **A.** a\n1. **B.** b\n", [1, 2]),
+                              ("- **A.** a\n- **B.** b\n", [1, 2]), ("1. **A.** a\n- **B.** b\n", [1, 2]), ("None yet.\n", [])):
+            with self.subTest(body=body):
+                self.assertEqual(list(tool.numbered_decisions("## Decisions\n\n" + body)), numbers)
+        # Two of one title are two decisions, each matched once.
+        twin = {"head": "A."}
+        self.assertEqual(tool.same_decisions({1: twin, 2: twin}, {1: twin, 5: twin, 6: twin}), {1: 1, 5: 2})
 
     def test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild(self) -> None:
         fx = self.fixture()
@@ -12992,7 +13195,7 @@ class LiveLeadChangesTests(unittest.TestCase):
     def machine_claims(self, fx: Fixture, wt: Path) -> None:
         """The same fixture's commands claim machine slots: `check`, `gate` and `lead-push` through run-checks, and
         `claim` around any command, each waiting while the machine is full unless `--now --why` steps off."""
-        from tests.test_run_delivery_supervisor import kinds
+        from tests.test_run_delivery_supervisor import kinds, record
 
         m = fx.main
         ledger = case_machine(fx, 1)
@@ -13024,9 +13227,17 @@ class LiveLeadChangesTests(unittest.TestCase):
             line = checking.said("waits for")
             self.assertIn("queue turn: FX-9 (delivery FX-9, 1 slot, expected end ", line)
             self.assertNotIn("expected end unknown", line)
-            self.assertEqual([(c["kind"], c["subject"], c["state"]) for c in ledger.reading()["waiting"]],
-                             [("check", "unit", "waiting")])
+            self.assertEqual([(c["kind"], c["subject"], c["state"], c["delivery"], c["story"])
+                              for c in ledger.reading()["waiting"]], [("check", "unit", "waiting", "FX-1", "FX-3")])
             self.assertIsNone(checking.process.poll())
+            # The record shows the run while it waits: its start, and the wait in its file.
+            progress = lambda: json.loads((fx.tmp / "record/lane-runs/FX-3.json").read_text())
+            runs = lambda: [e for e in record(fx)["journal"] if e["kind"].startswith("lane.run.") and e["subject"] == "FX-3"]
+            shown, start = progress(), runs()[-1]
+            self.assertEqual((start["kind"], start["data"]["run"], start["data"]["total"], start["lane"]),
+                             ("lane.run.started", shown["run"], 1, "lane-2"))
+            self.assertEqual((shown["kind"], shown["pid"], shown["waiting"]["check"], shown["check"], shown["preparing"]),
+                             ("check", checking.process.pid, "unit", None, False))
             self.assertEqual(kept.read_text().count("\n") if kept.exists() else 0, before, "the check ran while waiting")
             holder.release()
             self.assertEqual(checking.finish(), 0, "".join(checking.err))
@@ -13034,6 +13245,29 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertRegex("".join(checking.out), r"check unit passed in [\d.]+s at \w+ \(runner\)")
             self.assertEqual(kept.read_text().count("\n"), before + 1)
             self.assertEqual(ledger.reading()["running"], [])
+            end = runs()[-1]
+            self.assertEqual((end["answers"], end["data"]["result"], [r["check"] for r in end["data"]["results"]]),
+                             ([start["id"]], "passed", ["unit"]))
+            self.assertEqual((progress()["done"], progress()["waiting"]), (1, None))
+        with self.subTest("a check killed while it waits is ended in the record, stopped, by the story's next command"):
+            holder = turn(1)
+            killed = Watched(self, [*flow, "check", "FX-3", "unit"], cwd=wt, env=fx.env)
+            killed.said("waits for")
+            orphan = ledger.reading()["waiting"][0]["pid"]  # the run-checks it started, in a session of its own
+            start = runs()[-1]
+            killed.process.kill()
+            killed.process.wait()
+            try:
+                self.assertEqual(runs()[-1], start)
+                code, out = fx.flow("handoff", "FX-3", cwd=wt)
+                self.assertNotEqual(code, 0, out)
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(orphan, signal.SIGKILL)
+                holder.release()
+            end = runs()[-1]
+            self.assertEqual((end["answers"], end["data"]["result"], end["data"]["stopped"], end["data"]["results"]),
+                             ([start["id"]], "stopped", True, []))
         with self.subTest("gate --now --why runs the guards at once; --now needs --why, and --why needs either"):
             for argv, said in ((["--now"], "--now needs --why"),
                                (["--why", "x"], "--why goes with --skip-guards or --now")):
@@ -15545,8 +15779,8 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         return holder, release
 
     @staticmethod
-    def await_waiter(case: unittest.TestCase, repository: Path, base: str) -> None:
-        """Until a command waits for the slot, as its file in the waiting folder says."""
+    def await_waiter(case: unittest.TestCase, repository: Path, base: str) -> Path:
+        """Until a command waits for the slot, as its file in the waiting folder says; returns that file."""
         common = Path(sh("git", "rev-parse", "--git-common-dir", cwd=repository).stdout.strip())
         name = base.replace("%", "%25").replace("/", "%2F")
         waiting = (repository / common).resolve() / "agent-skills" / "merge-slot" / "waiting" / name
@@ -15554,6 +15788,7 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         while not (waiting.is_dir() and any(waiting.iterdir())):
             case.assertLess(time.monotonic(), deadline, "no command waited for the slot")
             time.sleep(0.05)
+        return next(waiting.iterdir())
 
     def test_lead_push_waits_for_the_merge_slot_another_delivery_holds_and_refuses_naming_it(self) -> None:
         fx, lead, _ = self.fixture()
@@ -15602,23 +15837,40 @@ with delivery_state.merge_slot(pathlib.Path(repository), base, delivery="Deliver
         self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=lead).stdout.split()[0], head)
 
     def test_lead_upgrade_writer_takes_the_merge_slot_and_refuses_naming_its_holder_past_its_wait(self) -> None:
+        # Judged by the wait's own facts, not by the wall clock around the command: a loaded machine's slow start is not
+        # the wait. Its waiter file says when the wait began, and the file goes when it gives up, so the two bound what
+        # it waited: the binding's 2s, and well short of 3x it or a writer that ignores its bound and never gives up.
         fx, _, _ = self.fixture(check_timeout=2)
         scripts = self.generation / "skills/orchestrate-work/scripts"
         _, release = self.hold_slot(self, fx, scripts, fx.main, "feature/FX-1")
-        began = time.monotonic()
         with subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-upgrade-writer", "--expected", "0" * 64,
                                "--reason", "a transition", "--no-supervisor"], cwd=fx.main, env=fx.env, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as upgrading:
             # Its wait is the binding's checkTimeoutSeconds, and it waits named in the slot's waiting folder.
-            self.await_waiter(self, fx.main, "feature/FX-1")
+            waiter = self.await_waiter(self, fx.main, "feature/FX-1")
+            # The writer writes its file in place, so a read can land before the whole line is there.
+            deadline = time.monotonic() + 60
+            while not waiter.read_text().endswith("\n"):
+                self.assertLess(time.monotonic(), deadline, "the writer's waiter file was never written whole")
+                time.sleep(0.01)
+            since = datetime.datetime.strptime(json.loads(waiter.read_text())["since"], "%Y-%m-%dT%H:%M:%S.%fZ")
+            while waiter.exists():
+                if time.monotonic() > deadline:
+                    # Stopped here: leaving the block would wait on a writer that waits for the slot forever.
+                    upgrading.kill()
+                    self.fail("the writer never gave up its wait for the slot")
+                time.sleep(0.02)
+            gave_up = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
             out, _ = upgrading.communicate(timeout=60)
-        waited = time.monotonic() - began
+        waited = (gave_up - since).total_seconds()
         self.assertEqual(upgrading.returncode, 2, out)
-        # Within the binding's 2s, and no longer, beside the command's own start.
-        self.assertGreaterEqual(waited, 1.5)
-        self.assertLess(waited, 5)
         self.assertIn("slot_held", out)
+        self.assertIn("the merge slot for feature/FX-1 is held by", out)
         self.assertIn("Delivery C", out)
+        # The binding's 2s, less a hair: the writer sets its deadline just before it stamps `since`. Under 5s, so a wait
+        # of even 3x the binding fails; the wait alone ran 2.2s at load 15, with no start-up in it to make room for.
+        self.assertGreaterEqual(waited, 1.9, out)
+        self.assertLess(waited, 5, out)
         # With the slot free it goes on to the transition and lands.
         release.write_text("")
         time.sleep(0.2)
@@ -21950,6 +22202,491 @@ class RequeueSelectionTests(unittest.TestCase):
                       "always", str(stop.exception))
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class CaseCleanupTests(unittest.TestCase):
+    """What an interrupted worker stops: every process a case's folder records in a session of its own."""
+
+    def recorded(self, root: Path, script: str) -> subprocess.Popen:
+        """A process of its own session running `script watch`, recorded under `root` as its record's hosted watcher."""
+        state = root / Path(script).stem / "state"
+        state.mkdir(parents=True)
+        program = root / script
+        program.write_text("import time\nprint('up', flush=True)\ntime.sleep(60)\n")
+        proc = subprocess.Popen([sys.executable, "-B", str(program), "watch", "--state-dir", str(state)],
+                                stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline(), "up\n")
+        (state / "hosted-owner.json").write_text(json.dumps({"pid": proc.pid, "started": "now"}))
+        return proc
+
+    def test_a_hosted_watcher_a_case_left_running_is_stopped_and_nothing_else_its_record_names(self) -> None:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-case-cleanup-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        elsewhere = root / "other-case"
+        root = root / "case"
+        watcher, other = self.recorded(root, "hosted.py"), self.recorded(root, "server.py")
+        beside = self.recorded(elsewhere, "hosted.py")
+        # The case's record names another case's watcher, as a reused pid would: it isn't the case's to stop.
+        (root / "stale").mkdir()
+        (root / "stale/hosted-owner.json").write_text(json.dumps({"pid": beside.pid, "started": "now"}))
+        stop_supervisors(root)
+        self.assertEqual(watcher.wait(timeout=20), -signal.SIGKILL)
+        self.assertEqual((other.poll(), beside.poll()), (None, None))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class TerminalHelperTests(unittest.TestCase):
+    """StrategyDelivery.terminal with a script that ends, and with one that doesn't."""
+
+    def host(self, name: str, source: str) -> types.SimpleNamespace:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-terminal-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / name).write_text(source)
+        return types.SimpleNamespace(case=self, root=root, scripts=root, fx=types.SimpleNamespace(env=dict(os.environ)))
+
+    def test_a_script_that_ends_returns_all_it_printed_without_waiting_out_the_bound(self) -> None:
+        host = self.host("quick.py", "import sys, time\nprint('answered', input())\ntime.sleep(0.5)\n"
+                                     "print('x' * 50000)\nprint('last words')\nsys.exit(int(sys.argv[1]))\n")
+        started = time.monotonic()
+        for status, ok in (("0", True), ("1", False)):
+            said = StrategyDelivery.terminal(host, "quick.py", status, ok=ok)
+            self.assertIn("answered approve", said)
+            self.assertEqual((said.count("x"), said.rstrip().endswith("last words")), (50000, True))
+        self.assertLess(time.monotonic() - started, 60, "it waited on after the script had ended")
+        with self.assertRaisesRegex(AssertionError, "last words"):
+            StrategyDelivery.terminal(host, "quick.py", "1")
+
+    def test_a_script_that_outlasts_its_bound_fails_promptly_with_its_output_and_leaves_no_process(self) -> None:
+        """It prints without a pause, so output is unread when it is killed, which on macOS keeps even a killed process
+        from exiting. Its child ignores the hangup the script's end sends, so only killing the group ends that one."""
+        host = self.host(
+            "slow.py",
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import signal, time; '\n"
+            "                          'signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)'])\n"
+            "print(f'pids {os.getpid()} {child.pid} answered {input()}', flush=True)\n"
+            "while True:\n    print('still going', flush=True)\n")
+        started = time.monotonic()
+        with self.assertRaises(AssertionError) as failed:
+            StrategyDelivery.terminal(host, "slow.py", within=5)
+        self.assertLess(time.monotonic() - started, 30, "it didn't fail promptly")
+        said = str(failed.exception)
+        self.assertIn("slow.py was still running after 5s", said)
+        self.assertIn("still going", said)
+        found = re.search(r"pids (\d+) (\d+) answered approve", said)
+        self.assertIsNotNone(found, said[:2000])
+        deadline = time.monotonic() + 10
+        while (left := [pid for pid in map(int, found.groups()) if alive_pid(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(left, [], "it left a process running")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LaneRunTests(unittest.TestCase):
+    """A story's `gate` or `check` in the record: one entry when it starts and one when it ends, a progress file while it
+    goes, and a killed run's end written once, by whoever finds it first. In process, over a real record."""
+
+    HEAD = "a" * 40
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_lane_runs")
+        # A process that has ended, for a run whose process is gone.
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        cls.gone = gone.pid
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="run-delivery-lane-runs-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.state, self.review = self.root / "state", self.root / "review"
+        self.review.mkdir()
+        self.c = types.SimpleNamespace(
+            state=self.state, release=ROOT, delivery="APP", stories={"APP-1": {}, "APP-2": {}}, name="run-delivery.json",
+            work=".orchestration", binding={}, in_app=None, remote="origin", base_branch="main", base_ref="origin/main",
+            gates=[{"id": "lint", "argv": ["lint"]}, {"id": "unit", "check": "unit", "argv": []}],
+            require=lambda key: key, lane_of=lambda key: f"lane-{key[-1]}")
+        for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py"),
+                              ("repo", lambda: self.root), ("clean_head", lambda cwd=None: self.HEAD),
+                              ("git", lambda *a, **k: ""), ("review_dir", lambda key, root=None: self.review),
+                              ("check_median", lambda c, name: "no median yet"),
+                              ("checkout_record", lambda *a: {"where": "checkout"})):
+            self.enterContext(mock.patch.object(self.tool, target, value))
+        self.records = self.tool._validator(ROOT)
+        self.records.init(self.state, "Runs")
+        self.records.patch(self.state, writer="lead", version=1, changes={
+            "lanes": [{"id": f"lane-{n}", "title": f"Lane {n}", "focus": "", "state": "working", "waitingOn": None,
+                       "since": "2026-12-01T09:00:00Z"} for n in (1, 2)],
+            "planned": [{"subject": f"APP-{n}", "title": "A story", "lane": f"lane-{n}", "stage": "planned"} for n in (1, 2)]})
+
+    # -- helpers ------------------------------------------------------------------------------------------------------
+
+    def record(self, name: str, result: str = "passed", **more: object) -> dict:
+        return {"check": name, "result": result, "head": self.HEAD, "where": "runner", "seconds": 1.5, "log": "/kept/x.log",
+                **more}
+
+    def ran(self, command: str, key: str = "APP-1", *, checks=None, exits: dict[str, int] | None = None, **options) -> int:
+        """Run `gate` or `check` in process, its run-checks replaced by `checks`, its inline gates exiting as `exits`."""
+        given = {"key": key, "now": False, "why": None}
+        given |= {"keep_going": False, "skip_guards": False} if command == "gate" else \
+            {"ids": ["unit"], "proposed": False, "tests": None}
+        args = types.SimpleNamespace(**{**given, **options})
+        checks = checks or (lambda c, head, ids, run=None, **_: ([self.record(name) for name in ids], 2.0))
+        ends = lambda argv, cwd, timeout: ((exits or {}).get(argv[0], 0), b"said", False)
+        self.out, self.err = io.StringIO(), io.StringIO()
+        with mock.patch.object(self.tool, "check_runs", checks), mock.patch.object(self.tool, "run_bounded_group", ends), \
+                contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.err):
+            try:
+                getattr(self.tool, command)(args)
+            except SystemExit as exit_:
+                return exit_.code
+        return 0
+
+    def runs(self, key: str | None = None) -> list[dict]:
+        return [entry for entry in self.records.read_journal(self.state)
+                if entry["kind"].startswith("lane.run.") and key in (None, entry["subject"])]
+
+    def file(self, key: str = "APP-1") -> dict:
+        return json.loads((self.state / f"lane-runs/{key}.json").read_text())
+
+    def killed(self, key: str = "APP-1", results: int = 10, total: int = 52, **facts) -> dict:
+        """A run whose process is gone after `results` checks, the last of them failed: its start entry."""
+        with contextlib.redirect_stderr(io.StringIO()):
+            run = self.tool.LaneRun(self.c, key, "check", self.HEAD, total)
+        for n in range(1, results + 1):
+            run.progress.ended(self.record(f"check-{n}", *(["failed"] if n == results else [])))
+        run.progress.write(check={"id": f"check-{results + 1}", "startedAt": "2026-12-01T09:00:00Z"}, **{"pid": self.gone, **facts})
+        return run.start
+
+    # -- the two entries and the file -----------------------------------------------------------------------------------
+
+    def test_a_run_of_52_checks_adds_two_entries_holding_the_facts_of_the_whole_run(self) -> None:
+        names = [f"check-{n}" for n in range(52)]
+        failing = {"failures": [f"test_{n}" for n in range(10)], "more": 15}
+        code = self.ran("check", ids=names, checks=lambda c, head, ids, **_: (
+            [self.record(name, *(["failed"] if name == "check-9" else []), **(failing if name == "check-9" else {}))
+             for name in ids], 80.0))
+        self.assertEqual(code, 1)
+        start, end = self.runs()
+        self.assertEqual((start["kind"], start["subject"], start["lane"]), ("lane.run.started", "APP-1", "lane-1"))
+        run = start["data"]["run"]
+        self.assertEqual(start["data"], {"run": run, "kind": "check", "head": self.HEAD, "total": 52})
+        self.assertEqual((end["kind"], end["subject"], end["lane"], end["answers"]),
+                         ("lane.run.finished", "APP-1", "lane-1", [start["id"]]))
+        self.assertEqual({k: v for k, v in end["data"].items() if k != "results"},
+                         {"run": run, "kind": "check", "head": self.HEAD, "result": "failed", "failed": ["check-9"]})
+        self.assertEqual([result["check"] for result in end["data"]["results"]], names)
+        self.assertEqual(end["data"]["results"][9], {"check": "check-9", "result": "failed", "seconds": 1.5,
+                                                     "failing": failing["failures"], "more": 15})
+        self.assertNotIn(".log", json.dumps(end))
+        self.assertEqual(len((self.review / "checks.jsonl").read_text().splitlines()), 52)
+        said = self.file()
+        self.assertEqual((said["version"], said["run"], said["story"], said["kind"], said["head"], said["pid"], said["done"],
+                          said["total"], said["check"], said["waiting"], said["preparing"], "finishedAt" in said),
+                         ("lane-run/1", run, "APP-1", "check", self.HEAD, os.getpid(), 52, 52, None, None, False, True))
+        self.assertEqual(said["pidStarted"], self.tool.process_started(os.getpid()))
+
+    def test_a_gate_tells_the_file_of_each_gate_it_runs_itself_and_ends_with_every_result(self) -> None:
+        seen = {}
+
+        def held(argv, cwd, timeout):
+            seen["inline"] = self.file()
+            return 0, b"", False
+
+        def checks(c, head, ids, run=None, story=None, **_):
+            seen["checks"] = (self.file(), run.flags(), story)
+            return [self.record(name) for name in ids], 1.0
+
+        args = types.SimpleNamespace(key="APP-1", now=False, why=None, keep_going=False, skip_guards=False)
+        with mock.patch.object(self.tool, "run_bounded_group", held), mock.patch.object(self.tool, "check_runs", checks), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.tool.gate(args)
+        self.assertEqual((seen["inline"]["check"]["id"], seen["inline"]["done"], seen["inline"]["total"]), ("lint", 0, 2))
+        after, flags, story = seen["checks"]
+        self.assertEqual((after["check"], after["done"], after["results"][0]["check"], story), (None, 1, "lint", "APP-1"))
+        self.assertEqual(flags, ["--progress", str(self.state / "lane-runs/APP-1.json"), "--progress-run", after["run"]])
+        start, end = self.runs()
+        self.assertEqual((start["data"]["kind"], start["data"]["total"], end["data"]["result"]), ("gate", 2, "passed"))
+        self.assertEqual([result["check"] for result in end["data"]["results"]], ["lint", "unit"])
+
+    def test_a_guard_that_fails_before_any_gate_still_starts_and_ends_the_run(self) -> None:
+        self.c.binding = {"selection": {"guards": ["guard"]}}
+        given: list = []
+
+        def checks(c, head, ids, run=None, story=None, **_):
+            given.append((ids, story, run.flags()))
+            return [self.record(name, "failed", failures=[f"test_{n}" for n in range(25)]) for name in ids], 1.0
+
+        with mock.patch.object(self.tool, "guards_to_run", lambda *a: ({}, ["guard"])):
+            code = self.ran("gate", checks=checks)
+        self.assertEqual(code, 1)
+        start, end = self.runs()
+        self.assertEqual(given, [(["guard"], "APP-1", ["--progress", str(self.state / "lane-runs/APP-1.json"),
+                                                       "--progress-run", start["data"]["run"]])])
+        self.assertEqual((start["data"]["total"], end["data"]["result"], end["data"]["failed"]), (3, "failed", ["guard"]))
+        [result] = end["data"]["results"]
+        self.assertEqual((len(result["failing"]), result["more"]), (10, 15))
+
+    def test_the_total_counts_each_run_checks_prerequisites_and_only_the_guards_that_run(self) -> None:
+        entry = lambda name, *needs: {"id": name, "prerequisites": list(needs)}
+        self.c.binding = {"selection": {"guards": ["guard", "kept"], "catalogue": [
+            entry("guard", "setup"), entry("kept"), entry("setup"), entry("unit", "setup"), entry("e2e", "unit", "setup")]}}
+        self.c.gates = [{"id": "unit", "check": "unit"}, {"id": "e2e", "check": "e2e"}, {"id": "lint", "argv": ["lint"]},
+                        {"id": "guard", "check": "guard"}]
+        self.assertEqual(self.tool.gate_total(self.c, self.HEAD, ["guard"]), 2 + 3 + 1 + 2)
+        self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e", "unknown"]), 4)
+        # The binding at the run's head counts, not the lead's, when the lane changed it.
+        at_head = json.dumps({"selection": {"catalogue": [entry("e2e", "one"), entry("one")]}})
+        with mock.patch.object(self.tool, "git", lambda *argv, **_: at_head if argv[1].startswith(self.HEAD) else ""):
+            self.assertEqual(self.tool.checks_run_for(self.c, self.HEAD, ["e2e"]), 2)
+
+    def test_a_gate_this_process_runs_and_every_result_it_takes_advance_the_run(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            run = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        old = "2026-01-01T00:00:00Z"
+        for step in (lambda: run.checking("lint"), lambda: run.took([self.record("lint")])):
+            run.progress.write(advancedAt=old)
+            step()
+            self.assertGreater(self.file()["advancedAt"], old)
+
+    def test_two_stories_run_at_once_each_in_a_file_and_entries_of_its_own(self) -> None:
+        both = threading.Barrier(2, timeout=60)
+
+        def checks(c, head, ids, **_):
+            both.wait()
+            return [self.record(name) for name in ids], 1.0
+
+        argv = lambda key: types.SimpleNamespace(key=key, now=False, why=None, ids=["unit"], proposed=False, tests=None)
+        with mock.patch.object(self.tool, "check_runs", checks), contextlib.redirect_stdout(io.StringIO()):
+            threads = [threading.Thread(target=self.tool.check, args=(argv(key),)) for key in ("APP-1", "APP-2")]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        for key in ("APP-1", "APP-2"):
+            start, end = self.runs(key)
+            self.assertEqual((start["data"]["run"], end["data"]["run"], end["data"]["result"]),
+                             (self.file(key)["run"], self.file(key)["run"], "passed"))
+
+    def test_the_leads_own_run_a_folder_with_no_record_and_a_run_with_no_state_record_nothing(self) -> None:
+        for change in ({"stories": {}}, {"state": self.root / "no-record"}, {"state": None}):
+            with self.subTest(change=change), mock.patch.multiple(self.c, **change):
+                with self.tool.lane_run(self.c, "APP-1", "check", self.HEAD, mock.Mock(side_effect=AssertionError)) as run:
+                    self.assertEqual(run.flags(), [])
+                    run.checking("lint")
+                    run.took([self.record("lint")])
+        self.assertEqual(self.runs(), [])
+        self.assertFalse((self.state / "lane-runs").exists())
+
+    # -- what never changes the run --------------------------------------------------------------------------------------
+
+    def test_a_file_that_cannot_be_written_or_an_entry_the_journal_refuses_never_changes_the_run(self) -> None:
+        for command, exits, expected in (("check", {}, 0), ("gate", {}, 0), ("gate", {"lint": 1}, 1)):
+            with self.subTest("no file", command=command, exits=exits):
+                shutil.rmtree(self.state / "lane-runs", ignore_errors=True)
+                (self.state / "lane-runs").write_text("a file where the folder would be")
+                before = len(self.runs())
+                self.assertEqual(self.ran(command, exits=exits), expected)
+                # Both entries still stand, and hold the results the command itself has.
+                start, end = self.runs()[before:]
+                self.assertEqual([r["check"] for r in end["data"]["results"]],
+                                 ["unit"] if command == "check" else ["lint"] if expected else ["lint", "unit"])
+                (self.state / "lane-runs").unlink()
+            with self.subTest("no journal", command=command, exits=exits):
+                before = self.runs()
+                refused = self.records.StateError("lock_timeout", "could not take state.lock")
+                with mock.patch.object(self.records, "append_journal", side_effect=refused):
+                    self.assertEqual(self.ran(command, exits=exits), expected)
+                self.assertIn("the run's start wasn't journaled", self.err.getvalue())
+                self.assertEqual(self.runs(), before)
+
+    def test_a_run_that_finished_but_could_not_journal_its_end_is_closed_with_the_verdict_it_had(self) -> None:
+        append = self.records.append_journal
+
+        def flaky(directory, *, kind, **fields):
+            if kind == "lane.run.finished":
+                raise self.records.StateError("lock_timeout", "could not take state.lock")
+            return append(directory, kind=kind, **fields)
+
+        with mock.patch.object(self.records, "append_journal", flaky):
+            self.assertEqual(self.ran("check"), 0)
+        self.assertIn("the run's end wasn't journaled", self.err.getvalue())
+        self.assertEqual([entry["kind"] for entry in self.runs()], ["lane.run.started"])
+        with mock.patch.object(self.tool, "lane_run_alive", lambda run: False):
+            self.tool.close_dead_lane_runs(self.c)
+        self.assertEqual((self.runs()[-1]["data"]["result"], "stopped" in self.runs()[-1]["data"]), ("passed", False))
+
+    # -- a run that ends with no verdict ----------------------------------------------------------------------------------
+
+    def test_a_refusal_a_stop_and_a_head_that_moved_on_end_the_run_as_stopped_at_the_head_it_ran_at(self) -> None:
+        def part_way(error):
+            def checks(c, head, ids, run=None, **_):
+                # What run-checks wrote before it ended.
+                self.tool._merge_queue().RunProgress.join(run.progress.path, run.progress.document["run"], 1).ended(
+                    self.record("setup"))
+                raise error
+            return checks
+
+        for error in (self.tool.Stop("run-checks refused: prepare_failed: no"), self.tool.Terminated(143),
+                      KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__):
+                before = len(self.runs())
+                if isinstance(error, SystemExit):
+                    self.assertEqual(self.ran("check", checks=part_way(error)), 143)
+                else:
+                    with self.assertRaises(type(error)):
+                        self.ran("check", checks=part_way(error))
+                end = self.runs()[before:][-1]
+                self.assertEqual((end["kind"], end["data"]["result"], end["data"]["stopped"], end["data"]["results"]),
+                                 ("lane.run.finished", "stopped", True, [{"check": "setup", "result": "passed", "seconds": 1.5}]))
+        heads = iter([self.HEAD, "b" * 40])
+        with mock.patch.object(self.tool, "clean_head", lambda cwd=None: next(heads)):
+            with self.assertRaisesRegex(self.tool.Stop, "HEAD moved"):
+                self.ran("gate")
+        end = self.runs()[-1]
+        self.assertEqual((end["data"]["head"], end["data"]["result"], len(end["data"]["results"])), (self.HEAD, "stopped", 2))
+        # `check` doesn't read the head again: a run at a head that has moved on ends as any other, naming its own.
+        self.assertEqual(self.ran("check"), 0)
+        self.assertEqual((self.runs()[-1]["data"]["head"], self.runs()[-1]["data"]["result"]), (self.HEAD, "passed"))
+
+    # -- a killed run ---------------------------------------------------------------------------------------------------
+
+    def assertClosedOnce(self, start: dict, results: int = 10) -> None:
+        ends = [entry for entry in self.runs() if start["id"] in entry.get("answers", [])]
+        self.assertEqual(len(ends), 1)
+        data = ends[0]["data"]
+        self.assertEqual((data["run"], data["result"], data["stopped"], data["failed"], len(data["results"])),
+                         (start["data"]["run"], "stopped", True, [f"check-{results}"], results))
+
+    def test_a_killed_run_is_closed_by_the_storys_next_run_its_hand_off_or_a_sweep_and_only_once(self) -> None:
+        def hand_off() -> None:
+            args = types.SimpleNamespace(key="APP-1", no_change=False, pr=None)
+            with self.assertRaisesRegex(self.tool.Stop, "a hand-off needs --pr"):
+                self.tool.handoff(args)
+
+        for name, find in (("check", lambda: self.ran("check")), ("gate", lambda: self.ran("gate")), ("handoff", hand_off),
+                           ("sweep", lambda: self.tool.close_dead_lane_runs(self.c))):
+            with self.subTest(name):
+                start = self.killed()
+                self.ran("check", key="APP-2")
+                self.assertEqual([e for e in self.runs() if start["id"] in e.get("answers", [])], [],
+                                 "another story's run closed it")
+                find()
+                self.assertClosedOnce(start)
+                self.assertEqual(self.tool.close_dead_lane_runs(self.c), [])
+                self.assertClosedOnce(start)
+
+    def test_two_that_find_a_killed_run_open_at_once_close_it_once(self) -> None:
+        start, both, end = self.killed(), threading.Barrier(2, timeout=60), self.tool.end_lane_run
+        said: list = []
+
+        def together(*args):
+            both.wait()  # each has read the journal and found the run open before either writes
+            return end(*args)
+
+        with mock.patch.object(self.tool, "end_lane_run", together):
+            threads = [threading.Thread(target=lambda: said.append(self.tool.close_dead_lane_runs(self.c, key)))
+                       for key in ("APP-1", None)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        self.assertClosedOnce(start)
+        self.assertEqual(sorted(map(len, said)), [0, 1], said)
+
+    def test_a_killed_run_whose_end_was_refused_is_still_closed_after_the_next_run_took_its_file(self) -> None:
+        append, read = self.records.append_journal, self.records.read_journal
+
+        def refuse_once(directory, *, kind, **fields):
+            if kind == "lane.run.finished" and not refused:
+                refused.append(kind)
+                raise self.records.StateError("lock_timeout", "could not take state.lock")
+            return append(directory, kind=kind, **fields)
+
+        def unreadable_once(directory):
+            if len(refused) < 2:  # the close's own read, then the one that asks which runs are still open
+                refused.append("read")
+                raise self.records.StateError("journal_invalid", "torn")
+            return read(directory)
+
+        for name, fault in (("append_journal", refuse_once), ("read_journal", unreadable_once)):
+            with self.subTest(name):
+                refused: list = []
+                start = self.killed()
+                with mock.patch.object(self.records, name, fault):
+                    self.assertEqual(self.ran("check"), 0)
+                self.assertTrue(refused)
+                self.assertEqual([e for e in self.runs() if start["id"] in e.get("answers", [])], [])
+                self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+                self.assertClosedOnce(start)
+        self.assertEqual(self.ran("check"), 0)
+        self.assertNotIn("displaced", self.file(), "a run the record has ended is kept no longer")
+
+    def test_a_run_whose_start_is_not_journaled_yet_when_a_later_run_takes_its_file_is_still_closed(self) -> None:
+        append, later = self.records.append_journal, []
+
+        def held(directory, *, kind, **fields):
+            if kind == "lane.run.started" and not later:
+                later.append(None)  # the first run's start waits while a second run of the story begins
+                later[0] = self.tool.LaneRun(self.c, "APP-1", "check", self.HEAD, 1)
+            return append(directory, kind=kind, **fields)
+
+        with mock.patch.object(self.records, "append_journal", held), contextlib.redirect_stderr(io.StringIO()):
+            first = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        run = first.progress.document["run"]
+        self.assertEqual([said["run"] for said in self.file()["displaced"]], [run])
+        later[0].finish()
+        with mock.patch.object(self.tool, "lane_run_alive", lambda said: said["run"] != run):
+            self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+        self.assertEqual((self.runs()[-1]["answers"], self.runs()[-1]["data"]["stopped"]), ([first.start["id"]], True))
+
+    def test_only_a_process_that_is_gone_or_another_that_took_its_pid_is_closed(self) -> None:
+        for name, facts, closed in (("running", {"pid": os.getpid()}, 0),
+                                    ("its pid is another process's", {"pid": os.getpid(), "pidStarted": "long ago"}, 1),
+                                    ("gone", {}, 1), ("no pid", {"pid": None}, 1)):
+            with self.subTest(name):
+                start = self.killed(**facts)
+                self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), closed)
+                self.assertEqual(sum(start["id"] in entry.get("answers", []) for entry in self.runs()), closed)
+        with mock.patch.object(self.tool, "process_started", side_effect=OSError("no ps")):
+            self.killed(pid=os.getpid(), pidStarted="long ago")
+            self.assertEqual(self.tool.close_dead_lane_runs(self.c), [], "a start that can't be read ends no run")
+            self.assertEqual(self.ran("check"), 0)
+
+    def test_a_run_with_no_file_or_one_that_is_not_a_runs_is_left_alone(self) -> None:
+        start = self.killed()
+        path = self.state / "lane-runs/APP-1.json"
+        for text in (None, "{", "[]", json.dumps({"version": "lane-run/2"}),
+                     json.dumps({**self.file(), "results": [{"check": 4}]})):
+            with self.subTest(text=text):
+                path.write_text(text) if text is not None else path.unlink()
+                self.assertEqual(self.tool.close_dead_lane_runs(self.c), [])
+        self.assertEqual(self.runs(), [start])
+
+    def test_a_later_run_of_the_story_takes_the_file_and_a_killed_earlier_one_is_still_closed(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            earlier = self.tool.LaneRun(self.c, "APP-1", "gate", self.HEAD, 2)
+        earlier.took([self.record("lint", "failed")])
+        seen: dict = {}
+
+        def checks(c, head, ids, **_):
+            earlier.took([self.record("unit")])  # the earlier run goes on, and writes no more on the later one's file
+            seen.update(self.file())
+            return [self.record(name) for name in ids], 1.0
+
+        self.assertEqual(self.ran("check", checks=checks), 0)
+        self.assertEqual((seen["kind"], seen["done"], [run["run"] for run in seen["displaced"]]),
+                         ("check", 0, [earlier.progress.document["run"]]))
+        self.assertEqual(self.tool.close_dead_lane_runs(self.c), [], "the earlier run's process still runs")
+        with mock.patch.object(self.tool, "lane_run_alive", lambda run: False):
+            self.assertEqual(len(self.tool.close_dead_lane_runs(self.c)), 1)
+        end = self.runs()[-1]
+        self.assertEqual((end["answers"], end["data"]["kind"], end["data"]["failed"], end["data"]["stopped"]),
+                         ([earlier.start["id"]], "gate", ["lint"], True))
+
+
 class BlockedGateTests(unittest.TestCase):
     """`gate --keep-going` runs every gate past a failure, recording each; a hand-off's `--blocked gate:<id>=<reason>`
     lets a failed gate through, shown BLOCKED, and only a failed gate with a result at the head can be blocked."""
@@ -21968,7 +22705,7 @@ class BlockedGateTests(unittest.TestCase):
             gates=copy.deepcopy(self.GATES), flow_raw={}, name="run-delivery.json", work=".orchestration",
             binding={"selection": {"guards": ["guard"]}}, in_app=None, remote="origin", base_branch="main",
             base_ref="origin/main", delivery="FX-1", require=lambda key: key, requirements=lambda key: [],
-            state=self.root / "record")  # none is there, so the delivery has no integration step
+            stories={}, state=self.root / "record")  # none is there, so no integration step and no run to journal
         for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py")):
             patcher = mock.patch.object(self.tool, target, value)
             patcher.start()
@@ -21988,7 +22725,7 @@ class BlockedGateTests(unittest.TestCase):
         ran = lambda argv, cwd, timeout: ((exits[argv[0]], f"{argv[0]} said\n".encode(), False) if argv[0] in exits
                                           else real(argv, cwd, timeout))
         # A record `records` gives whole is printed as it is.
-        checks = lambda c, head, ids, now_why=None: ([
+        checks = lambda c, head, ids, now_why=None, **_: ([
             (records or {})[i] if isinstance((records or {})[i], dict) else
             {"check": i, "result": (records or {})[i], "seconds": 3} for i in ids], 0)
         patches = [mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD),
@@ -21999,7 +22736,8 @@ class BlockedGateTests(unittest.TestCase):
                    mock.patch.object(self.tool, "checkout_record", lambda *a: {"where": "checkout"}),
                    mock.patch.object(self.tool, "review_dir", lambda key, root=None: review)]
         if guards is not None:
-            patches.append(mock.patch.object(self.tool, "gate_guards", lambda *a, **k: guards))
+            patches += [mock.patch.object(self.tool, "gate_guards", lambda *a, **k: guards),
+                        mock.patch.object(self.tool, "guards_to_run", lambda *a, **k: ({}, []))]
         else:
             self.c.binding = {}
         with contextlib.ExitStack() as stack:
@@ -22171,7 +22909,8 @@ class BlockedGateTests(unittest.TestCase):
                  mock.Mock(read_binding=lambda head: {}))), \
              mock.patch.object(self.tool, "review_dir", lambda key, root=None: review), \
              contextlib.redirect_stdout(io.StringIO()) as said:
-            self.tool.gate_guards(self.c, "FX-2", self.HEAD, "t" * 40)
+            self.tool.gate_guards(self.c, "FX-2", self.HEAD, self.tool.guards_to_run(self.c, "FX-2", self.HEAD, "t" * 40),
+                                  None, self.tool.NoLaneRun())
         self.assertEqual(said.getvalue().count(hint), 1)
 
     def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
@@ -23487,7 +24226,9 @@ class FactReaderTests(unittest.TestCase):
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
         for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY] "
-                       "[--supersedes HEADING]...` |",
+                       "[--supersedes HEADING]... [--decides N]... [--outcome settled\\|changed\\|not-met\\|widened] "
+                       "[--by lead\\|operator]` |",
+                       "It refuses, journalling nothing, a number the plan doesn't have and an `--outcome` with no `--decides`.",
                        "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
                        "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",
@@ -25966,6 +26707,7 @@ class IntegrationStepTests(unittest.TestCase):
         path = fx.tmp / "record/journal.jsonl"
         journal = path.read_text()
         last = json.loads(journal.splitlines()[-1])
+        last.pop("answers", None)  # the check's own end answers its start; the hand-off made from it answers nothing
         for result in ("failed", "passed"):
             path.write_text(journal + json.dumps({**last, "id": last["id"] + 1, "kind": "candidate.handed", "subject": "FX-2",
                                                   "lane": "lane-1", "data": {

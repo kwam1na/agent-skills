@@ -77,13 +77,15 @@ export const builtNode = new URL("../build/node/server.mjs", import.meta.url);
 /**
  * Starts the built portable server (`npm run build:node`) as its own process on a free loopback port, with the
  * credentials above in `PUBLISHERS`. With no `dataDir` it serves a fresh temporary one, removed on dispose.
- * The process is stopped by its recorded pid: `stop(signal)` sends one signal and waits for the exit.
+ * The process is stopped by its recorded pid: `stop(signal)` sends one signal and waits for the exit. `nodeArgs` go to
+ * Node before the server's path, such as an `--import` of a test's preload. A server that exits before listening
+ * rejects with its `code`, `signal` and `stderr`.
  */
-/** @param {{ dataDir?: string, env?: Record<string, string | undefined> }} [options] */
-export async function startNode({ dataDir, env = {} } = {}) {
+/** @param {{ dataDir?: string, env?: Record<string, string | undefined>, nodeArgs?: string[] }} [options] */
+export async function startNode({ dataDir, env = {}, nodeArgs = [] } = {}) {
   const own = !dataDir;
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), "hosted-node-"));
-  const child = spawn(process.execPath, [fileURLToPath(builtNode)], {
+  const child = spawn(process.execPath, [...nodeArgs, fileURLToPath(builtNode)], {
     // An override of undefined removes that variable.
     env: Object.fromEntries(Object.entries({ PATH: process.env.PATH, HOST: "127.0.0.1", PORT: "0", DATA_DIR: directory,
       PUBLISHERS: publishers(), ...env }).filter(([, value]) => value !== undefined)),
@@ -99,7 +101,7 @@ export async function startNode({ dataDir, env = {} } = {}) {
       const match = /listening on (http:\/\/\S+)/.exec(stdout);
       if (match) resolve(match[1]);
     });
-    exited.then(({ code, signal }) => reject(Object.assign(new Error(`the portable server exited before listening (${code ?? signal}): ${stderr.trim()}`), { stderr, code })));
+    exited.then(({ code, signal }) => reject(Object.assign(new Error(`the portable server exited before listening (${code ?? signal}): ${stderr.trim()}`), { stderr, code, signal })));
   }).catch((error) => { if (own) rmSync(directory, { recursive: true, force: true }); throw error; });
   const pid = child.pid;
   async function stop(signal = "SIGTERM") {

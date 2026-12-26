@@ -336,13 +336,16 @@ def marker(delivery: str, init: str, what: str) -> str:
 # -- what is posted ------------------------------------------------------------------------
 
 def lease_live(state_dir: Path, at: float) -> bool:
-    """Whether lead-wait's lease is live at `at`: its pid alive, its `updatedAt` under LEASE_LIVE_SECONDS old, and
-    the process that started it still there, by pid and start time, when the lease records one."""
+    """Whether lead-wait's lease is live at `at`, as run_delivery's lead_listener says: its pid alive, its `updatedAt`
+    under LEASE_LIVE_SECONDS old, the process that started it still there, by pid and start time, when the lease records
+    one, and not a `--follow` listener whose wakes may reach nobody, by the host it names or for naming none."""
     try:
         lease = json.loads((state_dir / LEAD_WAIT_LEASE).read_text())
     except (OSError, ValueError):
         return False
     if not isinstance(lease, dict) or not isinstance(lease.get("pid"), int) or isinstance(lease["pid"], bool):
+        return False
+    if lease.get("follow") and lease.get("host", "claude-code") == "claude-code":
         return False
     updated = None
     for pattern in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):

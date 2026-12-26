@@ -764,7 +764,8 @@ PLAN_DECISION_BLOCKS, PLAN_DECISION_ITEMS = 20, 20
 PLAN_RECORD_KINDS = ("handed", "merged", "review")
 PLAN_CHANGE_KINDS = ("added", "removed", "relaxed", "changed", "finish")
 PLAN_KEYS = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
-             "changes", "evidence", "approvals", "outOfScope", "planReview", "closeOut", "preview")
+             "changes", "evidence", "approvals", "outOfScope", "decisions", "removedDecisions", "superseded", "wordsFrom",
+             "planReview", "closeOut", "preview")
 PLAN_REQUIRED = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
                  "changes", "evidence")
 PLAN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -807,14 +808,30 @@ def _plan_decision(value: object, where: str) -> None:
     if not isinstance(value, dict):
         raise ConfigError(f"{where}: must be text or an object")
     _plan_object(value, where, {"head", "body"}, {"head"})
+    _plan_decision_words(value, where)
+
+
+def _plan_decision_words(value: dict, where: str) -> None:
+    """A headed decision's headline, and its paragraphs and lists when it has any."""
     _text(value["head"], f"{where}.head", PLAN_TEXT)
     if "body" not in value:
         return
-    blocks = _bounded(value["body"], f"{where}.body", PLAN_DECISION_BLOCKS)
-    if not blocks:
-        raise ConfigError(f"{where}.body: must hold at least one block")
-    for j, block in enumerate(blocks):
-        at = f"{where}.body[{j}]"
+    _plan_blocks(value["body"], f"{where}.body")
+
+
+def _plan_added(value: dict, where: str) -> None:
+    """A part the plan gained after the delivery started: the day its text gives, else true."""
+    if "added" in value and value["added"] is not True and not (
+            isinstance(value["added"], str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value["added"])):
+        raise ConfigError(f"{where}.added: must be true or a day such as 2026-12-25")
+
+
+def _plan_blocks(value: object, where: str) -> None:
+    """Paragraphs and `{items}` lists of bullets, within their caps."""
+    if not _bounded(value, where, PLAN_DECISION_BLOCKS):
+        raise ConfigError(f"{where}: must hold at least one block")
+    for j, block in enumerate(value):
+        at = f"{where}[{j}]"
         if isinstance(block, str):
             _text(block, at, PLAN_TEXT)
             continue
@@ -824,6 +841,15 @@ def _plan_decision(value: object, where: str) -> None:
             raise ConfigError(f"{at}.items: must hold at least one item")
         for k, item in enumerate(items):
             _text(item, f"{at}.items[{k}]", PLAN_TEXT)
+
+
+def _plan_number(value: object, where: str, seen: set[int]) -> None:
+    """A plan decision's number, named once in its list."""
+    if type(value) is not int or value < 1:
+        raise ConfigError(f"{where}: must be a whole number from 1")
+    if value in seen:
+        raise ConfigError(f"{where}: repeats a decision's number")
+    seen.add(value)
 
 
 def _bounded(value: object, where: str, cap: int) -> list:
@@ -1146,6 +1172,36 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
                 named.add(story)
     for i, text in enumerate(_bounded(plan.get("outOfScope", []), "outOfScope", PLAN_LIST)):
         _text(text, f"outOfScope[{i}]", PLAN_TEXT)
+    for name, since in (("decisions", {"said", "was", "added", "keptSince"}), ("removedDecisions", set())):
+        numbers: set[int] = set()
+        for i, decision in enumerate(_bounded(plan.get(name, []), name, PLAN_LIST)):
+            at = f"{name}[{i}]"
+            _plan_object(decision, at, {"n", "head", "body", "kept", *since}, {"n", "head"})
+            _plan_number(decision["n"], f"{at}.n", numbers)
+            _plan_decision_words(decision, at)
+            for key in ("kept", "keptSince"):
+                if key in decision and not isinstance(decision[key], bool):
+                    raise ConfigError(f"{at}.{key}: must be true or false")
+            if "said" in decision:
+                _plan_blocks(decision["said"], f"{at}.said")
+            if "was" in decision:
+                _plan_number(decision["was"], f"{at}.was", set())
+            _plan_added(decision, at)
+    headings: set[str] = set()
+    for i, part in enumerate(_bounded(plan.get("superseded", []), "superseded", PLAN_LIST)):
+        at = f"superseded[{i}]"
+        _plan_object(part, at, {"heading", "text", "decisions", "added"}, {"heading"})
+        _plan_added(part, at)
+        if _text(part["heading"], f"{at}.heading", PLAN_TEXT) in headings:
+            raise ConfigError(f"{at}.heading: repeats a heading")
+        headings.add(part["heading"])
+        if "text" in part:
+            _text(part["text"], f"{at}.text", PLAN_TEXT)
+        held: set[int] = set()
+        for j, number in enumerate(_bounded(part.get("decisions", []), f"{at}.decisions", PLAN_LIST)):
+            _plan_number(number, f"{at}.decisions[{j}]", held)
+    if "wordsFrom" in plan and plan["wordsFrom"] != "current":
+        raise ConfigError("wordsFrom: must be current")
     if "planReview" in plan:
         _plan_review(plan["planReview"])
     if "closeOut" in plan:

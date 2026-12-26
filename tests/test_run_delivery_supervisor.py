@@ -39,8 +39,11 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      node_environment, plan_delivery, setup_delivery, sh, stop_supervisors,
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
+from tests.test_run_delivery import lock_record  # (whether a process holds a lock, what it records)
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
+from tests.test_run_delivery import ROOT, fresh_tool
+from tests import test_collab_partitions as partitions
 from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
@@ -462,12 +465,164 @@ def settled_lock(fx: Fixture, seconds: float = 10) -> dict:
         time.sleep(0.02)
 
 
+def lock_address(fx: Fixture, seconds: float = 30) -> str:
+    """The live view's address, once the supervisor's lock records one. Guards against reading the lock too early:
+    `write_lock` truncates and then writes on every change, and a supervisor writes its lock before it has a view, so
+    a read can find the file empty or the address still null. Retries within the bound, and past it fails naming what
+    the lock held, so a supervisor that never records an address still fails."""
+    deadline = time.monotonic() + seconds
+    while True:
+        lock = lock_of(fx)
+        if lock.get("address"):
+            return lock["address"]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{fx.tmp / 'flow-log/FX-1.supervisor.lock'} recorded no address within {seconds}s: "
+                                 f"{lock}")
+        time.sleep(0.02)
+
+
+class LockAddressTests(unittest.TestCase):
+    """`lock_address` against lock files the case writes: an empty lock, or one whose address is still null, is waited
+    on, returns the address once one is written, and fails past the bound naming what it held."""
+
+    def test_it_waits_for_a_recorded_address_and_fails_naming_the_lock_without_one(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="lock-address-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        held = {"empty": ("", {}), "null": (json.dumps({"pid": 1, "address": None}), {"pid": 1, "address": None})}
+        for case, (text, parsed) in held.items():
+            with self.subTest(lock=case):
+                lock.write_text(text)
+                with self.assertRaises(AssertionError) as caught:
+                    lock_address(fx, 0.1)
+                self.assertEqual(str(caught.exception), f"{lock} recorded no address within 0.1s: {parsed}")
+            with self.subTest(lock=case, then="an address"):
+                lock.write_text(text)
+                timer = threading.Timer(0.3, lock.write_text, [json.dumps({"pid": 1, "address": "http://127.0.0.1:1/"})])
+                timer.start()
+                self.addCleanup(timer.cancel)
+                self.assertEqual(lock_address(fx, 10), "http://127.0.0.1:1/")
+                timer.join()
+
+
+def supervisor_log_with(fx: Fixture, line: str, seconds: float = 30) -> str:
+    """The supervisor's log, once it holds this line. Guards against reading the log too early: the supervisor holds
+    every line it says before its address and prints them after it, and `lead-run` returns once it has read the address,
+    so a read right after it can find only the address. Retries within the bound, and past it fails naming the line and
+    what the log held, so a supervisor that never writes the line, or writes another, still fails."""
+    log = fx.tmp / "flow-log/FX-1.supervisor.log"
+    deadline = time.monotonic() + seconds
+    while True:
+        text = log.read_text() if log.exists() else ""
+        if line in text:
+            return text
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{log} didn't say {line!r} within {seconds}s; it held:\n{text}")
+        time.sleep(0.05)
+
+
+class SupervisorLogWithTests(unittest.TestCase):
+    """`supervisor_log_with` against logs the case writes: no log, or a log without the line, fails past the bound naming
+    both; a line written later, after the first, is waited for and the log returned."""
+
+    def test_it_waits_for_the_line_and_fails_naming_the_log_without_it(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-log-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        log = folder / "flow-log/FX-1.supervisor.log"
+        log.parent.mkdir()
+        wanted = "the live view serves on http://127.0.0.1:2/: it wanted port 1, held by pid 7"
+        for case, text in (("no log", None), ("another holder", "http://127.0.0.1:2/\n" + wanted.replace("pid 7", "pid 8"))):
+            with self.subTest(case):
+                log.unlink(missing_ok=True)
+                if text is not None:
+                    log.write_text(text)
+                started = time.monotonic()
+                with self.assertRaises(AssertionError) as caught:
+                    supervisor_log_with(fx, wanted, 0.1)
+                self.assertLess(time.monotonic() - started, 5, "it didn't keep to its bound")
+                self.assertEqual(str(caught.exception),
+                                 f"{log} didn't say {wanted!r} within 0.1s; it held:\n{text or ''}")
+        log.write_text("http://127.0.0.1:2/\n")
+        later = f"http://127.0.0.1:2/\n{wanted}\n"
+        timer = threading.Timer(0.3, log.write_text, [later])
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(supervisor_log_with(fx, wanted, 10), later)
+        timer.join()
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     return True
+
+
+def stop_and_wait(fx: Fixture, seconds: float = 60) -> None:
+    """Stop the case's supervisor, then wait until it is gone and its lock is free, before anything starts another.
+    Guards against a start that runs beside the stopped supervisor: `stop_supervisors` reads the lock once, and
+    `write_lock` truncates and then writes it whenever the children change, so a read between the two finds no pid
+    and stops nothing; and a killed supervisor holds the lock until it has exited. So it stops again while the lock is
+    held, and fails naming the holder past the bound."""
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    def free() -> bool:
+        stop_supervisors(fx.tmp)
+        read = lock_record(lock)
+        return read is None or not read[0]
+    try:
+        wait_for(free, "the stopped supervisor gone and its lock free", seconds)
+    except AssertionError as error:
+        raise AssertionError(f"{error}: {lock} still held, recording {lock_record(lock)}") from None
+
+
+def supervisor_gone(fx: Fixture, pid: int) -> bool:
+    """Whether the supervisor with this pid has exited and no process holds the supervisor's lock. A killed supervisor
+    holds the lock until it has exited, and a start beside it is refused, so a case that kills one waits for both."""
+    if alive(pid):
+        return False
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    if not lock.exists():
+        return True
+    with open(lock, "rb") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(probe, fcntl.LOCK_UN)
+    return True
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorGoneTests(unittest.TestCase):
+    """`supervisor_gone` against processes the case starts: neither a live pid with no lock held, nor a dead pid with
+    the lock still held, reads as gone; a dead pid with no lock file, or with the lock free, does."""
+    HOLD = "import fcntl, sys, time; f = open(sys.argv[1], 'a+'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(600)"
+
+    def test_gone_needs_both_the_pid_exited_and_the_lock_free(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-gone-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, sleeper)
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "a live pid read as gone while no lock was held")
+        sleeper.kill()
+        sleeper.wait(timeout=30)
+        self.assertFalse(lock.exists())
+        self.assertTrue(supervisor_gone(fx, sleeper.pid), "an exited pid with no lock file read as still there")
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(lock)], stdout=subprocess.PIPE, text=True,
+                                  start_new_session=True)
+        self.addCleanup(stop_and_reap, holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "an exited pid read as gone while its lock was held")
+        holder.kill()
+        holder.wait(timeout=30)
+        self.assertTrue(supervisor_gone(fx, sleeper.pid))
 
 
 class PrivateQuestionRecovery(unittest.TestCase):
@@ -631,11 +786,19 @@ class QueueHandoverTests(unittest.TestCase):
             # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
             giving = threading.Thread(target=give, daemon=True)
             giving.start()
+            # A give waiting on the run doesn't hold its lock, so it is no give yet: the run is what holds it, for as
+            # long as the give waits.
+            deadline = time.monotonic() + 10
+            while giving.is_alive() and time.monotonic() < deadline:
+                self.assertIsNone(tool.full_health_giving(None), "a give waiting on the run was taken for one holding it")
+                time.sleep(0.02)
             giving.join(10)
             self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
             self.assertEqual(moved, [], "the give moved something while the run held its lock")
         self.assertEqual(len(raised), 1, "the give wasn't refused")
         self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if "give" in p.name), [],
+                         "a give refused before it held the lock left its record")
         tool.give_queue(None, self.tmp, "seat-b", 0.3)
         self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
         self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
@@ -658,6 +821,241 @@ class QueueHandoverTests(unittest.TestCase):
                       "nothing", out.buffer.getvalue().decode())
         seats.holds.assert_called_once_with("doc", "seat-a", "queue")
         self.assertFalse(tool.read_lock(self.lock)[0], "the start kept the run's lock")
+
+
+GIVE_IN_A_PROCESS = """\
+import importlib.util, json, sys, time
+from pathlib import Path
+script, lock, ending = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+spec = importlib.util.spec_from_file_location("run_delivery_for_a_give", script)
+tool = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = tool
+spec.loader.exec_module(tool)
+tool.full_health_lock_path = lambda c: lock
+tool.inputs_step = lambda c: None
+def hand_over(c, folder, *argv):
+    if ending == "refused":
+        raise tool.Stop("scope.refused: the seat taking it isn't admitted")
+    if ending == "killed":
+        print("giving", flush=True)
+        time.sleep(600)
+    return {}
+tool.state_tool_at = hand_over
+try:
+    tool.give_queue(None, lock.parent, "seat-b", 30)
+    print("given", flush=True)
+except tool.Stop as stopped:
+    print(f"refused: {stopped}", flush=True)
+"""
+
+
+def give_in_a_process(case: unittest.TestCase, lock: Path, ending: str) -> tuple[subprocess.Popen, str]:
+    """A queue give in a process of its own, run_delivery.py's own `give_queue` with the state tool stood in for,
+    holding fullHealth's lock at `lock`: it hands over ("given"), is refused by the state tool ("refused"), or is held
+    mid-way ("killed", which the case then kills). Returns the process and the first line it printed."""
+    script = Path(__file__).resolve().parents[1] / "skills/run-delivery/scripts/run_delivery.py"
+    proc = subprocess.Popen([sys.executable, "-B", "-c", GIVE_IN_A_PROCESS, str(script), str(lock), ending],
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    case.addCleanup(proc.stdout.close)
+    case.addCleanup(stop_and_reap, proc)
+    return proc, proc.stdout.readline().strip()
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class QueueGiveHoldsTheLockTests(unittest.TestCase):
+    """A queue give holds fullHealth's lock without writing it, so the lock still records the last run. Guards against
+    taking the give for that run: a pass naming it as running, and a stop that waits on it, then refuses or signals
+    it. The give is recorded beside the run's record, never over it, and only while it holds the lock."""
+
+    # Takes the lock within 30s or says it couldn't, so a lock something else keeps fails the case, never hangs it.
+    HOLD = ("import fcntl, sys, time\nf = open(sys.argv[1], 'a+')\nend = time.monotonic() + 30\nwhile True:\n"
+            "    try:\n        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        break\n"
+            "    except BlockingIOError:\n        if time.monotonic() > end:\n            print('not held', flush=True)\n"
+            "            sys.exit(1)\n        time.sleep(0.05)\nprint('held', flush=True)\ntime.sleep(600)")
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_for_a_give_holding_the_lock")
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.tmp / "FX-1.full-health.lock"
+        self.enterContext(mock.patch.object(self.tool, "full_health_lock_path", lambda c: self.lock))
+        self.enterContext(mock.patch.object(self.tool, "inputs_step", lambda c: None))
+
+    def last_run(self) -> tuple[subprocess.Popen, dict]:
+        """A last run's record naming a live process that leads its group, so a stop that took the give for it would
+        signal it."""
+        run = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, run)
+        record = {"pid": run.pid, "pidStarted": wait_for(lambda: self.tool.process_started(run.pid), "its start", 10),
+                  "head": "a" * 40, "startedAt": "2026-12-19T00:00:00Z", "command": run.pid,
+                  "commandStarted": self.tool.process_started(run.pid), "checkout": "/nowhere/base"}
+        self.lock.write_text(json.dumps(record))
+        return run, record
+
+    def test_during_a_give_a_pass_names_the_hand_over_and_a_stop_signals_nothing_and_says_so_at_once(self) -> None:
+        tool = self.tool
+        run, record = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        self.assertIsNone(tool.full_health_running(None), "the give was taken for the last run")
+        busy = tool.full_health_busy(None)
+        self.assertRegex(busy, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), busy)
+        signalled = []
+        started = time.monotonic()
+        with mock.patch.object(tool.os, "killpg", lambda *a: signalled.append(a)):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.stop_full_health_run(None)
+        self.assertLess(time.monotonic() - started, 1, "the stop waited on the give")
+        self.assertEqual(signalled, [])
+        self.assertIsNone(run.poll(), "the last run's process was stopped")
+        self.assertIn(f"{self.lock} is held by no fullHealth run: the queue is being handed over to seat seat-b",
+                      str(caught.exception))
+        self.assertIn("so nothing was stopped; run this again once it ends", str(caught.exception))
+        release.set()
+        giving.join(10)
+        self.assertEqual(json.loads(self.lock.read_text()), record, "the give wrote over the last run's record")
+        self.assertFalse((self.tmp / "FX-1.full-health.give").exists(), "the give left its record behind")
+        self.assertEqual(tool.full_health_busy(None), None)
+
+    def test_during_a_give_both_pass_steps_say_the_hand_over_and_name_no_run(self) -> None:
+        tool = self.tool
+        run, _ = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        c = types.SimpleNamespace(shelf=types.SimpleNamespace(json=lambda name: {"fullHealth": ["true"]}),
+                                  remote="origin", base_branch="main", delivery="FX-1")
+        # Past the busy check, a pass fetches and launches: either means it took the give for no run at all.
+        with mock.patch.object(tool, "load_state", lambda: {"journal": [{"kind": "candidate.merged"}]}), \
+                mock.patch.object(tool, "delivery_posture", lambda c: {"posture": "gate"}), \
+                mock.patch.object(tool, "plan_lock", lambda c: contextlib.nullcontext()), \
+                mock.patch.object(tool, "note_posture", lambda c, posture: None), \
+                mock.patch.object(tool, "declared_words", lambda posture: ""), \
+                mock.patch.object(tool, "reap_full_health_starts", lambda: None), \
+                mock.patch.object(tool, "git", side_effect=AssertionError("fetched")), \
+                mock.patch.object(tool, "launch_full_health", side_effect=AssertionError("launched")):
+            said = tool.post_merge_step(c)
+            stepped = tool.full_health_step(c)
+        self.assertRegex(said, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), said)
+        self.assertEqual(stepped, (False, said))
+
+    def test_during_a_give_a_close_and_a_records_replacement_refuse_naming_it(self) -> None:
+        tool = self.tool
+        self.lock.write_text(json.dumps({"pid": 4242, "pidStarted": "x", "head": "a" * 40}))
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        record, flow = self.tmp / "record", self.tmp / "flow-log"
+        record.mkdir()
+        c = types.SimpleNamespace(state=record, flow_log=flow, delivery="FX-1", root=self.tmp,
+                                  binding_path=self.tmp / ".agents/orchestration.json")
+        said = "is held by no fullHealth run: the queue is being handed over to seat seat-b"
+        with mock.patch.object(tool, "supervisor_lock_path", lambda c: self.tmp / "supervisor.lock"), \
+                mock.patch.object(tool, "stop_supervisor", lambda c: None), \
+                mock.patch.object(tool, "stop_view", lambda state: None), \
+                mock.patch.object(tool, "archive_root", lambda c: self.tmp / "archive"):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.replace_record(c)
+        self.assertIn(said, str(caught.exception))
+        self.assertTrue(record.exists(), "the record was archived past the refusal")
+        self.assertFalse((self.tmp / "archive").exists())
+        # A close stops the run while its supervisor finishes its pass: the refusal there comes through too.
+        doc = {"journal": [], "state": {"queue": [], "meta": {}}}
+        with mock.patch.object(tool, "cfg", lambda: c), mock.patch.object(tool, "git", lambda *a, **k: ""), \
+                mock.patch.object(tool, "load_state", lambda: doc), \
+                mock.patch.object(tool, "latest_close", lambda journal: {"id": 1}), \
+                mock.patch.object(tool, "decision_owed", lambda c, doc: False), \
+                mock.patch.object(tool, "ask_supervisor_to_stop",
+                                  lambda c, meanwhile=None, why="held": meanwhile() if meanwhile else None):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.lead_close(types.SimpleNamespace(without_compounding=None))
+        self.assertIn(said, str(caught.exception))
+
+    def test_the_last_runs_record_survives_a_give_that_hands_over_is_refused_or_is_killed(self) -> None:
+        tool = self.tool
+        record = {"pid": 4242, "pidStarted": "Thu Jan  1 00:00:00 2026", "head": "a" * 40,
+                  "startedAt": "2026-12-19T00:00:00Z", "command": 4243, "commandStarted": "x",
+                  "checkout": "/nowhere/base"}
+        text = json.dumps(record)
+        self.lock.write_text(text)
+        give = self.tmp / "FX-1.full-health.give"
+        for ending, said in (("given", "given"), ("refused", "refused: scope.refused: the seat taking it isn't admitted")):
+            with self.subTest(ending):
+                proc, line = give_in_a_process(self, self.lock, ending)
+                self.assertEqual(line, said)
+                self.assertEqual(proc.wait(30), 0)
+                self.assertEqual(self.lock.read_text(), text)
+                self.assertFalse(give.exists(), "the give left its record behind")
+        with self.subTest("killed"):
+            proc, line = give_in_a_process(self, self.lock, "killed")
+            try:
+                self.assertEqual(line, "giving")
+                self.assertEqual(tool.full_health_giving(None)["pid"], proc.pid)
+            finally:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+            self.assertEqual(self.lock.read_text(), text)
+            self.assertTrue(give.exists(), "a killed give can't take its record away")
+            left = give.read_text()
+            # Its lock free, a killed give isn't reported.
+            self.assertFalse(tool.read_lock(self.lock)[0])
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertIsNone(tool.full_health_busy(None))
+        with self.subTest("a record with its lock free"):
+            # Even one naming a process that runs as it started: only a give holding the lock is one.
+            give.write_text(json.dumps({"pid": os.getpid(), "pidStarted": tool.process_started(os.getpid()),
+                                        "to": "seat-b", "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            give.unlink()
+        with self.subTest("a run after it"):
+            # A real run that takes the lock after the killed give is named by a pass, and can still be stopped.
+            holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(self.lock)], stdout=subprocess.PIPE,
+                                      text=True, start_new_session=True)
+            self.addCleanup(holder.stdout.close)
+            self.addCleanup(stop_and_reap, holder)
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            # The killed give's record is still there, naming a process that no longer runs, while another holds the lock.
+            give.write_text(left)
+            self.lock.write_text(json.dumps({"pid": holder.pid, "pidStarted": tool.process_started(holder.pid),
+                                             "head": "b" * 40, "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertEqual(tool.full_health_busy(None),
+                             f"fullHealth running at bbbbbbbbbb since 2026-12-20T00:00:00Z (pid {holder.pid})")
+            with mock.patch.object(tool, "read_log", lambda *a, **k: []):
+                said = tool.stop_full_health_run(types.SimpleNamespace(delivery="FX-1"))
+            self.assertEqual(said, f"stopped the fullHealth run at bbbbbbbbbb (pid {holder.pid}); it recorded no result")
+            self.assertIsNotNone(holder.poll(), "the run wasn't stopped")
 
 
 class DeferredFindingTests(unittest.TestCase):
@@ -1398,6 +1796,268 @@ class LatestCopyOrderTests(unittest.TestCase):
         self.assertFalse(latest["running"], "the failed copy changed latest")
 
 
+def journal_of(folder: Path, *kinds: str, start: int = 1, at: int = 0, targets: str = "main") -> None:
+    """A record in `folder` whose journal holds `kinds`, a minute apart from `at` minutes past twelve."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.json").write_text("{}\n")
+    (folder / "journal.jsonl").write_text("".join(json.dumps(
+        {"id": n, "kind": kind, "at": f"2026-12-25T12:{at + n - start:02d}:00.000000Z", "subject": None,
+         "data": {"target": targets, "head": "a" * 40} if kind == "integration.landed" else {}}) + "\n"
+        for n, kind in enumerate(kinds, start=start)))
+
+
+CLOSED = ("candidate.merged", "delivery.closed")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LatestCopyTests(unittest.TestCase):
+    """What `latest` holds: never an older record over a newer one, whole after a stop at any point, with what the hub
+    published from it carried on; and which of an archive's copies the hub reads."""
+
+    PAGE = {"spec": "hosted-delivery-identity/1", "origin": "https://views.example", "repositoryId": "acme", "publicId": "a" * 64}
+
+    def setUp(self) -> None:
+        self.module = loaded_run_delivery(self, "run_delivery_for_latest")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.record, self.archive = self.root / "state", self.root / "archive/FX-1"
+        (self.root / "flow-log").mkdir()
+        self.c = types.SimpleNamespace(state=self.record, flow_log=self.root / "flow-log", delivery="FX-1", main=self.root,
+                                       state_rel="state", release=ROOT, root=self.root,
+                                       flow_raw={"cleanup": {"archive": str(self.root / "archive/{delivery}")}})
+
+    def kinds(self, folder: Path | None) -> list[str]:
+        return [json.loads(line)["kind"] for line in (folder / "journal.jsonl").read_text().splitlines()]
+
+    def names(self) -> list[str]:
+        return sorted(path.name for path in self.archive.iterdir())
+
+    def test_an_older_record_never_replaces_a_newer_copy_and_one_as_new_does(self) -> None:
+        journal_of(self.record, *CLOSED, "integration.landed")
+        self.module.copy_latest(self.c)
+        journal_of(self.record, *CLOSED)
+        with self.assertRaisesRegex(self.module.Stop, "newer"):
+            self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(self.archive / "latest/state"), [*CLOSED, "integration.landed"])
+        # The same journal beside a list written since, as a stopping supervisor leaves it, is copied.
+        journal_of(self.record, *CLOSED, "integration.landed")
+        (self.record / "needs-you.json").write_text("{}")
+        self.module.copy_latest(self.c)
+        self.assertTrue((self.archive / "latest/state/needs-you.json").exists())
+        # A record replaced since starts its ids again: its times say it is newer.
+        journal_of(self.record, "delivery.started", at=30)
+        self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(self.archive / "latest/state"), ["delivery.started"])
+        self.assertEqual(self.names(), ["latest"])
+
+    def test_a_supervisors_copy_beside_a_landings_never_leaves_the_landing_out(self) -> None:
+        """A supervisor's copy and the landing's overlap, each way round: `latest` ends with the landing. Both copies
+        and the journal's writer take the record's one lock, and a copy reads the record only once it holds it."""
+        journal_of(self.record, *CLOSED)
+        self.module.copy_latest(self.c)
+        # The supervisor holds the lock and has read the record without the landing; the landing is journalled once it
+        # lets go, and copied by its own command, which was already waiting.
+        read, go, real, seen = threading.Event(), threading.Event(), self.module.copy_hosted, []
+
+        def held_open(c, target) -> None:
+            if threading.current_thread().name == "supervisor":
+                seen.append(self.kinds(target))
+                read.set()
+                go.wait(20)
+            real(c, target)
+
+        def land() -> None:
+            with open(self.record / "state.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                journal_of(self.record, *CLOSED, "integration.landed")
+            self.module.copy_latest(self.c)
+        with mock.patch.object(self.module, "copy_hosted", held_open):
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,), name="supervisor")
+            landing = threading.Thread(target=land)
+            supervisor.start()
+            self.assertTrue(read.wait(20))
+            landing.start()
+            landing.join(0.2)
+            self.assertTrue(landing.is_alive(), "the landing didn't wait for the supervisor's copy")
+            go.set()
+            for thread in (supervisor, landing):
+                thread.join(20)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual((seen, self.kinds(self.archive / "latest/state")), ([[*CLOSED]], [*CLOSED, "integration.landed"]))
+        # The other way round: a supervisor that read its record before the landing waits for the lock, and copies last.
+        journal_of(self.record, *CLOSED)
+        shutil.rmtree(self.archive)
+        before = self.kinds(self.record)
+        with open(self.record / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,))
+            supervisor.start()
+            supervisor.join(0.2)
+            self.assertTrue(supervisor.is_alive(), "the supervisor's copy didn't wait for the lock")
+            journal_of(self.record, *CLOSED, "integration.landed")
+        supervisor.join(20)
+        self.assertEqual((before, self.kinds(self.archive / "latest/state")), ([*CLOSED], [*CLOSED, "integration.landed"]))
+
+    def test_a_copy_stopped_at_either_rename_leaves_a_whole_record_the_hub_reads_and_the_next_copy_recovers(self) -> None:
+        class Killed(BaseException):
+            pass
+        for stopped_at in (1, 2):
+            with self.subTest(rename=stopped_at):
+                shutil.rmtree(self.archive, ignore_errors=True)
+                journal_of(self.record, *CLOSED)
+                self.module.copy_latest(self.c)
+                journal_of(self.record, *CLOSED, "integration.landed")
+                real, renames = os.replace, []
+
+                def replace(source, target):
+                    renames.append(target)
+                    if len(renames) == stopped_at:
+                        raise Killed
+                    real(source, target)
+                with mock.patch.object(self.module.os, "replace", replace), self.assertRaises(Killed):
+                    self.module.copy_latest(self.c)
+                self.assertEqual((self.archive / "latest").exists(), stopped_at == 1)
+                self.assertEqual(self.kinds(self.module.program_archive(self.c, "FX-1")), [*CLOSED])
+                # What was set aside is `latest` again first, so an older record still can't take its place.
+                journal_of(self.record, "candidate.merged")
+                with self.assertRaisesRegex(self.module.Stop, "newer"):
+                    self.module.copy_latest(self.c)
+                self.assertEqual(self.names(), ["latest"])
+                journal_of(self.record, *CLOSED, "integration.landed")
+                self.module.copy_latest(self.c)
+                self.assertEqual(self.kinds(self.archive / "latest/state"), [*CLOSED, "integration.landed"])
+                self.assertEqual(self.names(), ["latest"])
+
+    def test_the_hub_reads_the_newest_closed_archive_only_when_latest_is_older_or_gone(self) -> None:
+        read = lambda: self.module.program_archive(self.c, "FX-1")
+        self.assertIsNone(read())
+        latest, first, second = (self.archive / name / "state" for name in (
+            "latest", "20261225T125409.703032", "20261225T143619.228747-002"))
+        journal_of(latest, *CLOSED)
+        journal_of(first, *CLOSED)
+        self.assertEqual(read(), latest)  # as new as each other: `latest`
+        # Closed again after it landed, from a branch the lead named, before `latest` was brought up to date. Its files
+        # are the newer ones all the same: the hub publishes from it.
+        journal_of(second, *CLOSED, "integration.requested", "integration.landed")
+        os.utime(latest / "state.json", (time.time() + 3600,) * 2)
+        self.assertEqual(read(), second)
+        # A replaced record is no close, and an archive that holds none is passed over.
+        journal_of(self.archive / "20261225T160000.000000-replaced/state", *CLOSED, "note.added", at=40)
+        journal_of(self.archive / "20261225T170000.000000/state", "candidate.merged", at=40)
+        (self.archive / "20261225T180000.000000").mkdir()
+        self.assertEqual(read(), second)
+        journal_of(latest, *CLOSED, "integration.requested", "integration.landed", "note.added")
+        self.assertEqual(read(), latest)
+        shutil.rmtree(self.archive / "latest")
+        self.assertEqual(read(), second)
+
+    def test_a_claim_is_read_from_the_same_copy_of_an_archive_as_its_row_is(self) -> None:
+        plan = "docs/plans/hub/plan.md"
+        c = types.SimpleNamespace(**{**vars(self.c), "state_rel": str(self.root / "none/state"), "deliveries_rel": "deliveries",
+                                     "delivery": None})
+        for name, kinds in (("latest", CLOSED), ("20261225T143619.228747", (*CLOSED, "integration.landed"))):
+            journal_of(self.archive / name / "state", *kinds)
+            (self.archive / name / "state/state.json").write_text(json.dumps(
+                {"meta": {"program": plan, "planFile": "docs/plans/hub/FX-1.md"}}))
+        with mock.patch.object(self.module, "cards_at", lambda *_: []), \
+                mock.patch.object(self.module, "member_slug", lambda *_: "x"):
+            [claim] = self.module.program_claims(c, self.root / "hub", plan, {})
+        self.assertEqual((claim["key"], claim["source"], claim["path"]),
+                         ("FX-1", "archive", str(self.archive / "20261225T143619.228747/state")))
+
+    def published(self, folder: Path, epoch: int, sequence: int, **change) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        for path in folder.glob("hosted-*"):
+            path.unlink()
+        (folder / "hosted-identity.json").write_text(json.dumps(
+            {**self.PAGE, "receipt": {"epoch": epoch, "sequence": sequence}, **change}))
+        (folder / f"hosted-from-{epoch}-{sequence}.json").write_text("{}")
+
+    def held(self) -> list[str]:
+        return sorted(path.name for path in (self.archive / "latest/state").glob("hosted-*"))
+
+    def test_what_the_hub_published_from_latest_is_carried_on_unless_the_record_published_later_or_elsewhere(self) -> None:
+        cases = (("the record has none", None, ["hosted-from-3-1.json", "hosted-identity.json"], ""),
+                 ("the record's is older", {"epoch": 1, "sequence": 794}, ["hosted-from-3-1.json", "hosted-identity.json"], ""),
+                 ("the record's is later", {"epoch": 3, "sequence": 2}, ["hosted-from-3-2.json", "hosted-identity.json"], ""),
+                 ("the record's is another page", {"epoch": 1, "sequence": 1, "publicId": "b" * 64},
+                  ["hosted-from-1-1.json", "hosted-identity.json"], "another hosted page"))
+        for name, own, held, said in cases:
+            with self.subTest(name):
+                shutil.rmtree(self.archive, ignore_errors=True)
+                journal_of(self.record, *CLOSED)
+                mirror = lambda c, target, own=own: self.published(target, **own) if own else None
+                with mock.patch.object(self.module, "copy_hosted", mirror), contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.module.copy_latest(self.c)
+                    self.published(self.archive / "latest/state", 3, 1)
+                    self.module.copy_latest(self.c)
+                self.assertEqual(self.held(), held)
+                self.assertIn(said, err.getvalue())
+                self.assertEqual(bool(err.getvalue()), bool(said))
+
+    def test_latest_is_left_while_the_hub_publishes_from_it(self) -> None:
+        journal_of(self.record, *CLOSED)
+        self.module.copy_latest(self.c)
+        latest = self.archive / "latest/state"
+        self.published(latest, 1, 1)
+        journal_of(self.record, *CLOSED, "integration.landed")
+        with open(latest / "hosted-owner.lock", "a") as owner, mock.patch.object(self.module.time, "sleep", lambda _: None):
+            fcntl.flock(owner, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(self.module.Stop, "publishing from"):
+                self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(latest), [*CLOSED])
+        # The hub lets go between two attempts, so the copy is made; and it can't start again from a folder being replaced.
+        owner = open(latest / "hosted-owner.lock", "a")
+        self.addCleanup(owner.close)
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        started = []
+
+        def start(*_) -> None:
+            with open(latest / "hosted-owner.lock", "a") as hub:
+                try:
+                    fcntl.flock(hub, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    started.append(True)
+                except BlockingIOError:
+                    started.append(False)
+        with mock.patch.object(self.module.time, "sleep", lambda _: fcntl.flock(owner, fcntl.LOCK_UN)), \
+                mock.patch.object(self.module, "copy_hosted", start):
+            self.module.copy_latest(self.c)
+        self.assertEqual((self.kinds(latest), started), ([*CLOSED, "integration.landed"], [False]))
+
+    def test_the_hub_goes_on_publishing_from_latest_when_it_reads_a_dated_archive(self) -> None:
+        latest, dated = self.archive / "latest/state", self.archive / "20261225T143619.228747/state"
+        self.published(latest, 3, 1)
+        self.published(dated, 1, 794, publicId="b" * 64)
+        found = {"source": "archive", "path": str(dated)}
+        self.assertEqual(self.module.published_record(found), latest)
+        member = {"origin": self.PAGE["origin"], "repositoryId": "acme"}
+        self.assertEqual(self.module.member_hosted_page(found, member), "https://views.example/d/" + "a" * 64)
+        # Its link to the hub and its republish go there too, and the dated copy gets neither.
+        hub, linked, republished = self.root / "hub", [], []
+        hub.mkdir()
+        (hub / "program.json").write_text(json.dumps({"lines": [{"key": "FX-1", "title": "One", "found": found}]}))
+        module = types.SimpleNamespace(PROGRAM_DOCUMENT="program.json", PROGRAM_LINK="link.json", PublishError=OSError,
+                                       program_link=lambda *_: None, atomic=lambda path, _: linked.append(path))
+        with mock.patch.multiple(self.module, hosted_settings=lambda _: ({}, member), hosted_module=lambda _: module,
+                                 hub_folder=lambda *_: hub, hub_link=lambda *_: {"name": "Hub", "href": "x"},
+                                 republish_archived=lambda c, record, *_: republished.append(record) or "sent"):
+            self.assertEqual(self.module.program_links(self.c, "plan.md"), ["sent"])
+        self.assertEqual((linked, republished), ([latest / "link.json"], [latest]))
+        (latest / "hosted-identity.json").unlink()
+        self.assertEqual(self.module.published_record(found), dated)
+        self.assertEqual(self.module.published_record({"source": "record", "path": str(self.record)}), self.record)
+
+    def test_a_copy_that_fails_is_said_and_never_raised(self) -> None:
+        journal_of(self.record, *CLOSED)
+        self.assertEqual(self.module.refresh_latest(self.c), (True, f"copied the record to {self.archive / 'latest'}"))
+        for error in (OSError("disk full"), self.module.Stop("it is newer")):
+            with mock.patch.object(self.module, "copy_latest", mock.Mock(side_effect=error)):
+                done, said = self.module.refresh_latest(self.c)
+            self.assertFalse(done)
+            self.assertIn(str(error), said)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RecordedPidGuardTests(unittest.TestCase):
     """The guard against stopping a recorded pid of -1, 0 or 1, or one that isn't an integer. Every signal call is
@@ -1849,6 +2509,7 @@ class SupervisorNodeTests(unittest.TestCase):
         good = node_environment(fx, running(fx), "22.6.0")
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=good)
         self.assertEqual(code, 0, out)
+        lock_address(fx)
         first = settled_lock(fx)
         stub = fx.tmp / "stubs/node-22.6.0-python-None/node"
         self.assertEqual(first["node"], {"path": str(stub), "version": "22.6.0"})
@@ -1875,7 +2536,8 @@ class SupervisorNodeTests(unittest.TestCase):
         for pid in children.values():
             wait_for(lambda: not alive(pid), f"orphan {pid} to stop", 30)
         self.assertEqual(live_of(fx)["pid"], view)
-        self.assertEqual(lock_of(fx)["address"], first["address"])
+        # The resumed supervisor rewrites its lock as it starts each child, so a single read can land on it empty.
+        self.assertEqual(lock_address(fx), first["address"])
 
     def test_it_keeps_the_machine_awake_and_starts_again_on_a_generation_applied_while_it_runs(self) -> None:
         fx = self.fixture()
@@ -2325,9 +2987,9 @@ class LiveViewAddressTests(unittest.TestCase):
         self.assertEqual([item["pid"] for item in moved["fallback"]["heldBy"]], [holder.pid])
         words = f"the live view it wanted port {recorded}, held by pid {holder.pid} ("
         self.assertIn(f"supervisor: running; live view {moved['address']}; {words}", out)
-        log = (fx.tmp / "flow-log/FX-1.supervisor.log").read_text()
-        self.assertIn(f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid {holder.pid}",
-                      log)
+        # The supervisor prints this line after its address, which `lead-run` returns on, so it can come later.
+        supervisor_log_with(fx, f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid "
+                                f"{holder.pid}")
         code, out = fx.flow("lead-reconcile", cwd=m)
         self.assertIn(f"live view {moved['address']}; {words}", out)
         # Because the new port is recorded, the next restart keeps it.
@@ -2399,6 +3061,51 @@ class SettledLockTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "stayed empty for 0.2s"):
             settled_lock(fx, seconds=0.2)
         self.assertLess(time.monotonic() - started, 5)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class StopAndWaitTests(unittest.TestCase):
+    """`stop_and_wait` against a lock its holder rewrites: held, its record empty at the first stop, as `write_lock`'s
+    truncate leaves it, and naming the holder only after. A single stop finds no pid and stops nothing; the helper
+    stops again until the holder is gone and the lock is free."""
+
+    # A holder of the case's own, in a session of its own as a supervisor runs: it takes the lock with an empty record,
+    # waits for the gate, then records its pid and stays.
+    HOLDER = ("import fcntl, json, os, pathlib, sys, time\n"
+              "lock, gate = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\n"
+              "handle = open(lock, 'a+')\n"
+              "fcntl.flock(handle, fcntl.LOCK_EX)\n"
+              "handle.seek(0); handle.truncate(); handle.flush()\n"
+              "print('held', flush=True)\n"
+              "while not gate.exists(): time.sleep(0.01)\n"
+              "handle.write(json.dumps({'pid': os.getpid(), 'children': []})); handle.flush()\n"
+              "time.sleep(600)\n")
+
+    def test_a_lock_read_between_truncate_and_write_is_stopped_on_a_later_read(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        fx = types.SimpleNamespace(tmp=Path(folder.name))
+        lock, gate = fx.tmp / "flow-log/FX-1.supervisor.lock", fx.tmp / "gate"
+        lock.parent.mkdir()
+        holder = subprocess.Popen([sys.executable, "-B", "-c", self.HOLDER, str(lock), str(gate)],
+                                  stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(stop_and_reap, holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        holder.stdout.close()
+        stops = []
+        real = stop_supervisors
+
+        def stop(root: Path) -> None:
+            # The gate opens only after the first stop has read the empty record, so that read always finds no pid.
+            real(root)
+            stops.append(lock.read_text())
+            gate.touch()
+        with mock.patch(f"{__name__}.stop_supervisors", stop):
+            stop_and_wait(fx, seconds=30)
+        self.assertEqual(stops[0], "", "the first stop didn't read the empty record")
+        self.assertGreater(len(stops), 1, stops)
+        self.assertEqual(holder.wait(timeout=30), -signal.SIGKILL)
+        self.assertFalse(lock_record(lock)[0])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -4229,6 +4936,28 @@ class SupervisorPassTests(unittest.TestCase):
         return [entry for entry in kinds(fx, "lane.assigned")
                 if entry["subject"] == key and not entry["data"].get("seeded")]
 
+    def test_a_pass_ends_a_killed_lanes_run_with_the_results_its_file_holds_and_a_later_pass_leaves_it(self) -> None:
+        fx = self.fixture()
+        run = {"run": "r1", "kind": "check", "head": "a" * 40}
+        state_tool(fx, "journal", "--writer", "lane", "--kind", "lane.run.started", "--subject", "FX-2", "--lane", "lane-1",
+                   "--data", json.dumps({**run, "total": 52}))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        results = [{"check": f"check-{n}", "result": "passed", "seconds": 2} for n in range(9)] + [
+            {"check": "check-9", "result": "failed", "seconds": 3, "failing": ["tests.a.B.test_c"]}]
+        folder = fx.tmp / "record/lane-runs"
+        folder.mkdir()
+        (folder / "FX-2.json").write_text(json.dumps({
+            "version": "lane-run/1", **run, "story": "FX-2", "pid": gone.pid, "startedAt": "2026-12-01T09:00:00Z",
+            "total": 52, "done": 10, "results": results, "preparing": False, "waiting": None, "check": None,
+            "advancedAt": "2026-12-01T09:10:00Z"}))
+        self.assertEqual(self.once(fx)["laneRuns"], "FX-2's check run, stopped after 10 of 52 checks")
+        [start], [end] = kinds(fx, "lane.run.started"), kinds(fx, "lane.run.finished")
+        assert_facts(self, end, "lane.run.finished", {**run, "result": "stopped", "stopped": True, "failed": ["check-9"],
+                                                      "results": results}, answers=(start,))
+        self.assertEqual(self.once(fx)["laneRuns"], "none")
+        self.assertEqual(kinds(fx, "lane.run.finished"), [end])
+
     def test_a_queued_assignment_of_a_story_lead_init_never_seeded_waits_through_the_starts_step(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
@@ -4814,6 +5543,64 @@ class SupervisorPassTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LaneRunSeatTests(partitions.SharedFixture):
+    """On a shared record a lane's run names the seat it runs on, and only that seat ends it once it is killed."""
+
+    def test_the_other_seats_pass_closes_nothing_and_the_runs_own_seat_closes_it(self) -> None:
+        tool = fresh_tool("run_delivery_for_lane_run_seats")
+        seat = self.open()
+        self.join(self.b)
+        self.a.patch({"lanes": [partitions.LANE], "planned": [partitions.planned_element("APP-1")]})
+        config = lambda machine: types.SimpleNamespace(state=machine.directory, release=ROOT, delivery="APP",
+                                                       stories={"APP-1": {}}, lane_of=lambda key: "lane-1")
+        own, other = config(self.a), config(self.b)
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: own))
+        run = tool.LaneRun(own, "APP-1", "check", "a" * 40, 2)
+        self.assertEqual(run.start["data"]["seat"], seat)
+        run.took([{"check": "lint", "result": "passed", "seconds": 1}])
+        self.exchange(self.a, self.b)
+        ends = lambda machine: [e for e in machine.journal() if e["kind"] == "lane.run.finished"]
+        with mock.patch.object(tool, "lane_run_alive", lambda said: False):
+            # b has the start entry and no file; and even given the file, as on a disk both seats read, it isn't b's run.
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            shutil.copytree(self.a.directory / "lane-runs", self.b.directory / "lane-runs")
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            start = next(e for e in self.b.journal() if e["kind"] == "lane.run.started")
+            with self.assertRaises(delivery_state.StateError) as refused:
+                tool.end_lane_run(other, tool._validator(ROOT), start, run.progress.document)
+            self.assertEqual(refused.exception.code, "lane_run_not_owned")
+            self.assertEqual(ends(self.b), [])
+            self.assertEqual(len(tool.close_dead_lane_runs(own)), 1)
+        self.exchange(self.a, self.b)
+        [end] = ends(self.b)
+        self.assertEqual((end["origin"]["seat"], end["data"]["stopped"], end["answers"]), (seat, True, [start["id"]]))
+        self.assertConverged(self.a, self.b)
+
+    def test_a_run_going_when_the_record_is_shared_is_ended_by_the_first_seat_and_no_other(self) -> None:
+        tool = fresh_tool("run_delivery_for_a_run_shared_midway")
+        delivery_state.init(self.a.directory, "Shared midway")
+        delivery_state.append_journal(self.a.directory, kind="record.started", data={"base": self.base})
+        self.a.patch({"lanes": [partitions.LANE], "planned": [partitions.planned_element("APP-1")]})
+        config = lambda machine: types.SimpleNamespace(state=machine.directory, release=ROOT, delivery="APP",
+                                                       stories={"APP-1": {}}, lane_of=lambda key: "lane-1")
+        own, other = config(self.a), config(self.b)
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: own))
+        killed, going = (tool.LaneRun(own, "APP-1", kind, "a" * 40, 1) for kind in ("check", "gate"))
+        self.assertNotIn("seat", going.start["data"])
+        partitions.collab.share_record(self.a.directory, key=partitions.KEY)
+        self.a.push()
+        self.join(self.b)
+        shutil.copytree(self.a.directory / "lane-runs", self.b.directory / "lane-runs")
+        ends = lambda: [e["answers"] for e in self.a.journal() if e["kind"] == "lane.run.finished"]
+        with mock.patch.object(tool, "lane_run_alive", lambda said: said["run"] == going.progress.document["run"]):
+            self.assertEqual(tool.close_dead_lane_runs(other), [])
+            self.assertEqual(len(tool.close_dead_lane_runs(own)), 1)
+        self.assertEqual(ends(), [[killed.start["id"]]])
+        going.finish()
+        self.assertEqual(ends(), [[killed.start["id"]], [going.start["id"]]])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorCloseHoldTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: what holds the close, each on its own, and what lets it go."""
 
@@ -4834,6 +5621,44 @@ class SupervisorCloseHoldTests(unittest.TestCase):
         fx = self.build_fixture()
         self.closable(fx)
         return fx
+
+    def test_a_landing_after_the_supervisor_stopped_and_each_later_close_reach_latest(self) -> None:
+        fx = self.closable_fixture()
+        latest, own = fx.tmp / "archive/FX-1/latest/record", fx.tmp / "record"
+        last = lambda folder: json.loads((folder / "journal.jsonl").read_text().splitlines()[-1])
+        state = json.loads((own / "state.json").read_text())
+        state["meta"]["integration"] = {"target": "main", "remote": "origin", "base": "feature/FX-1"}
+        (own / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        self.once(fx)
+        self.assertTrue(kinds(fx, "delivery.closed"))
+        landed = lambda: fx.flow("lead-integrate", "landed", "--head", "HEAD", cwd=fx.main)
+        # A supervisor finishing its close still holds its lock after its last copy, so the landing copies all the same.
+        with open(fx.tmp / "flow-log/FX-1.supervisor.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            code, out = landed()
+        self.assertEqual((code, "copied the record to" in out), (0, True), out)
+        self.assertEqual((last(latest), last(latest)["kind"]), (last(own), "integration.landed"))
+        code, out = landed()
+        self.assertEqual((code, "copied the record to" in out), (0, True), out)
+        self.assertEqual(last(latest), last(own))
+        self.assertEqual((last(latest)["kind"], last(latest)["data"]["target"]), ("integration.landed", "main"))
+        # Closed again by hand: `latest` holds that close, marked finished.
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        code, out = fx.flow("lead-close", cwd=fx.main)
+        self.assertIn("done: copied the record to", out)
+        self.assertEqual(last(latest), last(own))
+        closing = json.loads((latest / "state.json").read_text())["meta"]["closing"]
+        self.assertEqual(closing["finished"]["entry"], kinds(fx, "delivery.closed")[-1]["id"])
+        # A copy that can't be made is said, and the landing and the close stand.
+        journal = (latest / "journal.jsonl").read_text()
+        (latest / "journal.jsonl").write_text(journal + json.dumps({**last(latest), "at": "2099-01-01T00:00:00Z"}) + "\n")
+        code, out = landed()
+        self.assertEqual(code, 0, out)
+        self.assertIn("the archive's latest copy wasn't brought up to date", out)
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        _, out = fx.flow("lead-close", cwd=fx.main)
+        self.assertIn("note: the archive's latest copy wasn't brought up to date", out)
+        self.assertIn("closed out", out)
 
     def test_each_condition_holds_the_close_on_its_own(self) -> None:
         fx = self.closable_fixture()
@@ -5735,7 +6560,10 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("lead-wait", out)
         self.assertNotIn("listening", out)
-        stop_supervisors(fx.tmp)
+        # Stopped, and gone with its lock free before the next start: a resume beside it is refused, exit 2.
+        first = settled_lock(fx)["pid"]
+        stop_and_wait(fx)
+        wait_for(lambda: not alive(first), f"the first supervisor (pid {first}) reaped", 10)
         # Assigned, a lane needs the lead to listen: the exact command, after the journal's last entry.
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
@@ -5773,6 +6601,8 @@ class LeadListenerTests(unittest.TestCase):
                                                                            f"--output={output}"]}))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        # The supervisor it started is a new one: the first is gone, never resumed beside.
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         assert_wakes_on(self, out, "FX-2")
         words = self.printed(out)
         after = int(words[words.index("--after") + 1])
@@ -5833,7 +6663,7 @@ class LeadListenerTests(unittest.TestCase):
         wait_for(lease_path.exists, "the lease")
         lease = json.loads(lease_path.read_text())
         self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent",
-                                      "session"})
+                                      "session", "limits", "host"})
         self.assertEqual(lease["parent"]["pid"], os.getpid())
         self.assertEqual((lease["pid"], lease["after"], lease["follow"]), (proc.pid, through, False))
         self.assertEqual(Path(lease["checkout"]).resolve(), fx.main.resolve())
@@ -8601,21 +9431,29 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts(self) -> None:
         fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
-        os.killpg(settled_lock(fx)["pid"], signal.SIGKILL)
+        first = settled_lock(fx)["pid"]
+        os.killpg(first, signal.SIGKILL)
+        # The killed supervisor is gone, and its lock free, before the next starts: a resume beside it is refused.
+        wait_for(lambda: supervisor_gone(fx, first), f"the killed supervisor (pid {first}) gone and its lock free", 30)
         self.assertTrue(alive(run["pid"]), "the run died with its supervisor")
         before = len(passes(fx))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         # The resumed supervisor finds the run still going, and only then does it end.
         wait_for(lambda: len(passes(fx)) > before and passes(fx)[-1]["fullHealth"].startswith("fullHealth running at "),
                  "a resumed pass to report the run", 30)
         self.assertEqual(self.run_lock(fx).get("pid"), run["pid"], "the resumed supervisor started its own run")
         (fx.tmp / "health.release").touch()
-        wait_for(lambda: self.results(fx), "the adopted run's result", 60)
+        # The run logs its result before it journals it, and lets its lock go only after: wait for the lock, not passes.
+        wait_for(lambda: not self.run_lock(fx)["held"], f"the adopted run (pid {run['pid']}) to record and end", 60)
+        self.assertEqual(len(self.results(fx)), 1, self.results(fx))
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 1, "the resumed supervisor started a second run")
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.verified"],
+                         [(e["id"], e["kind"], e["at"], e["data"].get("head")) for e in events])
 
     def test_a_run_killed_with_its_supervisor_is_started_again_once(self) -> None:
         fx = self.slow_run_under_a_supervisor("300")
@@ -8627,6 +9465,28 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not self.run_lock(fx)["held"], "the killed run to let its lock go", 15)
         # Its command, in a group of its own, outlived it; the restarted run stops it before running its own.
         self.assertTrue(alive(run["command"]))
+        # A queue give after it, handed over, refused or killed mid-way, keeps the killed run's record, all that names
+        # its command and checkout; a start during a give runs nothing and names the give, not the killed run.
+        lock = fx.tmp / "flow-log/FX-1.full-health.lock"
+        text = lock.read_text()
+        for ending in ("given", "refused", "killed"):
+            with self.subTest(give=ending):
+                proc, line = give_in_a_process(self, lock, ending)
+                if ending == "killed":
+                    try:
+                        self.assertEqual(line, "giving")
+                        code, out = fx.flow("full-health-run", "--head", run["head"], "--record", self.identity(fx),
+                                            cwd=fx.main)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn("the queue is being handed over to seat seat-b since ", out)
+                        self.assertIn(f"(pid {proc.pid}); this start runs nothing", out)
+                        self.assertNotIn(f"pid {run['pid']}", out)
+                    finally:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+                self.assertEqual(lock.read_text(), text, f"a give {ending} wrote over the killed run's record")
+        give = fx.tmp / "flow-log/FX-1.full-health.give"
+        self.assertTrue(give.exists(), "the killed give left no record to clear")
         fx.env["FX_HEALTH_SECONDS"] = "2"
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -8635,6 +9495,7 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not Path(run["checkout"]).exists(), "the killed run's checkout to be removed", 30)
         wait_for(lambda: self.results(fx), "the restarted run's result", 60)
         self.assertNotIn(run["checkout"], sh("git", "worktree", "list", cwd=fx.main).stdout)
+        self.assertFalse(give.exists(), "the restarted run left the killed give's record")
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 2)
@@ -8834,8 +9695,9 @@ import time
 time.sleep(600)
 """
 # One pass of the real supervisor, in its own interpreter, against a fixture's record, with every step stubbed so the
-# pass is exact: the step named in argv[2] removes the record's state file as it runs. It prints the steps that ran,
-# what the pass returned, and how many pass lines the flow log has after it.
+# pass is exact: the step named in argv[2] removes the record's state file as it runs, or, for "close", reading what
+# holds the close needs a missing module. It prints the steps that ran, what the pass returned, how many pass lines the
+# flow log has after it, and what the last one says of the close.
 ONE_PASS = r"""
 import json, sys
 from pathlib import Path
@@ -8863,12 +9725,49 @@ renders = iter(["publish", "render"])
 flow.render_views = lambda *args, **kwargs: step(next(renders, "views"), "rendered")()
 flow.load_state = lambda: {"journal": [], "queue": [], "planned": []}
 flow.lane_words = lambda doc, remembered: {}
-flow.close_holds = lambda *args: ["held for this probe"]
+def holds(*args):
+    if remove_in == "close":
+        import module_missing_at_close
+    return ["held for this probe"]
+flow.close_holds = holds
 before = len(flow.read_log("supervisor", c.delivery))
 supervisor = flow.Supervisor(c, once=True)
 returned = supervisor.one_pass(before + 1)
 print(json.dumps({"ran": ran, "returned": returned, "logged": len(flow.read_log("supervisor", c.delivery)) - before,
-                  "lost": supervisor.lost}))
+                  "lost": supervisor.lost, "close": (flow.read_log("supervisor", c.delivery) or [{}])[-1].get("close")}))
+"""
+
+# The real supervisor, in its own interpreter, with one change: what it serves goes at an exact point of its first pass.
+# "install": the first step removes the install, then needs a module nothing has imported yet. "repository": the record
+# and the repository go as the pass reads the delivery again, before any step. "unreadable": nothing goes, but the pass
+# fails there and, as the supervisor exits, whether anything is gone can't be read.
+GONE_MID_PASS = r"""
+import shutil, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+flow.CFG = c = flow.Config(Path.cwd(), "FX-1")
+def inputs(c):
+    assert "views_common" not in sys.modules, "an earlier step imported it already"
+    shutil.rmtree(flow.GENERATION)
+    flow.plan_validator(c)
+load = c.load_delivery
+def load_delivery(key):
+    shutil.rmtree(c.state)
+    shutil.rmtree(c.root)
+    load(key)
+def unreadable(key):
+    def refused(self):
+        raise PermissionError("the record can't be read")
+    flow.Supervisor.gone = refused
+    raise RuntimeError("what ended the pass")
+if sys.argv[2] == "install":
+    flow.inputs_step = inputs
+elif sys.argv[2] == "unreadable":
+    c.load_delivery = unreadable
+else:
+    c.load_delivery = load_delivery
+flow.Supervisor(c, once=False).run()
 """
 
 
@@ -9134,6 +10033,252 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
         # A supervisor that stops serving writes no record back: not even the word that it isn't running.
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
+
+    def copied_install(self) -> Path:
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        shutil.copytree(self.generation, install / "generation", symlinks=True)
+        return install / "generation"
+
+    def gone_mid_pass(self, generation: Path, what: str) -> subprocess.CompletedProcess:
+        """Run a supervisor whose install or repository goes mid-pass, and check that its live view went with it; or,
+        for "unreadable", that it stayed, as it does whenever a supervisor ends with everything in place."""
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        setup_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        done = subprocess.run([sys.executable, "-B", "-c", GONE_MID_PASS, str(fx.tool.parent), what], cwd=fx.main,
+                              env=running(fx), capture_output=True, text=True, timeout=120)
+        views = [child["pid"] for child in lock_of(fx)["children"] if child["name"] == "live"]
+        self.addCleanup(stop_pids, [f"{pid} recorded" for pid in views])
+        self.assertEqual(len(views), 1, done.stdout + done.stderr)
+        kept = what == "unreadable"
+        self.assertIs((generation if what == "install" else fx.main).exists(), kept)
+        self.assertIs(alive(views[0]), kept, f"the live view: {done.stdout}{done.stderr}")
+        return done
+
+    def test_an_install_removed_before_a_steps_first_import_leaves_no_live_view_running(self) -> None:
+        """The step's import fails, and the supervisor still finds the install gone and stops what it serves."""
+        done = self.gone_mid_pass(self.copied_install(), "install")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("supervisor: stopping: its install", done.stdout)
+
+    def test_a_repository_removed_outside_any_step_leaves_no_live_view_running(self) -> None:
+        """The pass ends in an error no step guards, and the supervisor still looks, as it exits, for what it serves."""
+        done = self.gone_mid_pass(self.generation, "repository")
+        self.assertIn("FileNotFoundError", done.stderr)
+        self.assertIn("supervisor: stopping: its record", done.stdout)
+        self.assertNotIn("the final", done.stdout, "it wrote to a record that is gone")
+
+    def test_a_look_that_fails_at_the_exit_hides_no_earlier_error_and_stops_nothing(self) -> None:
+        done = self.gone_mid_pass(self.generation, "unreadable")
+        self.assertEqual(done.stderr.strip().splitlines()[-1], "RuntimeError: what ended the pass", done.stderr)
+        self.assertNotIn("PermissionError", done.stderr)
+        self.assertNotIn("supervisor: stopping:", done.stdout)
+
+    def test_a_module_missing_from_an_install_still_there_fails_its_step_and_ends_nothing(self) -> None:
+        generation = self.copied_install()
+        (generation / "skills/delivery-views/scripts/program_state.py").unlink()
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        recorded = self.started(fx)
+        wait_for(lambda: len(passes(fx)) >= 2 or not alive(recorded["pid"]), "a second pass")
+        self.assertTrue(alive(recorded["pid"]), self.supervisor_log(fx))
+        self.assertEqual([entry["card"] for entry in passes(fx)[:2]], ["failed: No module named 'program_state'"] * 2)
+        self.assertEqual([c["name"] for c in recorded["children"] if not alive(c["pid"])], [])
+
+    def test_a_module_missing_as_a_pass_reads_its_close_fails_the_close_and_the_pass_is_logged(self) -> None:
+        result = self.one_pass("close")
+        self.assertEqual((result["returned"], result["logged"]), (False, 1), result)
+        self.assertEqual(result["close"], "failed: No module named 'module_missing_at_close'")
+
+    # Imported once in the supervisor, by a pass's last step (the card), so it raises in the middle of the first
+    # pass: having removed what REMOVES names first, the install it runs from or its record's state file. lead-init
+    # imports it too, before it starts the supervisor, and is left alone; there it stands in for nothing.
+    PASS_RAISES = """\
+import os, shutil, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    if REMOVES == "install":
+        shutil.rmtree(Path(__file__).resolve().parents[3])
+    elif REMOVES:
+        os.unlink(REMOVES)
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def raising_pass(self, removes: str | None) -> tuple[Fixture, dict, Path, Path, str]:
+        """A supervisor of its own install whose first pass raises in its last step, having first removed that
+        install ("install"), its record's state file ("record") or nothing (None): the case, its lock as recorded,
+        the install, the planted module and what it replaced."""
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        original = planted.read_text()
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        target = str(fx.tmp / "record/state.json") if removes == "record" else removes
+        planted.write_text(f"REMOVES = {target!r}\n" + self.PASS_RAISES)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertIn("the pass raised mid-way", self.supervisor_log(fx))
+        return fx, recorded, generation, planted, original
+
+    def test_a_pass_that_raises_once_its_install_is_removed_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against a supervisor whose pass raised because its install went under it, before lose() saw the
+        # loss: its view, which no supervisor can adopt from a removed install, outlived it.
+        fx, recorded, generation, _, _ = self.raising_pass("install")
+        self.assertFalse(generation.exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        # Stopped and reaped before the supervisor exits, so it is gone at once.
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
+        # Guards against stopping a view on any raised pass: with its record and install still there, the next
+        # supervisor adopts it, as after any crash.
+        fx, recorded, generation, planted, original = self.raising_pass(None)
+        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
+        self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
+        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
+        planted.write_text(original)
+        code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
+        self.assertEqual(code, 0, out)
+        resumed = lock_of(fx)
+        self.addCleanup(stop_pids, [f"{resumed['pid']} recorded"])
+        self.addCleanup(stop_and_wait, fx)
+        self.assertNotEqual(resumed["pid"], recorded["pid"])
+        supervisor_log_with(fx, f"adopted the live view (pid {view})")
+
+    def test_a_pass_that_raises_once_its_record_is_removed_still_stops_the_view(self) -> None:
+        # Guards against the same orphan when the record goes under a raising pass: no supervisor can adopt a view
+        # whose record is gone, so it is stopped too.
+        fx, recorded, generation, _, _ = self.raising_pass("record")
+        self.assertTrue(generation.exists())
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+
+    # Read by a pass's card step, which takes a ValueError as no program here, so the pass returns as it should,
+    # having asked the supervisor to stop. A release is applied under it once that pass is over, as its stop begins:
+    # `.agent-skills/current` moved to another generation and the receipt naming that one, as the lifecycle does.
+    STOP_AND_MOVE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def applied_as_it_stops(self):
+        for path in RECEIPTS:
+            Path(path).write_text(MOVED)
+        swap = Path(POINTER + ".next")
+        swap.symlink_to(APPLIED)
+        os.replace(swap, POINTER)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = applied_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def release_applied_in_a_pass(self, does: str) -> tuple[Fixture, Path]:
+        """A case, and the generation a release moves its install to, once a pass's card step runs ``does``, which is
+        handed the paths and the receipt that move it."""
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        name = "f" * 64
+        applied = install / "generations" / name
+        shutil.copytree(self.generation, applied, symlinks=True)
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        receipt = json.loads((fx.main / ".agent-skills/active.json").read_text())
+        moved = {**receipt, "generation": name, "previous": {key: receipt[key] for key in ("files", "generation",
+                                                                                          "release")}}
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        planted.write_text(f"STOP = {str(fx.tmp / 'flow-log/FX-1.supervisor.stop')!r}\n"
+                           f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
+                           f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
+                           f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
+                           f"APPLIED = {str(applied)!r}\n"
+                           f"RECORD = {str(fx.tmp / 'record/state.json')!r}\n" + does)
+        return fx, applied
+
+    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
+        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
+        # a release applied as it stopped and start again on it, undoing the stop.
+        fx, applied = self.release_applied_in_a_pass(self.STOP_AND_MOVE)
+        recorded = self.started(fx)
+        # A supervisor started again on the applied generation keeps its pid: it execs.
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertNotIn("now resolves to", log)
+        self.assertNotIn("supervisor: stopping:", log)
+        # Stopped as asked, and no supervisor took the lock after it.
+        status = json.loads((fx.tmp / "record/supervisor.json").read_text())
+        self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
+        self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
+
+    # As STOP_AND_MOVE, but what goes as its stop begins is the record.
+    STOP_AND_LOSE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def lost_as_it_stops(self):
+        os.unlink(RECORD)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = lost_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_whose_record_goes_as_it_begins_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against looking only after a pass that raised: no supervisor can adopt a view whose record is gone.
+        fx, _ = self.release_applied_in_a_pass(self.STOP_AND_LOSE)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+        [view] = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertFalse(alive(view), "the view outlived its supervisor")
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    MOVE_AND_RAISE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    for path in RECEIPTS:
+        Path(path).write_text(MOVED)
+    swap = Path(POINTER + ".next")
+    swap.symlink_to(APPLIED)
+    os.replace(swap, POINTER)
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def test_a_pass_that_raises_once_a_release_is_applied_leaves_the_view_running(self) -> None:
+        # Guards against stopping the view for a start on the new release that never comes: the error ends the process.
+        fx, applied = self.release_applied_in_a_pass(self.MOVE_AND_RAISE)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertIn("the pass raised mid-way", log)
+        self.assertNotIn("now resolves to", log)
+        [view] = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertTrue(alive(view), "the view was stopped, and nothing starts another")
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
