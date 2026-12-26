@@ -16,7 +16,7 @@ An idle delivery costs close to nothing, and a working one doesn't repeat its ow
 
 - an idle hosted watcher reads its record only when a file it watches has changed, and a watcher with nothing left to send
   exits;
-- a supervisor pass and a queue run each read a fact once, and the pass draws its views only when an input changed;
+- a supervisor pass and a queue run each read a fact once;
 - a command that names no delivery doesn't ask the tracker again about one it has already seen closed.
 
 What each does stays the same, and so does how soon it notices. This is epic 2 of the delivery-cost program
@@ -118,23 +118,16 @@ On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed genera
    through one `git for-each-ref refs/heads` per pass, so a packed ref counts, and its remote branch, read through one
    `git ls-remote` per pass. The stories it does clean share one base fetch. A story whose
    checkout, local branch or remote branch came back is cleaned again, and reported as today.
-7. **A pass draws its views only when an input changed.** The render step's key is what the live view's
-   `record_key`, `paced_key` and `store_key` in `render_state.py` return, which it already redraws on, plus the
-   binding's `state` member and the generation. The step calls the same code, moved out of the live server's class where
-   it has to be, rather than keeping a second list, so a file the renderers come to read is keyed with it.
-   - Three files the pass itself rewrites on every pass, `peer-waits.json`, `lane-changes.json` and `needs-you.json`,
-     are keyed by their content without `at`, `pass` and `staleAfter`. `needs-you.json` joins the key, because the line
-     map draws its "Needs you" list from it.
-   - A draw is forced when the `staleAfter` of the "Needs you" list last drawn falls before the next pass is due, so a
-     drawn page never shows a running supervisor as out of date.
-   - The render key otherwise keys files by size and time, as the live view does, without decision 1's inode; the forced
-     draws bound what that can miss.
-   - The step skips the child when the key matches the last draw and no draw is forced, and its log line says it skipped.
-   - The publish step's inputs are `state.json`, `journal.jsonl` and each publisher's retry file. It runs whenever they
-     changed, the last publisher run did not exit 0, or a publisher left its retry file, such as `tracker-publisher.json`,
-     so a retry waits one pass, as today. A forced draw stays: `lead-run`
-   before a close, `view` and any command that renders today on purpose. A pass draws at least once every ten minutes
-   whatever the key says, which bounds what a page can lag if the key misses a change by mistake.
+7. **A pass still draws on every pass.** The render and publish steps run their children on every pass, as today.
+   - The render can't skip while the supervisor runs. Its "Needs you" list is also the supervisor's heartbeat: each pass
+     writes it with a `staleAfter` about one pass ahead, and a page drawn from an older list says the supervisor has gone
+     quiet. So a running pass always has a change to draw.
+   - The publish step can't skip on a key either, because the publishers read more than the record: the seat, the
+     carried and recovery files, their settings and their retry files. A hand-over taken without a state write would
+     wait for the next one.
+   - A draw could skip only once the heartbeat leaves the "Needs you" list for a file the page reads on its own. That
+     changes what the page shows, so it is out of scope here, and the operator may file it.
+   - This narrows the program plan's epic 2 row, which said the pass renders only when an input changed. Its row says so.
 8. **A queue run guards once and checks again before each delete.** A run is one serve turn's `Runner`.
    `guard_work_root` runs in full at the run's first `load`, and again when a binding read at a new base names another
    `workRoot`. Before each delete, of `workRoot/checkouts`
@@ -167,7 +160,6 @@ On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed genera
 | Posture | `delivery_posture` | the base head | A focused posture would skip or run fullHealth wrongly, or the base-broken item would hold the close wrongly. It's worked out again when the head moves. |
 | Base fetch per cleaned story | `clean_story` | one per pass | A story cleaned on a stale base would leave its branch for another pass. |
 | Full-health log | `post_merge_step`, `needs_you` | read again after any launch | "fullHealth at head" would name a stale result. |
-| The render children | publish and render steps | decision 7 | A page would lag. The ten-minute draw bounds it. |
 | `load` repeated in a step | `prepared` then the step | decision 9 | The step would act on a binding or base from before a wait. It is reused only with no wait or write between. |
 | `guard_work_root` in every `load` | `load` | decision 8 | `start()` could delete through a link planted mid-run, or miss a checkout added under `workRoot`. Both are checked again before each delete. |
 | `load_schema` | `read_state`, `read_journal`, `binding_errors` | file key | A schema swapped mid-run would validate against the old one. |
@@ -190,7 +182,7 @@ ownership and regions are all still read where they are today.
 
 ## Docs response
 
-Required. The run-delivery page says what a pass reads once and when it skips a draw, and with `references/config.md`
+Required. The run-delivery page says what a pass reads once and why it still draws on every pass, and with `references/config.md`
 where a closed tracker answer is kept and how to make a command ask again. The orchestration guide says what a queue
 run reads once and when it guards the work folder. The delivery-views page says when a watcher exits and what a retry
 counts as pending. Each story carries its own part.
@@ -203,8 +195,8 @@ counts as pending. Each story carries its own part.
 2. `hosted-retry --pending` over archives of which some owe a final cut starts a watcher only for those. Each one exits
    when its cut publishes or its window ends, including one whose request can't be read, and none runs longer than its
    window.
-3. A supervisor pass over a record that hasn't changed starts no publish child, and starts a render child only when the
-   drawn "Needs you" list would go stale before the next pass. A pass after a change draws. The
+3. A supervisor pass over a record that hasn't changed makes fewer `git` calls, child processes and record reads than at
+   the base, and the counts at the base and the head are recorded. It still draws and publishes on every pass. The
    pass's `git` and child-process counts at the base and the head are recorded, and the head's are lower.
 4. `tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take fewer unit-seconds at the head than at the
    base, with `--workers 4` and `run-tests.py --timings`, and the change records both numbers.
@@ -262,7 +254,7 @@ Scenarios:
 - a file replaced after its bytes are read but before the read returns is read again on the next pass;
 - a journal append is published within the debounce, and an idle minute publishes only confirmations.
 
-### V26-4281. Read each fact once in a supervisor pass, and draw only on a change
+### V26-4281. Read each fact once in a supervisor pass
 
 Lane 2, tier 1, not blocked. Characterization-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery.py` and
@@ -283,13 +275,7 @@ Done when:
 - a story already cleaned costs no `git` call beyond the pass's one shared `for-each-ref` and `ls-remote`, and one whose
   checkout, local branch or remote branch came back is cleaned again, a local branch that came back packed by
   `git pack-refs --all` included;
-- each input the render key covers, changed alone, `plan.json` and `suite-progress.json` among them, draws on the next
-  pass; a test that records every file the render child opens under the state folder finds each in the key; an
-  unchanged pass doesn't draw and logs that it skipped; and ten minutes without a draw forces one;
-- on an idle delivery whose passes rewrite `peer-waits.json`, `lane-changes.json` and `needs-you.json` with only new
-  times, the drawn line map never shows "Last update … ago" while the supervisor runs, and a pass whose needs items
-  change draws;
-- a publisher that failed, or left its retry file, runs again on the next pass;
+- a pass draws and publishes on every pass, as at the base;
 - each cache the story adds under decision 1 has decision 1's three tests;
 - the step table, the render halves and the lane-changes reuse tests pass unchanged.
 
@@ -333,7 +319,9 @@ Done when:
   caught when the push is refused, and the candidate syncs again; and a state write between them makes the step load
   again;
 - a lane's hand-off during serve's wait is seen by the next read;
-- each cache the story adds has decision 1's three tests, and `release` after a base move sees the new base;
+- each cache the story adds has decision 1's three tests;
+- a base moved after `prepared`'s load and before `release`'s, during `start()`, is seen by `release`, which doesn't
+  refuse the landed ref;
 - a schema file replaced mid-run is read again, and a binding at a commit is read once;
 - every existing queue test passes unchanged.
 
@@ -348,8 +336,8 @@ Done when:
 
 ## Record shape and release
 
-No record, binding or journal shape changes. The kept tracker answer is a new local file beside `closed.json` and
-leaves the repository untracked, as `flow-log/` is. A patch release carries the epic, with no candidate.
+No record, binding or journal shape changes. The kept tracker answer is a new local file in the repository's common git
+directory, which no checkout tracks. A patch release carries the epic, with no candidate.
 
 ## Sensors
 
@@ -372,7 +360,6 @@ leaves the repository untracked, as `flow-log/` is. A patch release carries the 
 
 - **A kept read that misses a change.** Decision 1 keys a read by inode, time and size, and every writer replaces the
   file. A writer that edits in place within one clock tick would be missed. The stories test the writers they rely on.
-  Decision 7's ten-minute draw bounds what a page can lag.
 - **Fewer reads, still slow.** The suite's time is mostly the processes tests start, so epic 6 measures what this epic
   leaves. Finish line 4 is judged on unit-seconds, not on the wall time of the suite.
 - **New tests against the budget.** Each story adds counting tests. Each keeps its module's net unit-seconds level, or
