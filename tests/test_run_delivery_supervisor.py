@@ -5917,8 +5917,8 @@ class PassReadsTests(unittest.TestCase):
         self.once(fx)
         self.assertEqual(sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout.strip(), "")
         self.assertEqual(len(kinds(fx, "cleanup.done")), 2)
-        # Its checkout.
-        sh("git", "worktree", "add", "-q", "-b", "feature/FX-2", m / "lanes/FX-2", tip, cwd=m)
+        # Its checkout, detached, so no local branch comes back with it.
+        sh("git", "worktree", "add", "-q", "--detach", m / "lanes/FX-2", tip, cwd=m)
         self.once(fx)
         self.assertFalse((m / "lanes/FX-2").exists())
         self.assertEqual(len(kinds(fx, "cleanup.done")), 3)
