@@ -8947,7 +8947,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record,
            "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main, env=fx.env)
         flow(*lead, "lead-close", "--without-compounding", "Early close in the fixture.")
-        [archived] = (fx.tmp / "archive/EX-1").glob("*/record/plan.json")
+        [archived] = (fx.tmp / "archive/EX-1").glob("2*/record/plan.json")  # beside `latest`
         self.assertEqual(lines(archived), changed)
         self.assertEqual(json.loads(archived.read_text())["approved"], frozen)
 

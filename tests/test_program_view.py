@@ -795,20 +795,26 @@ class MembershipTests(unittest.TestCase):
         # An open ship pull request says it isn't done.
         repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": True}
         self.assertEqual(by_row(repo.build(self.ONE, previous=doc))[1]["state"], "Closed")
+        # One merged into a QA branch says where it is, and a line built In QA is Closed once the forge reports neither.
+        repo.releases["PH-1"] = {"state": "In QA", "branch": "dev-alt-8", "waiting": False}
+        in_qa = repo.build(self.ONE, previous=doc)
+        self.assertEqual(by_row(in_qa)[1]["state"], "In QA")
+        repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": False}
+        self.assertEqual(by_row(repo.build(self.ONE, previous=in_qa))[1]["state"], "Closed")
 
     def test_a_member_of_another_repository_is_not_on_main_by_a_landing_on_a_branch_named_alike(self) -> None:
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
         repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
         repo.records = {"PH-12": facts(closed=True, landed=["main"], readAt=AT)}
         self.assertEqual(by_row(repo.build(CROSS, repository="admin"))[3]["state"], "Closed")
-        # Nor is one no row names, found by its card on another repository's remote.
-        for peer, state in ((True, "Closed"), (False, "On main")):
-            repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"})
-            repo.records = {"PH-30": facts(closed=True, landed=["main"], readAt=AT)}
-            claim = {"key": "PH-30", "plan": f"{FOLDER}/PH-30.md", "slug": "x", "source": "card", "phase": "closed",
-                     "page": HOSTED, "path": "/hub/members/PH-30", **({"peer": True} if peer else {})}
-            [line] = [line for line in repo.build(self.ONE, claims=[claim])["lines"] if line["key"] == "PH-30"]
-            self.assertEqual(line["state"], state)
+        # Nor is one no row names, found by its card on another repository's remote, beside one of this repository's.
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"})
+        repo.records = {key: facts(closed=True, landed=["main"], readAt=AT) for key in ("PH-30", "PH-31", "PH-32")}
+        claims = [{"key": key, "plan": f"{FOLDER}/{key}.md", "slug": key.lower(), "source": "card", "phase": "closed",
+                   "page": HOSTED, "path": f"/hub/members/{key}", "peer": peer}
+                  for key, peer in (("PH-30", False), ("PH-31", True), ("PH-32", False))]
+        self.assertEqual({line["key"]: line["state"] for line in repo.build(self.ONE, claims=claims)["lines"]
+                          if line["key"] in repo.records}, {"PH-30": "On main", "PH-31": "Closed", "PH-32": "On main"})
 
     def test_a_kept_closed_line_takes_its_release_from_the_forge_now(self) -> None:
         """PH-1 closed into QA with its ship pull request open; its archive goes, and the pull request is merged into
@@ -2502,7 +2508,10 @@ class RefusedPageTests(unittest.TestCase):
             found, warning = flow().program_card(c, self.hub, "PH-12", card["plan"], None)
             self.assertEqual((found["source"], warning), ("card", said))
             claims = flow().program_claims(c, self.hub, PLAN, {}, warn=warned.append)
-            self.assertEqual([claim["peer"] for claim in claims], [False])
+            other = {**card, "key": "PH-13", "slug": "ledger", "plan": f"{FOLDER}/PH-13-ledger.md"}
+            with unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [other] if "peers" in ref else [card]):
+                self.assertEqual({claim["key"]: claim["peer"] for claim in flow().program_claims(c, self.hub, PLAN, {})},
+                                 {"PH-12": False, "PH-13": True})
         self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [said]))
 
 

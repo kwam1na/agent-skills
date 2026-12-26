@@ -1420,13 +1420,8 @@ class LatestCopyTests(unittest.TestCase):
 
     PAGE = {"spec": "hosted-delivery-identity/1", "origin": "https://views.example", "repositoryId": "acme", "publicId": "a" * 64}
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        holder = unittest.TestCase()
-        cls.module = loaded_run_delivery(holder, "run_delivery_for_latest")
-        cls.addClassCleanup(holder.doCleanups)
-
     def setUp(self) -> None:
+        self.module = loaded_run_delivery(self, "run_delivery_for_latest")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
@@ -1494,7 +1489,7 @@ class LatestCopyTests(unittest.TestCase):
         read = lambda: self.module.program_archive(self.c, "FX-1")
         self.assertIsNone(read())
         latest, first, second = (self.archive / name / "state" for name in (
-            "latest", "20261225T125409.703032", "20261225T143619.228747"))
+            "latest", "20261225T125409.703032", "20261225T143619.228747-002"))
         journal_of(latest, *CLOSED)
         journal_of(first, *CLOSED)
         self.assertEqual(read(), latest)  # as new as each other: `latest`
@@ -1568,8 +1563,23 @@ class LatestCopyTests(unittest.TestCase):
             with self.assertRaisesRegex(self.module.Stop, "publishing from"):
                 self.module.copy_latest(self.c)
         self.assertEqual(self.kinds(latest), [*CLOSED])
-        self.module.copy_latest(self.c)
-        self.assertEqual(self.kinds(latest), [*CLOSED, "integration.landed"])
+        # The hub lets go between two attempts, so the copy is made; and it can't start again from a folder being replaced.
+        owner = open(latest / "hosted-owner.lock", "a")
+        self.addCleanup(owner.close)
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        started = []
+
+        def start(*_) -> None:
+            with open(latest / "hosted-owner.lock", "a") as hub:
+                try:
+                    fcntl.flock(hub, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    started.append(True)
+                except BlockingIOError:
+                    started.append(False)
+        with mock.patch.object(self.module.time, "sleep", lambda _: fcntl.flock(owner, fcntl.LOCK_UN)), \
+                mock.patch.object(self.module, "copy_hosted", start):
+            self.module.copy_latest(self.c)
+        self.assertEqual((self.kinds(latest), started), ([*CLOSED, "integration.landed"], [False]))
 
     def test_the_hub_goes_on_publishing_from_latest_when_it_reads_a_dated_archive(self) -> None:
         latest, dated = self.archive / "latest/state", self.archive / "20261225T143619.228747/state"
@@ -1579,6 +1589,17 @@ class LatestCopyTests(unittest.TestCase):
         self.assertEqual(self.module.published_record(found), latest)
         member = {"origin": self.PAGE["origin"], "repositoryId": "acme"}
         self.assertEqual(self.module.member_hosted_page(found, member), "https://views.example/d/" + "a" * 64)
+        # Its link to the hub and its republish go there too, and the dated copy gets neither.
+        hub, linked, republished = self.root / "hub", [], []
+        hub.mkdir()
+        (hub / "program.json").write_text(json.dumps({"lines": [{"key": "FX-1", "title": "One", "found": found}]}))
+        module = types.SimpleNamespace(PROGRAM_DOCUMENT="program.json", PROGRAM_LINK="link.json", PublishError=OSError,
+                                       program_link=lambda *_: None, atomic=lambda path, _: linked.append(path))
+        with mock.patch.multiple(self.module, hosted_settings=lambda _: ({}, member), hosted_module=lambda _: module,
+                                 hub_folder=lambda *_: hub, hub_link=lambda *_: {"name": "Hub", "href": "x"},
+                                 republish_archived=lambda c, record, *_: republished.append(record) or "sent"):
+            self.assertEqual(self.module.program_links(self.c, "plan.md"), ["sent"])
+        self.assertEqual((linked, republished), ([latest / "link.json"], [latest]))
         (latest / "hosted-identity.json").unlink()
         self.assertEqual(self.module.published_record(found), dated)
         self.assertEqual(self.module.published_record({"source": "record", "path": str(self.record)}), self.record)
@@ -5120,12 +5141,12 @@ class SupervisorCloseHoldTests(unittest.TestCase):
         self.once(fx)
         self.assertTrue(kinds(fx, "delivery.closed"))
         landed = lambda: fx.flow("lead-integrate", "landed", "--head", "HEAD", cwd=fx.main)
-        # While a supervisor holds its lock, its own passes copy the record.
+        # A supervisor finishing its close still holds its lock after its last copy, so the landing copies all the same.
         with open(fx.tmp / "flow-log/FX-1.supervisor.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             code, out = landed()
-        self.assertEqual((code, "copied the record to" in out), (0, False), out)
-        self.assertNotEqual(last(latest)["kind"], "integration.landed")
+        self.assertEqual((code, "copied the record to" in out), (0, True), out)
+        self.assertEqual((last(latest), last(latest)["kind"]), (last(own), "integration.landed"))
         code, out = landed()
         self.assertEqual((code, "copied the record to" in out), (0, True), out)
         self.assertEqual(last(latest), last(own))

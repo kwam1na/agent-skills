@@ -20738,6 +20738,10 @@ def lead_close(args) -> None:
     # watcher owns retries after this command's bounded wait.
     final=finalize_hosted(c,archive,closed)
     if final.get('state')!='disabled':done.append('hosted: '+final['state'])
+    # Its supervisor's last copy, if it had one, was before this close's marks; the lead's checkout may go next.
+    copied, latest_said = refresh_latest(c)
+    if copied:
+        done.append(latest_said)
     # The live view last, by the pid live.json records: it served the close until now.
     try:
         said = stop_view(c.state)
@@ -20745,10 +20749,6 @@ def lead_close(args) -> None:
             done.append(said)
     except Stop as error:
         left.append(str(error))
-    # Its supervisor's last copy, if it had one, was before this close's marks; the lead's checkout may go next.
-    copied, latest_said = refresh_latest(c)
-    if copied:
-        done.append(latest_said)
     stored, kept = remove_stores(c, archive)
     done += stored
     left += kept
@@ -21667,7 +21667,7 @@ def carry_published(held: Path, staged: Path) -> None:
 
 
 def refresh_latest(c) -> tuple[bool, str]:
-    """Bring the archive's `latest` up to date once no supervisor does: whether it was, and what to say. It never fails
+    """Bring the archive's `latest` up to date, beside a supervisor's own copies or after its last: whether it was, and what to say. It never fails
     the command, whose fact is already in the record."""
     try:
         return True, f"copied the record to {copy_latest(c, attempts=15)}"
@@ -27876,8 +27876,9 @@ def lead_integrate(args) -> None:
         done = state_tool("journal", "--kind", "integration.landed", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "head": head}))
     said = [f"recorded {args.fact} as entry {journal_id(done)} at {head[:10]}"]
-    if args.fact == "landed" and not read_lock(supervisor_lock_path(c))[0]:
-        # The delivery closed, and its supervisor with it, before this merge: no pass will copy it to `latest`.
+    if args.fact == "landed":
+        # The delivery has often closed before this merge, so no pass will copy it to `latest`. A supervisor's lock says
+        # nothing of that: one that is closing makes its last copy before it lets go.
         said.append(refresh_latest(c)[1])
     stack = c.raw.get("stackedOn") or {}
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
