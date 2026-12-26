@@ -1455,6 +1455,54 @@ class LatestCopyTests(unittest.TestCase):
         self.assertEqual(self.kinds(self.archive / "latest/state"), ["delivery.started"])
         self.assertEqual(self.names(), ["latest"])
 
+    def test_a_supervisors_copy_beside_a_landings_never_leaves_the_landing_out(self) -> None:
+        """A supervisor's copy and the landing's overlap, each way round: `latest` ends with the landing. Both copies
+        and the journal's writer take the record's one lock, and a copy reads the record only once it holds it."""
+        journal_of(self.record, *CLOSED)
+        self.module.copy_latest(self.c)
+        # The supervisor holds the lock and has read the record without the landing; the landing is journalled once it
+        # lets go, and copied by its own command, which was already waiting.
+        read, go, real, seen = threading.Event(), threading.Event(), self.module.copy_hosted, []
+
+        def held_open(c, target) -> None:
+            if threading.current_thread().name == "supervisor":
+                seen.append(self.kinds(target))
+                read.set()
+                go.wait(20)
+            real(c, target)
+
+        def land() -> None:
+            with open(self.record / "state.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                journal_of(self.record, *CLOSED, "integration.landed")
+            self.module.copy_latest(self.c)
+        with mock.patch.object(self.module, "copy_hosted", held_open):
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,), name="supervisor")
+            landing = threading.Thread(target=land)
+            supervisor.start()
+            self.assertTrue(read.wait(20))
+            landing.start()
+            landing.join(0.2)
+            self.assertTrue(landing.is_alive(), "the landing didn't wait for the supervisor's copy")
+            go.set()
+            for thread in (supervisor, landing):
+                thread.join(20)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual((seen, self.kinds(self.archive / "latest/state")), ([[*CLOSED]], [*CLOSED, "integration.landed"]))
+        # The other way round: a supervisor that read its record before the landing waits for the lock, and copies last.
+        journal_of(self.record, *CLOSED)
+        shutil.rmtree(self.archive)
+        before = self.kinds(self.record)
+        with open(self.record / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,))
+            supervisor.start()
+            supervisor.join(0.2)
+            self.assertTrue(supervisor.is_alive(), "the supervisor's copy didn't wait for the lock")
+            journal_of(self.record, *CLOSED, "integration.landed")
+        supervisor.join(20)
+        self.assertEqual((before, self.kinds(self.archive / "latest/state")), ([*CLOSED], [*CLOSED, "integration.landed"]))
+
     def test_a_copy_stopped_at_either_rename_leaves_a_whole_record_the_hub_reads_and_the_next_copy_recovers(self) -> None:
         class Killed(BaseException):
             pass
