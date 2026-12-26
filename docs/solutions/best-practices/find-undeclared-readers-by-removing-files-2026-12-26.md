@@ -49,9 +49,13 @@ the repository is new.
 
 Declare a reader for each check, not one for all of them. The files `hosted.typecheck`
 reads aren't those `hosted.browser` reads, and one shared entry would run the slowest
-check for every change to any of them. Pin the entries in a test by file and check, and
-scan the sources for paths they name whole, so a new import without a reader fails by
-name.
+check for every change to any of them. Pin the entries in a test by file and check. Scan
+the sources for paths they name whole, and hold each path to the check that runs its
+source, not to any check's reader, so a new import that check doesn't declare fails by name.
+
+Start a comparison run as a person would. One started under `nohup` ignores the hang-up
+signal, and so does every process below it, so a test that sends one failed sealed and
+whole alike, and looked like a short list.
 
 A hot file is worth counting before it is declared. `delivery_state.py` is read by
 `hosted.browser`, so each change to it now brings a check of about six minutes.

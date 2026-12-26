@@ -487,9 +487,11 @@ git add .agents/orchestration.json
 
 The script carries only the hosted additions above. When the delivery's stories changed the
 binding in another way, such as a check's `files` or a single hosted check's reader, carry
-each such change from the reviewed integration binding by hand: `tests.test_own_deliveries`
-fails on the target's binding for each one left out. The target's installed generation has
-to accept every key carried.
+each such change from the reviewed integration binding by hand. `tests.test_own_deliveries`
+fails on the target's binding for a missing list, `inFullHealth` mark or hosted reader. It
+passes when a list lacks one path, so compare each listed check's `files` with the reviewed
+integration binding too, and expect no difference. The target's installed generation has to
+accept every key carried.
 
 Beyond those, the binding diff must contain only these catalogue/reader additions; the installed
 receipt, host projections, hooks and remaining standing settings still match the

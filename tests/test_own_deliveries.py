@@ -1374,22 +1374,34 @@ class HostedServiceBoundaryTests(unittest.TestCase):
                 for key in read:self.assertIn({'id':key,'why':f'reads {path}'},added)
         self.assertIn('scripts/cut-release.py',HOSTED_READS['hosted.conformance-node'])
 
-    def test_each_file_a_hosted_source_names_outside_the_service_brings_a_hosted_check(self):
-        # A new import or fixture outside the service's folders, named whole in its source, needs a reader. A path
-        # built from parts, or read by a program the source starts, shows only when the check runs without it.
+    def test_each_file_a_hosted_source_names_outside_the_service_brings_the_checks_that_run_the_source(self):
+        # A new import or fixture outside the service's folders, named whole in its source, needs a reader of each check
+        # that runs that source; a source no one check runs needs any. A path built from parts, or read by a program the
+        # source starts, shows only when the check runs without it.
         queue=_generation_module('hosted_queue',QUEUE)
         binding=json.loads((ROOT/'.agents/orchestration.json').read_text())
-        read=[path for entry in binding['selection']['readers'] if entry['checks'][0].startswith('hosted.')
-              for path in entry['paths']]
-        named={}
+        readers=[entry for entry in binding['selection']['readers'] if entry['checks'][0].startswith('hosted.')]
+        def brought(path):
+            return {key for entry in readers if queue.matches_any(path,entry['paths']) for key in entry['checks']}
+        runs=((r'test/browser/.*[.]ts','hosted.browser'),(r'test/node/[^/]*[.]test[.]ts','hosted.node-test'),
+              (r'test/[^/]*[.]test[.]ts','hosted.test'),(r'test/conformance/bundle[.]mjs','hosted.conformance-node'))
+        named,missing=set(),[]
         for source in _git(ROOT,'ls-files','--','hosted').splitlines():
             if not source.endswith(('.ts','.mjs','.js','.py')):continue
-            for path in re.findall(r"""["'`](?:\.\./)*((?:skills|tests|scripts|agent_skills)/[\w./-]+)["'`]""",
-                                   (ROOT/source).read_text(encoding='utf-8')):
-                if (ROOT/path).is_file():named.setdefault(path,source)
-        self.assertIn('scripts/cut-release.py',named)
-        self.assertIn('tests/delivery_views_page/machine-hosted.json',named)
-        self.assertEqual({path:source for path,source in named.items() if not queue.matches_any(path,read)},{})
+            for match in re.finditer(r"""(\b(?:from|import)\s*\(?\s*)?["'`](?:\.\./)*((?:skills|tests|scripts|agent_skills)/[\w./-]+)["'`]""",
+                                     (ROOT/source).read_text(encoding='utf-8')):
+                imported,path=match.groups()
+                if not (ROOT/path).is_file():continue
+                needs={key for pattern,key in runs if re.fullmatch('hosted/delivery-viewer/'+pattern,source)}
+                if imported and source.endswith('.ts'):needs.add('hosted.typecheck')
+                named.add((source.rsplit('/',1)[-1],path))
+                found=brought(path)
+                if needs-found or not found:missing.append((source,path,sorted(needs-found)))
+        for source,path in (('bundle.mjs','scripts/cut-release.py'),
+                            ('viewer.test.ts','tests/delivery_views_page/machine-hosted.json'),
+                            ('program-hub.spec.ts','tests/delivery_views_page/program-fixtures.mjs')):
+            self.assertIn((source,path),named)
+        self.assertEqual(missing,[])
 
     def test_integration_recipe_carries_only_named_checks_and_refuses_collisions(self):
         import copy
