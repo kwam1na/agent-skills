@@ -5,7 +5,7 @@ date: 2026-12-26
 topic: suite-budget
 reviewSlug: delivery-cost-suite-budget
 execution: code
-status: draft
+status: approved
 ---
 
 # Bring the full suite inside a budget with headroom - Plan
@@ -58,15 +58,15 @@ for this plan.
 
 | Story | Estimate, unit-seconds | Rests on |
 | --- | --- | --- |
-| S2, cheaper starts | 250 to 400 | about 40 ms on 6,528 starts, and one compile of a tool per suite rather than per unit |
-| S3 and S4, shared set-up | 700 to 1,100 | a third to a half of the 1,933s |
-| S5, state calls inside the tool | 300 to 500 | the 14% above, less the calls that must stay a process |
+| V26-4505, cheaper starts | 250 to 400 | about 40 ms on 6,528 starts, and one compile of a tool per suite rather than per unit |
+| V26-4506 and V26-4507, shared set-up | 700 to 1,100 | a third to a half of the 1,933s |
+| V26-4508, state calls inside the tool | 300 to 500 | the 14% above, less the calls that must stay a process |
 | Overlap | -100 to -200 | a set-up that no longer runs saves no start and no state call |
 | Total | 1,150 to 1,800 | |
 
-**That is about half of the 3,600 needed.** So S1 comes first and is a gate, not a formality. It measures again on
+**That is about half of the 3,600 needed.** So V26-4504 comes first and is a gate, not a formality. It measures again on
 Olorin, profiles what this plan hasn't, and restates this table. If the upper end still misses the target, the lead
-brings the operator the gap before tier 2 starts. The operator then adds the work S1 found, changes the target, or says
+brings the operator the gap before tier 2 starts. The operator then adds the work V26-4504 found, changes the target, or says
 to go on knowing it is expected to miss. After each tier merges, the whole suite's unit-seconds are compared with the
 target again. The target isn't met by dropping assertions or by raising a limit.
 
@@ -77,8 +77,8 @@ target again. The target isn't met by dropping assertions or by raising a limit.
    Olorin with nothing else running, is held to the target.
 2. **An id or an assertion leaves only through a list.** `docs/plans/delivery-cost/suite-budget.moved.json` names each id
    or assertion this epic removes, renames, changes or moves into a shared set-up, with where it is now, or the behaviour
-   that was removed. S1 adds the two checks that read it:
-   - **Ids.** Every id in the baseline's `discoveredTests` or in S1's own run is in the suite or in the list. An entry
+   that was removed. V26-4504 adds the two checks that read it:
+   - **Ids.** Every id in the baseline's `discoveredTests` or in V26-4504's own run is in the suite or in the list. An entry
      whose id is still in the suite, or whose target doesn't exist, is refused.
    - **Assertions.** `scripts/compare-test-assertions.py` reads the test modules at a base and a head, and compares each
      function's assertions, the tests' and their helpers'. It reads `self.assert*`, `self.fail`, a bare `assert`,
@@ -104,7 +104,7 @@ target again. The target isn't met by dropping assertions or by raising a limit.
    write into the folder rather than beside itself, and the tests that check it would pass. A test that starts a tool
    plainly on purpose keeps doing so.
 6. **A tool calls the state module it has loaded only where a process adds nothing.** A call that relies on its own
-   process, for its lock, its exit code, its timeout or its writer's identity, stays one. S5 lists each call it moves and
+   process, for its lock, its exit code, its timeout or its writer's identity, stays one. V26-4508 lists each call it moves and
    what that call's process gave it.
 7. **The acceptance reports what a story adds, and refuses nothing.** `scripts/added-tests.py --base <commit> --timings
    <file>` counts the ids discovered at the head less those at the base, and takes seconds only for those the file ran. It
@@ -128,13 +128,13 @@ target again. The target isn't met by dropping assertions or by raising a limit.
 ## Docs response
 
 Required. `AGENTS.md` takes the new budget wording, and the solution note on suite time takes how kept code
-is found and what sharing saved. S2 corrects that note, S5 the run-delivery page, and S6 the rest.
+is found and what sharing saved. V26-4505 corrects that note, V26-4508 the run-delivery page, and V26-4509 the rest.
 
 ## Finish line
 
 1. At the release commit the full suite passes on Olorin with nothing else running, in at most 3,000s, with
    `wallSeconds` at 3,300 and no limit raised.
-2. That run holds every id in the baseline's `discoveredTests` and in S1's run, apart from the ids in decision 2's list,
+2. That run holds every id in the baseline's `discoveredTests` and in V26-4504's run, apart from the ids in decision 2's list,
    and skips only the two tests the baseline skipped. Decision 2's assertion comparison passes from the epic's base to
    that commit.
 3. A second full suite passes on Olorin while another occupies the machine, apart from the units `tests/suite-budget.json`
@@ -147,20 +147,20 @@ is found and what sharing saved. S2 corrects that note, S5 the run-delivery page
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | S1, S2 | `scripts/run-tests.py`, `scripts/compare-test-assertions.py`, `scripts/added-tests.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py`, `tests/test_compare_test_assertions.py`, `tests/test_added_tests.py`, `tests/test_test_environment.py` |
-| 2 | 2 | S3 | `tests/test_run_delivery.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_pr_review.py` |
-| 2 | 3 | S4 | `tests/test_run_delivery_supervisor.py` |
-| 3 | 2 | S5 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
-| 4 | 1 | S6 | `tests/suite-budget.json`, `AGENTS.md` |
+| 1 | 1 | V26-4504, V26-4505 | `scripts/run-tests.py`, `scripts/compare-test-assertions.py`, `scripts/added-tests.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py`, `tests/test_compare_test_assertions.py`, `tests/test_added_tests.py`, `tests/test_test_environment.py` |
+| 2 | 2 | V26-4506 | `tests/test_run_delivery.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_pr_review.py` |
+| 2 | 3 | V26-4507 | `tests/test_run_delivery_supervisor.py` |
+| 3 | 2 | V26-4508 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
+| 4 | 1 | V26-4509 | `tests/suite-budget.json`, `AGENTS.md` |
 
-Only S5 edits a product script, and it refreshes `provenance.lock.json`. The two new test modules are catalogued in
-`.agents/orchestration.json` and `tests/test_own_deliveries.py`, which S1 owns for that line. A change S4 needs in
+Only V26-4508 edits a product script, and it refreshes `provenance.lock.json`. The two new test modules are catalogued in
+`.agents/orchestration.json` and `tests/test_own_deliveries.py`, which V26-4504 owns for that line. A change V26-4507 needs in
 `kept_fixture()` or `stop_supervisors()` goes through lane 2, whose file holds them. The lead takes the whole-suite
 timing after each tier.
 
 ## Stories
 
-### S1. Measure again, find the missing savings, and guard the tests
+### V26-4504. Measure again, find the missing savings, and guard the tests
 
 Lane 1, tier 1, not blocked. Characterization-first. Files: `scripts/compare-test-assertions.py`,
 `scripts/added-tests.py`, `scripts/run-tests.py`, `tests/test_compare_test_assertions.py`, `tests/test_added_tests.py`,
@@ -186,9 +186,9 @@ Done when:
   a base that already has tests;
 - the ids already renamed or removed since `66059cfc` are listed, each with where its assertion went.
 
-### S2. Start the tools without compiling them again
+### V26-4505. Start the tools without compiling them again
 
-Lane 1, tier 1, after S1. Test-first. Files: `scripts/run-tests.py`, `tests/__init__.py`, `tests/cached_main.py`,
+Lane 1, tier 1, after V26-4504. Test-first. Files: `scripts/run-tests.py`, `tests/__init__.py`, `tests/cached_main.py`,
 `tests/test_run_tests.py`, `tests/test_test_environment.py` and
 `docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
 
@@ -211,9 +211,9 @@ Done when:
 - a single module run without the runner still passes;
 - the unit-seconds at the base and the head are recorded.
 
-### S3. Share the built delivery in the run-delivery tests
+### V26-4506. Share the built delivery in the run-delivery tests
 
-Lane 2, tier 2, after S2. Characterization-first. Files: `tests/test_run_delivery.py`,
+Lane 2, tier 2, after V26-4505. Characterization-first. Files: `tests/test_run_delivery.py`,
 `tests/test_run_delivery_tracker.py` and `tests/test_run_delivery_pr_review.py`.
 
 Decision 3. The classes that build most and share nothing come first: `LaneCommandTests` (72 deliveries for 40 tests),
@@ -229,25 +229,25 @@ Done when:
 - a class left unconverted is named with the reason;
 - the unit-seconds at the base and the head are recorded.
 
-### S4. Share the built delivery in the supervisor tests
+### V26-4507. Share the built delivery in the supervisor tests
 
-Lane 3, tier 2, after S2. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
+Lane 3, tier 2, after V26-4505. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
 
 Decision 3, for the supervisor's classes: `HandOffNamesChecksTests`, `RegionOwnershipTests`, `SupervisorTrackerTests`,
 `SupervisorProcessTests`, `NoSupervisorOutlivesItsCaseTests` and the rest that share nothing.
 
 Done when:
 
-- S3's conditions hold for this module;
+- V26-4506's conditions hold for this module;
 - planted cases each leave a supervisor, a queue and a live view running. Each is seen running before the next restore,
   and is gone by its recorded pid before the folder is copied back;
 - that check finds processes by the case's folder, as `case_processes` does, not by the locks the cleanup reads, and
   removing the stop makes it fail;
 - no wait is shortened to save time, since epic 1 set each on a condition.
 
-### S5. Read and write state inside the tool, and show what a story's tests add
+### V26-4508. Read and write state inside the tool, and show what a story's tests add
 
-Lane 2, tier 3, after S3. Characterization-first for the calls, test-first for the note. Files:
+Lane 2, tier 3, after V26-4506. Characterization-first for the calls, test-first for the note. Files:
 `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`,
 `tests/test_orchestration_render.py` and `tests/test_delivery_views_render.py`.
 
@@ -264,9 +264,9 @@ Done when:
 - decision 2's id and assertion checks pass;
 - an adopter that passes no note sees no new failure and no new step.
 
-### S6. Judge the target, then lower the budget
+### V26-4509. Judge the target, then lower the budget
 
-Lane 1, tier 4, after S4 and S5. Sensor-only. Files: `tests/suite-budget.json`, `tests/test_suite_budget.py`,
+Lane 1, tier 4, after V26-4507 and V26-4508. Sensor-only. Files: `tests/suite-budget.json`, `tests/test_suite_budget.py`,
 `AGENTS.md` and `docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
 
 Done when:
@@ -280,24 +280,24 @@ Done when:
 
 ## Shared resources
 
-- **Olorin.** S1 and S6 need it with nothing else running, each for about an hour. S6 needs it again, busy, for finish
+- **Olorin.** V26-4504 and V26-4509 need it with nothing else running, each for about an hour. V26-4509 needs it again, busy, for finish
   line 3. No lane runs a timed suite there on its own.
-- **`tests/test_run_delivery.py`** is S3's until it merges, then S5's.
+- **`tests/test_run_delivery.py`** is V26-4506's until it merges, then V26-4508's.
 
 ## Record shape and release
 
-No record, binding or journal shape changes: decision 7 uses notes the hand-off check already has. S5 changes the
+No record, binding or journal shape changes: decision 7 uses notes the hand-off check already has. V26-4508 changes the
 run-delivery runtime, so the release still goes out as a candidate first, as `AGENTS.md` says.
 
 ## Sensors
 
-- S1: `tests.test_suite_budget`, `tests.test_compare_test_assertions`, `tests.test_added_tests`,
+- V26-4504: `tests.test_suite_budget`, `tests.test_compare_test_assertions`, `tests.test_added_tests`,
   `tests.test_run_tests` and `tests.test_own_deliveries`.
-- S2: `tests.test_run_tests`, `tests.test_test_environment`, `tests.test_suite_budget`, `tests.test_run_delivery`,
+- V26-4505: `tests.test_run_tests`, `tests.test_test_environment`, `tests.test_suite_budget`, `tests.test_run_delivery`,
   `tests.test_update_provenance`, `tests.test_orchestration_state` and `tests.test_delivery_views_history`.
-- S3: the three modules it edits, in order, reversed and shuffled, and `scripts/compare-test-assertions.py`.
-- S4: `tests.test_run_delivery_supervisor`, the same way.
-- S5: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_collab_colead_runtime`,
+- V26-4506: the three modules it edits, in order, reversed and shuffled, and `scripts/compare-test-assertions.py`.
+- V26-4507: `tests.test_run_delivery_supervisor`, the same way.
+- V26-4508: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_collab_colead_runtime`,
   `tests.test_orchestration_render` and `tests.test_delivery_views_render`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite on Olorin twice, once idle and once on a busy machine.
@@ -305,18 +305,18 @@ run-delivery runtime, so the release still goes out as a candidate first, as `AG
 ## Approval handoffs
 
 1. The operator approves this plan once its lenses align.
-2. The operator decides after S1, before tier 2 starts, if the restated estimates miss the target.
-3. The operator decides at S6 if the target isn't reached.
+2. The operator decides after V26-4504, before tier 2 starts, if the restated estimates miss the target.
+3. The operator decides at V26-4509 if the target isn't reached.
 4. The operator approves the release that carries it.
 
 ## Risks
 
-- **The target may be out of reach.** The estimates cover about half of what is needed. S1 is where that is settled,
+- **The target may be out of reach.** The estimates cover about half of what is needed. V26-4504 is where that is settled,
   before most of the work is spent.
 - **A shared set-up can hide a fault.** A case could pass on what another left behind. Restoring the folder for each case
   and running shuffled are the guards.
-- **Kept code could hide a changed source.** Decision 4 finds it by content, and S2 tests the edit Python's own check
+- **Kept code could hide a changed source.** Decision 4 finds it by content, and V26-4505 tests the edit Python's own check
   would miss.
 - **Comparing assertions by text is strict.** A renamed variable reads as a change and has to be listed. That is cheaper
   than missing a dropped one.
-- **New tests eat the saving.** S5 shows each story's addition, and the lead weighs it at acceptance.
+- **New tests eat the saving.** V26-4508 shows each story's addition, and the lead weighs it at acceptance.
