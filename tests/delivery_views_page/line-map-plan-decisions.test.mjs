@@ -1,0 +1,213 @@
+// The plan's decisions after it was approved: what changed, every decision, and the calls made on each.
+process.env.TZ = "UTC";
+
+import { test } from "node:test";
+
+import { expect, openPage, pageWithRuns, planEnd, told } from "./support.mjs";
+import { finishLine, minute, planFor, record, unit } from "./plan-fixtures.mjs";
+
+const CONFIG = { spec: "delivery-views-config/1" };
+const NOW = "2026-10-30T12:00:00Z";
+const DECISIONS = [
+  { n: 1, head: "What counts as code" },
+  { n: 4, head: "The rule is tightened in steps.", body: ["Each step must lose no reader.", { items: ["Code only.", "See decision 7."] }], kept: true },
+  { n: 6, head: "The replay.", body: ["At least ten merged stories."] },
+  { n: 7, head: "The halving", body: ["At least halved, or you accept the number."], kept: true },
+];
+const SUPERSEDED = [{ heading: "Sensors", text: "The suite runs on the budget machine." },
+  { heading: "Approval handoffs", text: "You decide these, on the replay evidence.", decisions: [4, 7] }];
+const call = (id, data, extra = {}) => ({ id, at: minute(id * 10), kind: "decision.recorded", lane: null, subject: null, data, ...extra });
+const REPLAY = call(1, { text: "Only this machine's archives were read.", why: "The other was offline.", decides: [6], outcome: "changed", by: "lead" });
+const SENSORS = call(2, { text: "The suite runs untimed.", why: "Which tests pass doesn't depend on it.", supersedes: ["Sensors"], by: "operator" });
+const HANDOFFS = call(3, { text: "Your calls went to the lead.", why: "You let the lead decide.", supersedes: ["Approval handoffs"], by: "operator" });
+const ROUTINE = call(4, { text: "Asked for another round.", why: "The head moved." });
+const STEPS = call(5, { text: "Steps (a) and (b) adopted.", why: "Step (c) loses readers.", decides: [4], outcome: "settled", by: "lead" }, { subject: "A" });
+const HALVING = call(6, { text: "Accepted at 38 checks, not 30.", why: "Only step (c) gets under 30.", decides: [7], outcome: "not-met", by: "lead" },
+  { at: "2026-10-31T04:12:00Z" });
+const CALLS = [REPLAY, SENSORS, HANDOFFS, ROUTINE, STEPS, HALVING];
+
+function delivery(calls = CALLS, members = { decisions: DECISIONS, superseded: SUPERSEDED }, meta = {}) {
+  const lines = [finishLine("landed", { criteria: [], proofs: ["merged"] })];
+  const document = record({ planned: [{ subject: "A", title: "Work A", lane: "lane-1", stage: "planned" }], journal: calls, meta,
+    finish: lines.map((line) => ({ id: line.id, text: line.text, met: false })) });
+  return { document, plan: { ...planFor([unit("A"), unit("B")], { finish: lines }), ...members } };
+}
+async function shown({ document, plan }, steps = [], scenario = {}) {
+  return openPage(pageWithRuns(document, {}, { config: CONFIG, plan }), { now: NOW, store: false, steps, ...scenario });
+}
+const FOLD = '#plan .plan-fold[data-fold="decisions"]';
+const texts = (app, selector) => [...app.querySelectorAll(selector)].map((node) => node.textContent);
+const openOnes = (app) => [...app.querySelectorAll(`${FOLD} details[open]`)].map((node) => node.getAttribute("data-n"));
+
+test("each changed part has a row with what is true now, why and the day, and no journal number", async () => {
+  const [{ app }] = await shown(delivery());
+  const box = app.querySelector("#plan .plan-changed");
+  expect(box.querySelector("h3").textContent).toBe("Changed since you approved it");
+  const rows = [...box.querySelectorAll("details")];
+  expect(rows.map((row) => [".dc-name", ".dc-said", ".dc-why", ".dc-day"].map((part) => row.querySelector(`summary ${part}`).textContent))).toEqual([
+    ["Decision 6 · The replay", "Only this machine's archives were read.", "The other was offline.", "Oct 30"],
+    ["Sensors", "The suite runs untimed.", "Which tests pass doesn't depend on it.", "Oct 30"],
+    ["Approval handoffs", "Your calls went to the lead.", "You let the lead decide.", "Oct 30"]]);
+  // Only the row that moved the operator's calls is marked, in words as well as by its dot.
+  expect(rows.map((row) => row.querySelector("summary .dc-kept-dot")?.textContent ?? null)).toEqual([null, null, "One of your calls went to the lead."]);
+  expect(rows.map((row) => row.open)).toEqual([false, false, false]);
+  expect(planEnd(app).textContent ?? "").not.toContain("Superseded by decision");
+  expect(app.querySelector("#plan").textContent).not.toContain("Superseded by decision");
+});
+
+test("a changed part opens to what the plan said, why, the calls that followed, who and when", async () => {
+  const [{ app }] = await shown(delivery());
+  const rows = [...app.querySelectorAll("#plan .plan-changed details")];
+  const facts = (row) => [...row.querySelectorAll(".dc-fact")].map((fact) => [fact.querySelector(".dc-label").textContent, fact.lastChild.textContent]);
+  expect(facts(rows[0])).toEqual([["Plan said", "At least ten merged stories."], ["Why", "The other was offline."]]);
+  expect(facts(rows[1])).toEqual([["Plan said", "The suite runs on the budget machine."], ["Why", "Which tests pass doesn't depend on it."]]);
+  expect(facts(rows[2])).toEqual([["Plan said", "You decide these, on the replay evidence."], ["Why", "You let the lead decide."],
+    ["Then", "Steps (a) and (b) adopted.Made by the lead. Step (c) loses readers." +
+      "Accepted at 38 checks, not 30.Made by the lead. Only step (c) gets under 30."]]);
+  expect(rows.map((row) => row.querySelector(".dc-by").textContent)).toEqual(["The lead · Oct 30 · in the story", "You · Oct 30 · in the story",
+    "You · Oct 30, then Oct 31 · in the story"]);
+});
+
+test("a part changed twice shows the latest, with the change before it when opened", async () => {
+  const again = call(7, { text: "The suite runs on both.", why: "One was too slow.", supersedes: ["Sensors"], by: "lead" });
+  const undone = call(8, { text: "Both archives were read.", why: "It came back.", decides: [6, 6], outcome: "changed" });
+  const settled = call(9, { text: "The replay stands.", why: "It covers ten.", decides: [6], outcome: "settled", by: "operator" });
+  const [{ app }] = await shown(delivery([REPLAY, SENSORS, again, undone, settled]));
+  const rows = [...app.querySelectorAll("#plan .plan-changed details")];
+  expect(rows.map((row) => row.querySelector(".dc-said").textContent)).toEqual(["Both archives were read.", "The suite runs on both."]);
+  expect(rows.map((row) => texts(row, ".dc-fact").filter((words) => /^(Before|Then)/.test(words)))).toEqual([
+    ["BeforeOnly this machine's archives were read. The other was offline.", "ThenThe replay stands. It covers ten."],
+    ["BeforeThe suite runs untimed. Which tests pass doesn't depend on it."]]);
+  // An entry that names no decider names none.
+  expect(rows[0].querySelector(".dc-by").textContent).toBe("Oct 30 · in the story");
+});
+
+test("every plan decision shows after approval with the plan's own number, where it stands, its rule and its calls", async () => {
+  const [{ app }] = await shown(delivery());
+  const fold = app.querySelector(FOLD);
+  expect(fold.querySelector("summary").textContent).toBe("Decisions43 with calls since you approved the plan");
+  const rows = [...fold.querySelectorAll(".plan-decisions > li")];
+  expect(rows.map((row) => [row.id, row.querySelector(".pd-n").textContent, row.querySelector(".pd-head").textContent, row.querySelector(".pd-tag")?.textContent ?? null]))
+    .toEqual([["plan-decision-1", "1", "What counts as code", null], ["plan-decision-4", "4", "The rule is tightened in steps.", "Settled · Oct 30"],
+      ["plan-decision-6", "6", "The replay.", "Changed · Oct 30"], ["plan-decision-7", "7", "The halving", "Not met · Oct 31"]]);
+  // The plan's rule comes first, then the call: what, why, who and when.
+  expect([...rows[2].querySelector(".pd-body").children].map((node) => node.textContent)).toEqual(["At least ten merged stories.",
+    "Only this machine's archives were read.The other was offline.The lead · Oct 30, 6:10 am · in the story"]);
+  expect(rows[2].querySelector(".pd-call.kept, .dc-kept-dot")).toBeNull();
+  expect(rows[1].querySelector(".pd-call .dc-by").textContent).toBe("The lead, on A · Oct 30, 6:50 am · in the story");
+  // A decision numbered 7 in a list of four is still a reference.
+  expect(rows[1].querySelector(".pd-ref").getAttribute("href")).toBe("#plan-decision-7");
+  expect(app.querySelector("#plan").textContent).not.toContain("Asked for another round.");
+});
+
+test("a call the lead made on a decision kept for the operator starts open, marked, and is named under the title", async () => {
+  const [{ app }] = await shown(delivery());
+  expect(app.querySelector(FOLD).open).toBe(true);
+  expect(openOnes(app)).toEqual(["4", "7"]);
+  const panel = app.querySelector("#plan-decision-7 .pd-call.kept");
+  expect(texts(panel, "p")).toEqual(["Kept for you in the plan · made by the lead", "Accepted at 38 checks, not 30.", "Only step (c) gets under 30.",
+    "The lead · Oct 31, 4:12 am · in the story"]);
+  expect(app.querySelector("#plan-decision-7 .pd-tag .dc-kept-dot") === null).toBe(false);
+  const line = app.querySelector("#plan .plan-kept");
+  expect(line.textContent).toBe("Two of your calls were made for you, the latest: Accepted at 38 checks, not 30. Review it · also decision 4");
+  expect(texts(app, "#plan .plan-kept a").length).toBe(2);
+  // One alone, in its own words.
+  const [one] = await shown(delivery([HALVING]));
+  expect(one.app.querySelector("#plan .plan-kept").textContent).toBe("One of your calls was made for you: Accepted at 38 checks, not 30. Review it");
+});
+
+test("a call the operator made, or one naming nobody, on a kept decision marks nothing and leaves everything shut", async () => {
+  for (const by of ["operator", undefined]) {
+    const { by: _, ...data } = HALVING.data;
+    const [{ app }] = await shown(delivery([call(1, { ...data, ...(by ? { by } : {}) })]));
+    expect(app.querySelector("#plan .plan-kept")).toBeNull();
+    expect(app.querySelector(FOLD).open).toBe(false);
+    expect(openOnes(app)).toEqual([]);
+    expect(app.querySelector("#plan .dc-kept-dot, #plan .pd-call.kept")).toBeNull();
+    expect(app.querySelector("#plan-decision-7 .dc-by").textContent).toBe(`${by ? "You · " : ""}Oct 30, 6:10 am · in the story`);
+  }
+});
+
+test("review it goes to the decision, and a decision and a row open by click and by keyboard", async () => {
+  const [, shut, reviewed, row, keyed] = await shown(delivery(), [{ click: "#plan-decision-7 summary" }, { click: "#plan .plan-kept a" },
+    { click: "#plan-changed-h1 summary" }, { run: (window) => {
+      // Enter on a summary is a click of its own to a browser: the page must not swallow it.
+      const summary = window.document.querySelector("#plan-decision-6 summary");
+      summary.focus();
+      const down = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      if (summary.dispatchEvent(down)) summary.click();
+    } }]);
+  expect(openOnes(shut.app)).toEqual(["4"]);
+  expect(openOnes(reviewed.app)).toEqual(["4", "7"]);
+  expect(reviewed.focused).toBe("fold:decision:7");
+  expect(row.app.querySelector("#plan-changed-h1").open).toBe(true);
+  expect(openOnes(keyed.app)).toEqual(["4", "6", "7"]);
+  // The open state is the browser's to announce: each is a summary of its own details.
+  expect([...keyed.app.querySelectorAll("#plan .dc-line, #plan summary.pd-line")].every((node) => node.tagName === "SUMMARY" && node.parentElement.tagName === "DETAILS")).toBe(true);
+});
+
+test("open all counts a decision that started open, and what the reader shuts stays shut on the next record", async () => {
+  const some = await shown(delivery(), [{ click: `${FOLD} .pd-all` }, { click: `${FOLD} .pd-all` }]);
+  expect(some.map(({ app }) => [openOnes(app), app.querySelector(`${FOLD} .pd-all`).textContent])).toEqual([[["4", "7"], "Open all"],
+    [["4", "6", "7"], "Close all"], [[], "Open all"]]);
+  const only = delivery([HALVING], { decisions: [DECISIONS[3]] });
+  const all = await shown(only);
+  expect(all[0].app.querySelector(`${FOLD} .pd-all`).textContent).toBe("Close all");
+  const { document, plan } = delivery();
+  const [, , after] = await shown({ document, plan }, [{ click: "#plan-decision-7 summary" }, { push: told(document) }]);
+  expect(openOnes(after.app)).toEqual(["4"]);
+});
+
+test("a call's link shows its entry in the story, past a depth or filter that hides it", async () => {
+  const { document, plan } = delivery([...CALLS, { id: 7, at: minute(80), kind: "base.repaired", lane: null, subject: null, data: { source: "lead", head: "a".repeat(40) } }]);
+  const [, , gone] = await shown({ document, plan }, [{ click: '#happened [data-tab="landed"]' }, { click: "#plan-decision-6 .dc-story" }]);
+  const beat = gone.app.querySelector('#happened [data-beat][tabindex="-1"]');
+  expect(beat.textContent).toContain("Only this machine's archives were read.");
+  expect(gone.app.querySelector('#happened [data-tab="all"]').getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a superseded story and finish line say so where they stand, with the day and the way to what changed", async () => {
+  const both = call(1, { text: "Replace the audit", why: "The release check covers it.", supersedes: ["A. Work A", "Finish line"] });
+  const [first, followed] = await shown(delivery([both]), [{ click: "#left .pm-superseded a" }]);
+  expect(texts(first.app, "#left .pm-superseded")).toEqual(["Superseded · Oct 30 · what changed"]);
+  expect([...first.app.querySelectorAll("#plan .plan-all .plan-unit")].map((row) => row.querySelector(".pu-superseded")?.textContent ?? null))
+    .toEqual(["Superseded · Oct 30 · what changed", null]);
+  expect(followed.focused).toBe("fold:changed:h2");
+  expect(followed.app.querySelector("#plan-changed-h2").open).toBe(true);
+});
+
+test("a record and a plan from before these facts draw as they did, and a superseded heading says what, why and when", async () => {
+  const old = [ROUTINE, call(5, { text: "Replace the audit", why: "The release check covers it.", supersedes: ["Design"] })];
+  const [{ app }] = await shown(delivery(old, {}));
+  expect(app.querySelector(FOLD)).toBeNull();
+  expect(app.querySelector("#plan .plan-kept, #plan .dc-kept-dot")).toBeNull();
+  expect(texts(app, "#plan .plan-changed summary")).toEqual(["DesignReplace the auditThe release check covers it.Oct 30"]);
+  expect(texts(app, "#plan .dc-label")).toEqual(["Why"]);
+  expect(app.querySelector("#plan .dc-by").textContent).toBe("Oct 30 · in the story");
+  // Decisions with nothing done to them show with no tag and no count of calls.
+  const [plain] = await shown(delivery([ROUTINE]));
+  expect(plain.app.querySelector(`${FOLD} summary`).textContent).toBe("Decisions4");
+  expect(plain.app.querySelector("#plan .plan-changed, #plan .pd-tag, #plan .plan-kept")).toBeNull();
+  // With no such call and no such member, the chapter is the one an earlier page drew.
+  const [none] = await shown(delivery([ROUTINE], {}));
+  expect(none.app.querySelector(`#plan .plan-changed, ${FOLD}`)).toBeNull();
+});
+
+test("a call on a number the plan no longer has still shows as a change, and never fails the chapter", async () => {
+  const stray = call(1, { text: "Dropped.", why: "Not needed.", decides: [9], outcome: "changed", by: "lead" });
+  const odd = call(2, { text: "Named nothing.", why: "Nothing.", decides: [], outcome: "changed", by: "lead" });
+  const [{ app }] = await shown(delivery([stray, odd]));
+  expect(texts(app, "#plan .dc-name")).toEqual(["Decision 9"]);
+  expect(app.querySelector(`${FOLD} summary`).textContent).toBe("Decisions4");
+});
+
+test("a call's words never become markup, and a shared record names the operator", async () => {
+  const [{ app }] = await shown(delivery([call(1, { ...HALVING.data, text: "<b id='x'>38</b> `checks`" }), HANDOFFS], undefined,
+    { collab: { key: "FX", seats: {} } }));
+  expect(app.querySelector("#plan #x")).toBeNull();
+  expect(app.querySelector("#plan .plan-kept b").textContent).toBe("<b id='x'>38</b> checks");
+  expect(app.querySelector("#plan .plan-kept").textContent.startsWith("One of the operator's calls was made for them: ")).toBe(true);
+  expect(app.querySelector("#plan .plan-changed h3").textContent).toBe("Changed since approval");
+  expect(app.querySelector("#plan .pd-kept").textContent).toBe("Kept for the operator in the plan · made by the lead");
+  expect(app.querySelector("#plan .dc-by").textContent.startsWith("The operator · ")).toBe(true);
+});
