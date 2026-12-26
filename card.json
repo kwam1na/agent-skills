@@ -1,0 +1,15 @@
+{
+  "spec": "member-card/1",
+  "key": "V26-4421",
+  "plan": "docs/plans/delivery-cost/less-work.md",
+  "program": "docs/plans/delivery-cost/plan.md",
+  "slug": "delivery-cost-less-work",
+  "phase": "running",
+  "page": "https://deliveries.v26technologies.com/d/3c291ff4ff27b9b4e8db97d201004150584662fe23642380746f3f9ce2095606",
+  "at": "2026-12-26T14:21:54.580951Z",
+  "stops": [
+    0,
+    4
+  ],
+  "integration": "integrate/less-work"
+}
