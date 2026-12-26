@@ -261,6 +261,13 @@ that carries a lane's run refuses a cut that has one, with `invalid_projection`,
 its page stops following the delivery: redeploy it from that release before a
 publisher sends such a cut.
 
+While anything runs or waits on the lead's machine, a delivery's cut and a hub's
+carry that machine: its slots, load, cores and swap, this delivery's own claims by
+story, and any other claim as its slots alone. A service deployed before the
+release that carries the machine refuses both cuts, with `invalid_projection`, so
+those pages stop following whenever the machine is busy: redeploy it from that
+release before a publisher from it runs.
+
 A plan's preview, published while the plan is still under agent review, is a cut
 like any other, published under its own key, `plan-<reviewSlug>`. Its plan
 chapter says the review is agent-only and never reads as approved, but only on

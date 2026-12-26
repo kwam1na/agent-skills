@@ -779,13 +779,19 @@ class CollectionTests(unittest.TestCase):
         def move(done):hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'total':500,'done':done})
         self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1');move(1)
         arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];cuts=[];moved=[0]
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
         def sleep(seconds):
             clock[0]+=seconds
             snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
             if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
             # The file moves every second, and nothing else does until the entry at 130 seconds.
             if clock[0]<150 and int(clock[0])>moved[0]:moved[0]=int(clock[0]);move(moved[0])
-            if clock[0]==130:self.journal('review.started',{'round':1,'head':file['head'],'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
+            if at(130):self.journal('review.started',{'round':1,'head':file['head'],'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
             if clock[0]>150:(self.state/'state.json').unlink()
         with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
              mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
@@ -793,11 +799,115 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             hosted.watch(arguments,self.inputs)
         times=[at for at,_ in cuts];alone=[at for at in times if at<=130]
-        gaps=[later-earlier for earlier,later in zip(alone,alone[1:])]
+        gaps=[round(later-earlier,6) for earlier,later in zip(alone,alone[1:])]
         self.assertGreaterEqual(len(gaps),3);self.assertTrue(all(30<=gap<=60 for gap in gaps),times)
         self.assertTrue(any(130<at<=135 for at in times),times)
         self.assertEqual(len({value['sourceFingerprint'] for _,value in cuts}),len(cuts))
         self.assertTrue(all(value['laneRuns']['APP-1']['total']==500 for _,value in cuts))
+
+    def test_the_machine_alone_publishes_within_sixty_seconds_and_at_most_once_in_thirty_and_an_entry_at_once(self):
+        folder=self.root/'machine';self.enterContext(mock.patch.dict(os.environ,{'AGENT_SKILLS_MACHINE_DIR':str(folder)}))
+        views=hosted.render.state_views();load=[1.0]
+        self.enterContext(mock.patch.object(views,'machine_reading',side_effect=lambda probe:{'cores':10,'load5':load[0],'swapUsedBytes':None}))
+        ledger=views._machine_module().Ledger(folder);ledger.set_capacity(10,'a test')
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];cuts=[];held=[];moved=[0]
+        self.addCleanup(lambda:[claim.release() for claim in held])
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
+        def sleep(seconds):
+            clock[0]+=seconds
+            snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
+            if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
+            # Claims come and go every second to 100 seconds, an entry lands at 100.25 and a reading that says the same after it.
+            if clock[0]<100 and int(clock[0])>moved[0]:
+                moved[0]=int(clock[0])
+                if held:held.pop().release()
+                held.append(ledger.request('run','x',label='x',slots=1+moved[0]%9))
+            if at(100.25):self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
+            if clock[0]>110:load[0]=1.3
+            if clock[0]>220:(self.state/'state.json').unlink()
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        times=[at for at,_ in cuts];alone=[at for at in times if at<=100]
+        gaps=[round(later-earlier,6) for earlier,later in zip(alone,alone[1:])]
+        self.assertGreaterEqual(len(gaps),2);self.assertTrue(all(30<=gap<=60 for gap in gaps),times)
+        self.assertTrue(any(100<at<=105 for at in times),times)
+        prints=[value['sourceFingerprint'] for _,value in cuts];self.assertTrue(all(one!=other for one,other in zip(prints,prints[1:])))
+        self.assertTrue(all('machine' in value for _,value in cuts[1:]))
+        # Nothing moved after the entry's cut, so the watcher only confirmed it, however often it read the machine.
+        self.assertEqual([at for at in times if at>105],[],times)
+
+    def test_the_hub_publishes_a_machine_change_at_the_same_pace_and_a_wobbling_load_never_and_no_foreign_claim_s_words(self):
+        """Through run-delivery's own `hub_cut`, whose fingerprint holds the lines it draws."""
+        path=ROOT/'skills/run-delivery/scripts/run_delivery.py'
+        spec=importlib.util.spec_from_file_location('run_delivery_hub_cut',path);flow=importlib.util.module_from_spec(spec);spec.loader.exec_module(flow)
+        subprocess.run(['git','init','-q',str(self.root)],check=True);quieten(self.root);own=str((self.root/'.git').resolve())
+        self.document['meta'].update(headline='Ours',trackerParent='PH-1');self.write_state()
+        hub=self.root/'hub';hub.mkdir()
+        line={'row':1,'key':'PH-1','title':'Epic 1','plan':'docs/plans/p/epic-1.md','scope':'','dependsOn':[],'cutFrom':None,'member':True,
+              'found':{'source':'record','path':str(self.state)},'planFile':True,'reviewAligned':True,'state':'Building','marks':[],
+              'stops':[0,1],'release':None,'from':None,'dashed':False}
+        doc={'updated':'2026-12-03T12:00:00Z','warnings':[],'lines':[line],'program':{'name':'Hub','folder':'p','default':'main',
+             'state':'Underway','headline':'Line 1 is running: 0 of 1 stops.','note':None}}
+        hosted.atomic(hub/'program.json',doc)
+        folder=self.root/'planted-machine';self.enterContext(mock.patch.dict(os.environ,{'AGENT_SKILLS_MACHINE_DIR':str(folder)}))
+        c=SimpleNamespace(release=ROOT);flow.plan_validator(c)
+        import render as hub_render
+        views=hub_render.state_views();load=[26.1]
+        self.enterContext(mock.patch.object(views,'_machine_name',return_value='planted-host'))
+        self.enterContext(mock.patch.object(views,'machine_reading',side_effect=lambda probe:{'cores':10,'load5':load[0],'swapUsedBytes':None}))
+        ledger=views._machine_module().Ledger(folder);ledger.set_capacity(10,'planted-capacity')
+        foreign={'repository':'/planted/planted-repository/.git','delivery':'PLANTED-1','story':'PLANTED-2'}
+        self.addCleanup(ledger.request('run','planted',label='planted-label',slots=3,now_why='planted-reason',**foreign).release)
+        self.addCleanup(ledger.request('run','planted',label='planted-own',slots=2,repository=own,delivery='Ours',story='APP-1').release)
+        arguments=self.prepare_hub(hub);api=FakeAPI();clock=[0.0];cuts=[];held=[];passes=[]
+        self.addCleanup(lambda:[claim.release() for claim in held])
+        def collect(a,i):passes.append(clock[0]);return flow.hub_cut(c,'docs/plans/p/plan.md')
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
+        def sleep(seconds):
+            clock[0]+=seconds
+            snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
+            if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
+            load[0]=26.1 if load[0]==26.4 else 26.4
+            if at(100.25):held.append(ledger.request('run','planted',label='planted-late',slots=4,**foreign))
+            if at(200.25):self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1');self.document['planned'][0]['stage']='review';self.document['planned'].append({'subject':'APP-2','title':'More','lane':None,'stage':'building'});self.write_state()
+            if clock[0]>240:(hub/'program.json').unlink()
+        inputs=views_common.Inputs(self.root,self.config,self.inputs.binding,hub)
+        with mock.patch.object(hosted,'load_inputs',return_value=inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'program_collect',side_effect=collect), \
+             mock.patch.object(hosted,'program_links'),mock.patch.object(flow,'hosted_settings',return_value=({},self.config['hosted'])), \
+             mock.patch.object(flow,'program_refresh',side_effect=lambda *a,**k:(copy.deepcopy(doc),None,False,None)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,inputs)
+        times=[at for at,_ in cuts];self.assertEqual(len(times),3,times)
+        # It read the machine every thirty seconds, and a load that only wobbled was no other cut.
+        self.assertGreaterEqual(len([at for at in passes if 5<at<=100]),3)
+        self.assertTrue(times[0]<5 and 100<times[1]<=160 and 200<times[2]<=205,times)
+        self.assertGreaterEqual(round(times[1]-max(at for at in passes if at<=100.25),6),30,'the change waited for the next confirmation')
+        self.assertEqual([[claim['slots'] for claim in value['machine']['running']] for _,value in cuts],[[3,2],[3,2,4],[3,2,4]])
+        self.assertEqual(cuts[0][1]['machine']['running'][1]['stories'],['APP-1'])
+        said=json.dumps([value for _,value in cuts]).lower()
+        for private in ('planted',own.lower()):self.assertNotIn(private,said)
+        # A fingerprint or a time may hold the same digits.
+        self.assertNotRegex(said,rf'(?<![0-9a-f.]){os.getpid()}(?![0-9a-f])')
+
+    def prepare_hub(self,hub):
+        gen=self.root/'generation';gen.mkdir()
+        return SimpleNamespace(config='views.json',binding='binding.json',state_dir=str(hub),key='program.p',generation=str(gen),resume=False,
+                               program_plan='docs/plans/p/plan.md')
 
     def test_a_run_s_file_moving_while_the_cut_is_made_never_starts_it_again(self):
         file=json.loads((ROOT/'tests/delivery_views_page/lane-run-file.json').read_text());(self.state/'lane-runs').mkdir()

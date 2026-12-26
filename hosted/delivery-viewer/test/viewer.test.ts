@@ -10,6 +10,8 @@ import { cutBlock } from "../src/core/service";
 import { pendingBar } from "../src/pending";
 import { awkwardSnapshot } from "../../conformance/page.mjs";
 import programFixture from "../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json";
+// The machine as the public cut leaves it, pinned against a planted ledger by tests/test_delivery_views_hosted_projection.py.
+import hostedMachine from "../../../tests/delivery_views_page/machine-hosted.json";
 const publicId = "a".repeat(64);
 const fixture = () =>
   structuredClone(cases.find((row) => row.valid)!.body) as PublicProjection;
@@ -775,6 +777,7 @@ function seedDOM(window: JSDOM["window"], body: PublicProjection) {
     needs: body.needs,
     files: body.files,
     "lane-runs": (body as unknown as Record<string, unknown>).laneRuns,
+    machine: (body as unknown as Record<string, unknown>).machine,
     "left-open": body.leftOpen,
     integration: body.integration,
   })) {
@@ -985,6 +988,51 @@ describe("the hosted page draws what the local page draws", () => {
       await store.poll();
       await vi.waitFor(() => expect(words()).toContain("Work A was left stopped"));
       expect(dom.window.document.querySelector(".left-open .ah")!.textContent).toBe("What it left open");
+    } finally {
+      dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+      dom.window.close();
+    }
+  });
+  it("draws the lead's machine from the viewer's seed and its store's pushes: this delivery's claims by story, any other as another run", async () => {
+    const assets = JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as
+      { renderer: string; viewer: string };
+    const busy = (machine: unknown) => {
+      const body = fullRecord() as PublicProjection & Record<string, any>;
+      const state = body.document.state as Record<string, any>;
+      state.queue = [];
+      state.planned = [{ subject: "A", title: "Work A", lane: "lane-1", stage: "building" }];
+      state.lanes = [{ id: "lane-1", title: "Lane one", focus: "", state: "working", waitingOn: null, since: null }];
+      if (machine) body.machine = machine;
+      projection(body);
+      return body;
+    };
+    let served = await revision(1, busy(hostedMachine));
+    const dom = testDOM();
+    Object.assign(dom.window, {
+      fetch: async (url: string) => url.endsWith("/current") ? Response.json(served.meta)
+        : new Response(served.bytes, { headers: { "Content-Type": "application/json" } }),
+    });
+    const document = dom.window.document;
+    const said = (selector: string) => [...document.querySelectorAll(selector)].map((node) => node.textContent);
+    try {
+      dom.window.eval(assets.viewer);
+      await vi.waitFor(() => expect(Reflect.get(dom.window, "deliveryStateStore")).toBeDefined());
+      const store = Reflect.get(dom.window, "deliveryStateStore") as ReturnType<typeof createViewStore>;
+      dom.window.eval(assets.renderer);
+      await vi.waitFor(() => expect(said("#machine .kicker")).toEqual(["The lead's machine · shared by every delivery"]));
+      expect(said("#machine h2")[0]).toContain("10 slots");
+      expect(said("#machine .mc-claim .mc-name")).toEqual(["Another run", "A", "Another run"]);
+      expect(said("#machine .mc-claim .mc-owner")).toEqual(["5 slots", "this delivery · 4 slots", "1 slot"]);
+      expect(said("#machine .mc-title")).toEqual(["Another run", "B and A", "This delivery's run"]);
+      expect(said("#machine .mc-pressure")[0]).toMatch(/Load 26 on 10 cores.*Swap 21 GB/);
+      expect(said(".person .mc-chip").map((words) => words!.split(" · ").at(-1))).toEqual(["usually 40m", "with B"]);
+      // A push that changes the machine alone redraws it, and one with none takes the panel and the chips away.
+      served = await revision(2, busy({ ...hostedMachine, used: 9, running: hostedMachine.running.slice(0, 2), waiting: [] }));
+      await store.poll();
+      await vi.waitFor(() => expect(said("#machine .mc-claim .mc-name")).toEqual(["Another run", "A"]));
+      served = await revision(3, busy(null));
+      await store.poll();
+      await vi.waitFor(() => expect(document.querySelector("#app .mc-claim, #app .mc-chip")).toBeNull());
     } finally {
       dom.window.dispatchEvent(new dom.window.Event("pagehide"));
       dom.window.close();
@@ -1730,6 +1778,11 @@ describe("booting from the cut the page was served with", () => {
       timers,
       holdRequests: () => (hold = true),
       failRequests: () => (fail = true),
+      /** Publishes another cut: every request after this is answered from it. */
+      publish: (nextMeta: Meta, nextText: string) => {
+        meta = nextMeta;
+        text = nextText;
+      },
       prerender: () => (prerendering = true),
       shown: () => {
         prerendering = false;
@@ -1945,6 +1998,29 @@ describe("booting from the cut the page was served with", () => {
     page.dom.window.eval(built().programViewer);
   }
   const hubBody = () => structuredClone(programFixture) as Record<string, any>;
+  it("draws the hub's machine from the served cut, then from each cut pushed after it", async () => {
+    const body = { ...hubBody(), machine: structuredClone(hostedMachine) as unknown } as Record<string, any>;
+    const text = JSON.stringify(body);
+    const page = servedPage(HUB, hubPath, await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER), text);
+    const said = (selector: string) => [...page.document.querySelectorAll(selector)].map((node) => node.textContent);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+      page.dom.window.eval(built().programRenderer);
+      expect(said("#machine .kicker")).toEqual(["The lead's machine · shared by every delivery"]);
+      expect(said("#machine .mc-claim .mc-name")).toEqual(["Another run", "A", "Another run"]);
+      expect(said("#machine .mc-owner")).toContain("this program · 4 slots");
+      // The next cut differs in its machine alone.
+      const next = JSON.stringify({ ...body, sourceFingerprint: "b".repeat(64), machine: { ...hostedMachine, running: [{ slots: 7 }], used: 7, waiting: [] } });
+      const meta = { ...(await receiptFor(next, "b".repeat(64), PROGRAM_RENDERER)), sequence: 2 };
+      page.publish(meta, next);
+      await settle();
+      page.running(5000)[0].run();
+      await vi.waitFor(() => expect([said("#machine .mc-name"), said("#machine .mc-owner")]).toEqual([["Another run"], ["7 slots"]]));
+    } finally {
+      page.dom.window.close();
+    }
+  });
   it("draws the hub from it with no request, and its first poll, with the receipt unchanged, fetches no snapshot", async () => {
     const body = hubBody();
     const text = JSON.stringify(body);

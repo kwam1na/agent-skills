@@ -247,7 +247,8 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
     const file = path.join(root, "program", "program", "program.json");
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, text ?? JSON.stringify(copy, null, 2) + "\n");
-    const env = { ...process.env };
+    // A ledger of its own, holding nothing: the page would otherwise draw whatever runs on this machine.
+    const env = { ...process.env, AGENT_SKILLS_MACHINE_DIR: path.join(root, "machine") };
     delete env.DELIVERY_LIVE_SERVERS;
     if (listed.length) env.DELIVERY_LIVE_SERVERS = JSON.stringify(listed);
     const result = runSync(PYTHON, ["-B", RENDER, "program", "--program", file, "--now", NOW], { cwd: root, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

@@ -45,6 +45,7 @@ patch(
     FILES = payload.files ? readNeeds(JSON.stringify(payload.files)) : null;
     LEFT_OPEN = payload.leftOpen ? readNeeds(JSON.stringify(payload.leftOpen)) : null;
     LANE_RUNS = payload.laneRuns ? readNeeds(JSON.stringify(payload.laneRuns)) : null;
+    MACHINE = payload.machine ? readNeeds(JSON.stringify(payload.machine)) : null;
     // A plan first published mid-visit gets its chapter as every chapter is made: watched, and arriving like the others.
     if (PLAN) { chapter("plan"); }
     if (parts.plan) { parts.plan.parentElement.hidden = !PLAN; rail.querySelector('[href="#plan"]').hidden = !PLAN; }
@@ -57,8 +58,8 @@ patch(
 const renderer = (
   await build({
     stdin: {
-      // The page controller first, as every local page loads it, so the run summary and the line map find `page`.
-      contents: (await corpus("page.js")) + "\n" + (await corpus("run-summary.js")) + "\n" + line,
+      // The page controller first, as every local page loads it, so the run summary, the machine and the line map find `page`.
+      contents: (await corpus("page.js")) + "\n" + (await corpus("run-summary.js")) + "\n" + (await corpus("machine.js")) + "\n" + line,
       resolveDir: new URL("../", import.meta.url).pathname,
     },
     bundle: true,
@@ -78,10 +79,10 @@ const viewer = (
     write: false,
   })
 ).outputFiles[0].text;
-// The program hub's page: the page controller and the hub's own script, as the local hub loads them, and its viewer.
+// The program hub's page: the page controller, the machine's drawing and the hub's own script, as the local hub loads them, and its viewer.
 const programRenderer = (
   await build({
-    stdin: { contents: (await corpus("page.js")) + "\n" + (await corpus("program.js")), resolveDir: new URL("../", import.meta.url).pathname },
+    stdin: { contents: (await corpus("page.js")) + "\n" + (await corpus("machine.js")) + "\n" + (await corpus("program.js")), resolveDir: new URL("../", import.meta.url).pathname },
     bundle: true, format: "iife", platform: "browser", target: "es2022", write: false,
   })
 ).outputFiles[0].text;

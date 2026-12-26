@@ -67,7 +67,8 @@
     return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? doc : null;
   }
   // `heard` is when the local hub last heard from any member, as it read their records for this page.
-  var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {}, heard: read("program-heard") };
+  var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {}, heard: read("program-heard"),
+    machine: read("delivery-machine") };
   if (!isObject(shown.lines)) { shown.lines = {}; }
 
   /** A line's colour is its row's lane colour, six of them repeating, so no line moving changes another's colour. The
@@ -950,6 +951,18 @@
     return row;
   }
 
+  // The machine's panel is the line map's, by the one script both load. A page without that script draws none.
+  var machineDrawing = typeof machineView === "function"
+    ? machineView({ now: function () { return pageNow() / 1000; }, stopped: function () { return clockStopped; }, own: "program" }) : null;
+  /** The machine every line's work runs on, or null: none for an empty ledger, nor for a program with nothing left to run. */
+  function drawMachine(doc) {
+    if (!machineDrawing || !isObject(shown.machine) || doc.program.state === "Complete") { return null; }
+    var section = el("section", "chapter chapter-machine"), inner = el("div", "inner");
+    section.id = "machine";
+    machineDrawing.panel(shown.machine).forEach(function (node) { inner.appendChild(node); });
+    return add(section, inner);
+  }
+
   function drawSkeleton() {
     var section = el("section", "chapter program-top");
     section.id = "program";
@@ -991,7 +1004,7 @@
     add(top, inner);
     var active = document.activeElement;
     var returning = active && active.closest(".program-attention") && active.getAttribute("data-key");
-    app.replaceChildren(top, drawLines(doc));
+    app.replaceChildren.apply(app, [top, drawLines(doc), drawMachine(doc)].filter(Boolean));
     if (returning && !Array.from(app.querySelectorAll("[data-key]")).some(function (node) {
       return node.getAttribute("data-key") === returning;
     })) {
@@ -1020,6 +1033,9 @@
       { id: "part:program", group: "This page", lead: "01", title: "The map", keywords: ["map", "hub"], run: function () { page.go({ chapter: "program" }, "turn"); } },
       { id: "part:lines", group: "This page", lead: "02", title: "Lines", keywords: ["lines", "list"], run: function () { page.go({ chapter: "lines" }, "turn"); } },
     ];
+    if (app.querySelector("#machine")) {
+      parts.push({ id: "part:machine", group: "This page", lead: "03", title: "The machine", keywords: ["machine", "slots", "load"], run: function () { page.go({ chapter: "machine" }, "turn"); } });
+    }
     if (!doc) { return parts; }
     return parts.concat(doc.lines.filter(function (line) { return linkOf(line); }).map(function (line) {
       return { id: "line:" + line.row, group: "Deliveries", lead: String(line.row).padStart(2, "0"), title: nameOf(line),
@@ -1037,7 +1053,7 @@
   if (corner) { corner.insertBefore(launcher.button(), corner.querySelector(".theme-switch")); }
 
   page.redraw(draw, "first");
-  page.start({ chapters: function () { return ["program", "lines"]; }, show: function () {}, layout: function () { return "scroll"; } });
+  page.start({ chapters: function () { return ["program", "lines", "machine"].filter(function (id) { return id !== "machine" || app.querySelector("#machine"); }); }, show: function () {}, layout: function () { return "scroll"; } });
   if (phone && typeof phone.addEventListener === "function") {
     phone.addEventListener("change", function () { page.redraw(draw, "width"); });
   }
@@ -1045,9 +1061,9 @@
   // Live: the live server's adapter tells the page of every push; the page reads itself again from its own address,
   // where the server draws the hub afresh, and redraws from what it then embeds. Opened as a file, it shows the hub as
   // it was drawn.
-  // What the page holds, as the two blocks it embeds: a re-read that finds the same draws nothing.
+  // What the page holds, as the blocks it embeds: a re-read that finds the same draws nothing.
   function held(id) { var node = document.getElementById(id); return node ? node.textContent : ""; }
-  var asking = false, again = false, lastRead = held("delivery-program") + "\n" + held("program-lines");
+  var asking = false, again = false, lastRead = held("delivery-program") + "\n" + held("program-lines") + "\n" + held("delivery-machine");
   function reread() {
     if (typeof fetch !== "function" || !location || !/^https?:$/.test(location.protocol)) { return; }
     if (asking) { again = true; return; }
@@ -1059,7 +1075,8 @@
       if (!text) { return; }
       var found = /<script type="application\/json" id="delivery-program">([^<]*)<\/script>/.exec(text);
       var lines = /<script type="application\/json" id="program-lines">([^<]*)<\/script>/.exec(text);
-      var read = (found ? found[1] : "") + "\n" + (lines ? lines[1] : "");
+      var machine = /<script type="application\/json" id="delivery-machine">([^<]*)<\/script>/.exec(text);
+      var read = (found ? found[1] : "") + "\n" + (lines ? lines[1] : "") + "\n" + (machine ? machine[1] : "");
       // A member heard from again, with nothing it says changed, moves only the hub's last update.
       var heard = /<script type="application\/json" id="program-heard">([^<]*)<\/script>/.exec(text);
       try { heard = heard ? JSON.parse(heard[1]) : null; } catch (error) { heard = null; }
@@ -1070,7 +1087,8 @@
       if (!doc) { return; }
       var drawn = {};
       try { drawn = lines ? JSON.parse(lines[1]) : {}; } catch (error) { drawn = {}; }
-      shown = { doc: doc, lines: isObject(drawn) ? drawn : {}, heard: heard };
+      try { machine = machine ? JSON.parse(machine[1]) : null; } catch (error) { machine = null; }
+      shown = { doc: doc, lines: isObject(drawn) ? drawn : {}, heard: heard, machine: machine };
       app.setAttribute("data-source", "live");
       page.redraw(draw, "push");
     }).then(done, done);
@@ -1078,10 +1096,10 @@
   // On the hosted hub the viewer hands the page each new cut, as the blocks it seeded the page with.
   var hosted = globalThis.deliveryProgramHosted;
   if (hosted && typeof hosted.subscribe === "function") {
-    hosted.subscribe(function (doc, lines) {
+    hosted.subscribe(function (doc, lines, machine) {
       var read = readable(doc);
       if (!read) { return; }
-      shown = { doc: read, lines: isObject(lines) ? lines : {} };
+      shown = { doc: read, lines: isObject(lines) ? lines : {}, machine: machine };
       app.setAttribute("data-source", "hosted");
       page.redraw(draw, "push");
     });

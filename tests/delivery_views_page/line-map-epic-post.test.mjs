@@ -253,7 +253,7 @@ test("the stylesheet: every new stroke is --edge, dashed and dotted differ, and 
   expect(declaration(rule(".line-merge"), "top")).toBe("var(--merge-top)");
   const phone = CSS.slice(CSS.indexOf("@media (max-width: 640px)"));
   expect(declaration(rule(".lines-track", phone), "min-width")).toBe("calc(116px + var(--merge-width) + var(--most, 1) * 46px)");
-  expect(declaration(rule(".line", phone), "grid-template-columns")).toBe("104px minmax(0, 1fr)");
+  expect(declaration(rule(".line", phone), "grid-template-columns")).toBe("104px minmax(0, 1fr) calc(var(--merge-width) - 12px)");
   for (const body of [track, rule(".lines-track", phone)]) for (const literal of ["176px", "420px", "292px"]) expect(body).not.toContain(literal);
   for (const body of [declaration(track, "padding-top"), declaration(rule(".line-merge"), "top")]) expect(body).not.toContain("16px");
   const lines = rule(".lines");

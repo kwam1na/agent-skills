@@ -175,6 +175,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/assets/history.js",
             "skills/delivery-views/assets/line-map.css",
             "skills/delivery-views/assets/line-map.js",
+            "skills/delivery-views/assets/machine.js",
             "skills/delivery-views/assets/page.js",
             "skills/delivery-views/assets/preview.css",
             "skills/delivery-views/assets/preview.html",
