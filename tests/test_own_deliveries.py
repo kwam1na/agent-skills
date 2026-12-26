@@ -97,7 +97,11 @@ HOSTED_READS = {
                                 "scripts/cut-release.py"),
 }
 # The catalogue checks that list the files they need, and so run with only those in a delivery with an integration step.
-LISTED_CHECKS = ("tests.test_run_delivery",)
+LISTED_CHECKS = ("tests.test_merge_queue", "tests.test_run_delivery", "tests.test_run_delivery_supervisor")
+# The other checks that usually take over 100 seconds, which docs/own-deliveries.md says why have no list.
+SLOW_UNLISTED = ("hosted.browser", "tests.test_collab_two_machines", "tests.test_delivery_views_page",
+                 "tests.test_host_exposure", "tests.test_qualification", "tests.test_run_delivery_pr_review",
+                 "tests.test_run_delivery_pr_review_gates", "tests.test_run_delivery_tracker")
 # Files that moved the base under a finished run of tests.test_run_delivery, by whether that run could have stood.
 MOVES_IT_NEVER_READ = (".agents/deliveries/V26-4285.json", "tests/test_workflow_observation.py")
 MOVES_IT_READS = ("scripts/run-tests.py", "tests/test_run_delivery.py")
@@ -1052,7 +1056,7 @@ class ListedChecks(unittest.TestCase):
         cls.queue = _generation_module("own_merge_queue", QUEUE)
         cls.tracked = _git(ROOT, "ls-files", "-z").split("\0")[:-1]
 
-    def test_the_slowest_check_lists_its_files_and_runs_in_full_health(self) -> None:
+    def test_the_slowest_checks_list_their_files_and_run_in_full_health(self) -> None:
         listed = _listed(self.binding)
         self.assertEqual(tuple(sorted(listed)), LISTED_CHECKS)
         self.assertEqual([name for name, entry in listed.items() if entry.get("inFullHealth") is not True], [])
@@ -1074,11 +1078,26 @@ class ListedChecks(unittest.TestCase):
         moved = lambda paths: [path for path in paths if self.queue.matches_any(path, files)]
         self.assertEqual(moved(MOVES_IT_NEVER_READ), [])
         self.assertEqual(moved(MOVES_IT_READS), list(MOVES_IT_READS))
-        # Nor does another delivery's setup, plan or review, or a test module it doesn't import.
-        self.assertEqual(moved([".agents/deliveries/V26-9999.json", "docs/plans/another/plan.md",
-                                "docs/plans/another/plan.lane-brief.md", "tests/test_brand_new.py", "docs/own-deliveries.md",
-                                "docs/solutions/another/note.md", "scripts/release_channel.py",
-                                "hosted/delivery-viewer/src/index.ts"]), [])
+
+    def test_no_list_holds_what_nearly_every_merge_moves(self) -> None:
+        # Another delivery's setup, plan or review, a learning note, or a test module the check doesn't import.
+        others = [".agents/deliveries/V26-9999.json", "docs/plans/another/plan.md", "docs/plans/another/plan.lane-brief.md",
+                  "docs/solutions/another/note.md", "docs/own-deliveries.md", "tests/test_brand_new.py",
+                  "scripts/release_channel.py", "hosted/delivery-viewer/src/index.ts"]
+        for name, entry in _listed(self.binding).items():
+            with self.subTest(name):
+                own = f"{name.replace('.', '/')}.py"
+                needed = [own, "scripts/run-tests.py", "skills/run-delivery/scripts/run_delivery.py"]
+                self.assertEqual([path for path in [*others, *needed] if self.queue.matches_any(path, entry["files"])], needed)
+
+    def test_each_slow_check_without_a_list_has_its_reason_in_the_docs(self) -> None:
+        section = _section("Checks", "Later deliveries")
+        said = section[section.index("Each other check that usually takes over 100 seconds"):
+                       section.index("A test that comes to need another file")]
+        for name in SLOW_UNLISTED:
+            with self.subTest(name):
+                self.assertIn(f"`{name}`", said)
+                self.assertNotIn(name, _listed(self.binding))
 
     def test_a_listed_pattern_that_matches_no_file_is_printed(self) -> None:
         # A list may name a file before the change that adds it lands, so this only says so, for whoever runs it.
@@ -1130,8 +1149,9 @@ class ListedChecks(unittest.TestCase):
 
     def test_the_docs_say_how_to_extend_a_list_and_what_a_missing_file_looks_like(self) -> None:
         section = _section("Checks", "Later deliveries")
-        for phrase in ("`tests.test_run_delivery` lists the files it needs",
-                       "`tests.test_run_delivery ran with only the files it lists`",
+        for phrase in ("`tests.test_run_delivery`, `tests.test_run_delivery_supervisor` and `tests.test_merge_queue` "
+                       "list the files they need",
+                       "`<id> ran with only the files it lists`",
                        "`Its output names <path>, which its list leaves out.`",
                        "Add the path to the entry's `files` on the delivery's base",
                        "`.venv/bin/python -B -m unittest tests.test_own_deliveries.ListedChecks` prints",
