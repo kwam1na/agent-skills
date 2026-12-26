@@ -82,6 +82,34 @@ test("a part changed twice shows the latest, with the change before it when open
   expect(rows[0].querySelector(".dc-by").textContent).toBe("Oct 30 · in the story");
 });
 
+test("only calls made after the change follow it, rows keep the plan's order, and another year is said", async () => {
+  const before = call(1, { text: "Kept as it was.", why: "No need yet.", decides: [6], outcome: "settled", by: "lead" }, { at: "2025-12-24T06:00:00Z" });
+  const seven = call(2, { text: "Halved by a third.", why: "Enough.", decides: [7], outcome: "changed", by: "operator" }, { at: "2025-12-25T06:00:00Z" });
+  const loose = call(4, { text: "Looked again.", why: "Asked.", decides: [6], by: "lead" });
+  const [{ app }] = await shown(delivery([before, seven, { ...REPLAY, id: 3, at: minute(5) }, loose]));
+  expect(texts(app, "#plan .dc-name")).toEqual(["Decision 6 · The replay", "Decision 7 · The halving"]);
+  expect(texts(app, "#plan .dc-day")).toEqual(["Oct 30", "Dec 25, 2025"]);
+  expect(texts(app.querySelector("#plan-changed-d6"), ".dc-then")).toEqual(["Looked again. Asked."]);
+  // A call that gives no outcome doesn't take the last one's away; alone, it says only that a call was made.
+  expect(app.querySelector("#plan-decision-6 .pd-tag").textContent).toBe("Changed · Oct 30");
+  const [alone] = await shown(delivery([loose]));
+  expect(alone.app.querySelector("#plan-decision-6 .pd-tag").textContent).toBe("Call made · Oct 30");
+});
+
+test("superseding the section that kept decisions marks its row before the lead has made any of them", async () => {
+  const [{ app }] = await shown(delivery([HANDOFFS]));
+  expect(app.querySelector("#plan .plan-changed summary .dc-kept-dot").textContent).toBe("One of your calls went to the lead.");
+  expect(app.querySelector("#plan .plan-kept")).toBeNull();
+});
+
+test("a plan still under review shows no calls and nothing changed, since nobody approved it", async () => {
+  const { document, plan } = delivery();
+  const preview = { plan: "docs/plans/fx.md", commit: "a".repeat(40), approval: "agents-only", layout: "delivery", decisions: ["One.", "Two."] };
+  const [{ app }] = await shown({ document, plan: { ...plan, preview } });
+  expect(app.querySelector("#plan .plan-kept, #plan .plan-changed, #plan .pu-superseded, #plan .pd-tag, #plan .pf-called")).toBeNull();
+  expect(texts(app, `${FOLD} .pd-head`)).toEqual(["One.", "Two."]);
+});
+
 test("every plan decision shows after approval with the plan's own number, where it stands, its rule and its calls", async () => {
   const [{ app }] = await shown(delivery());
   const fold = app.querySelector(FOLD);
@@ -164,6 +192,15 @@ test("a call's link shows its entry in the story, past a depth or filter that hi
   const beat = gone.app.querySelector('#happened [data-beat][tabindex="-1"]');
   expect(beat.textContent).toContain("Only this machine's archives were read.");
   expect(gone.app.querySelector('#happened [data-tab="all"]').getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a call told inside a setback is shown at the depth that tells it", async () => {
+  const blocked = { id: 1, at: minute(5), kind: "blocker.recorded", lane: "lane-1", subject: "A", data: { text: "The other machine is offline." } };
+  const inside = { ...REPLAY, id: 2, subject: "A", because: [1] };
+  const [, headlines, gone] = await shown(delivery([blocked, inside]), [{ click: '#happened [data-depth="headline"]' }, { click: "#plan-decision-6 .dc-story" }]);
+  expect(texts(headlines.app, "#happened [data-beat]").some((words) => words.includes("Only this machine's archives"))).toBe(false);
+  expect(gone.app.querySelector('#happened [data-beat][tabindex="-1"]').textContent).toContain("Only this machine's archives were read.");
+  expect(gone.app.querySelector('#happened [data-depth="story"]').getAttribute("aria-pressed")).toBe("true");
 });
 
 test("a superseded story and finish line say so where they stand, with the day and the way to what changed", async () => {

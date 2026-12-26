@@ -5195,16 +5195,16 @@
     return box;
   }
 
-  /** The calls made on the plan since it was approved, oldest first: each decision.recorded that names a plan decision
-   * it acts on, or a `## ` or `### ` heading it supersedes. Any other decision, a tool's routine one among them, is the
-   * story's alone. A call attaches by those facts, never by its words. */
+  /** Every decision.recorded, oldest first, with the plan decisions it acts on and the `## ` or `### ` headings it
+   * supersedes. It attaches to the plan by those facts alone, never by its words, so one that names neither, as a tool's
+   * routine decision does, shows nowhere in the chapter. */
   function planCalls(doc) {
     return entriesOf(doc).filter(function (entry) { return entry.kind === "decision.recorded"; }).map(function (entry) {
       return { id: entry.id, at: entry.at, subject: text(entry.subject), text: text(entry.data.text), why: text(entry.data.why),
         by: text(entry.data.by), outcome: text(entry.data.outcome),
-        decides: list(entry.data.decides).filter(function (n, i, all) { return typeof n === "number" && all.indexOf(n) === i; }),
+        decides: list(entry.data.decides).filter(function (n) { return typeof n === "number"; }),
         supersedes: list(entry.data.supersedes).map(text).filter(Boolean) };
-    }).filter(function (call) { return call.decides.length || call.supersedes.length; });
+    });
   }
   /**
    * What the plan chapter shows of the plan's decisions: `decisions`, each with the calls on it; `rows`, a row for each
