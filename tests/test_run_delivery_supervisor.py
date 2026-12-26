@@ -9614,6 +9614,65 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         # A supervisor that stops serving writes no record back: not even the word that it isn't running.
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
 
+    # Imported once in the supervisor, by a pass's last step (the card), so it raises in the middle of the first
+    # pass: having removed the install it runs from first, when REMOVES says so. lead-init imports it too, before
+    # it starts the supervisor, and is left alone; there it stands in for nothing.
+    PASS_RAISES = """\
+import shutil, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    if REMOVES:
+        shutil.rmtree(Path(__file__).resolve().parents[3])
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def raising_pass(self, removes: bool) -> tuple[Fixture, dict, Path, Path, str]:
+        """A supervisor of its own install whose first pass raises in its last step, having removed that install
+        first when `removes` says so: the case, its lock as recorded, the install, the planted module and what it
+        replaced."""
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        original = planted.read_text()
+        planted.write_text(f"REMOVES = {removes}\n" + self.PASS_RAISES)
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertIn("the pass raised mid-way", self.supervisor_log(fx))
+        return fx, recorded, generation, planted, original
+
+    def test_a_pass_that_raises_once_its_install_is_removed_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against a supervisor whose pass raised because its install went under it, before lose() saw the
+        # loss: its view, which no supervisor can adopt from a removed install, outlived it.
+        fx, recorded, generation, _, _ = self.raising_pass(removes=True)
+        self.assertFalse(generation.exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        # Stopped and reaped before the supervisor exits, so it is gone at once.
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
+        # Guards against stopping a view on any raised pass: with its install still there, the next supervisor
+        # adopts it, as after any crash.
+        fx, recorded, generation, planted, original = self.raising_pass(removes=False)
+        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
+        self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
+        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
+        planted.write_text(original)
+        code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
+        self.assertEqual(code, 0, out)
+        resumed = lock_of(fx)
+        self.addCleanup(stop_pids, [f"{resumed['pid']} recorded"])
+        self.addCleanup(stop_and_wait, fx)
+        self.assertNotEqual(resumed["pid"], recorded["pid"])
+        supervisor_log_with(fx, f"adopted the live view (pid {view})")
+
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
