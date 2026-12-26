@@ -275,6 +275,15 @@ a service built from the release that carries previews: an older one draws its
 approval line as approved, beside the "Plan preview (agent review only)"
 headline. Redeploy the service from that release before publishing previews.
 
+A cut also carries the approved plan's decisions, what each superseded part of it
+said, and each call made on them. A service deployed before the release that
+carries them still takes the cut and its page keeps following the delivery: its
+plan chapter only lacks the decisions, and names a superseded part by its journal
+number. Redeploy it when you want them shown. On a shared delivery, update every
+machine to that release together: one still on an older release can't read the
+newer plan, so its local page shows "The plan couldn't be read" in place of the
+plan chapter until it is updated.
+
 ## How a hosted page loads
 
 A viewer redeployed from a release that carries these mechanics draws a hub or

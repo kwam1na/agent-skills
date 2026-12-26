@@ -610,7 +610,9 @@ class LeadPlanChangeTests(unittest.TestCase):
         code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Finish   line", "--supersedes",
                             "S1 (FX-2). Thing one (AC1). Regex `/api/one$`", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        entry = json.loads(journal.read_text().splitlines()[-1])
+        # The plan is rebuilt after it, so a later entry may follow, and the chapter has what each heading said at once.
+        self.assertRegex(out, r"(?m)^plan: ")
+        entry = [entry for entry in map(json.loads, journal.read_text().splitlines()) if entry["kind"] == "decision.recorded"][-1]
         self.assertEqual((entry["kind"], entry["data"]),
                          ("decision.recorded", {"text": "T", "why": "W", "supersedes": [
                              "Finish line", "S1 (FX-2). Thing one (AC1). Regex `/api/one$`"]}))

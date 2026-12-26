@@ -266,6 +266,30 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "planDecisions": {
+      "description": "The decisions of the delivery's plan a call acts on, each by the number the plan gives it.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "decisionOutcome": {
+      "description": "What a call did to the plan decisions it acts on: settled as the plan said, changed, not met, or widened.",
+      "enum": [
+        "settled",
+        "changed",
+        "not-met",
+        "widened"
+      ]
+    },
+    "decider": {
+      "description": "Who made a call: the lead, or the operator.",
+      "enum": [
+        "lead",
+        "operator"
+      ]
+    },
     "compoundingOutcome": {
       "description": "What the delivery's compound-learning decision was: a learning preserved, none needed, or the decision skipped at a lead-close.",
       "enum": [
@@ -3579,6 +3603,22 @@
         },
         "supersedes": {
           "type": "names",
+          "optional": true
+        },
+        "decides": {
+          "type": "planDecisions",
+          "optional": true
+        },
+        "titles": {
+          "type": "names",
+          "optional": true
+        },
+        "outcome": {
+          "type": "decisionOutcome",
+          "optional": true
+        },
+        "by": {
+          "type": "decider",
           "optional": true
         }
       },

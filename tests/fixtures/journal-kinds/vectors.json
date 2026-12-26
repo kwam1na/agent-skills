@@ -2861,6 +2861,22 @@
       "line": "The release check replaced it."
     },
     {
+      "kind": "decision.recorded",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Accept the halving at 38 checks",
+        "why": "Only step (c) gets under 30.",
+        "decides": [
+          7
+        ],
+        "outcome": "not-met",
+        "by": "lead"
+      },
+      "head": "Accept the halving at 38 checks",
+      "line": "Only step (c) gets under 30."
+    },
+    {
       "kind": "story.held",
       "lane": null,
       "subject": "APP-13",
