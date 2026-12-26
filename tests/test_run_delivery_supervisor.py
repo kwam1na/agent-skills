@@ -5542,6 +5542,93 @@ class SupervisorPassTests(unittest.TestCase):
         return self.once(fx)["closeHeldBy"]
 
 
+# One pass of the real supervisor, in its own interpreter, counted: every child it starts and every `git` among them, by
+# subcommand; each parse of the record's state and journal, validated or not; and each read of the binding and of the
+# full-health log. Prints the counts as one JSON object. argv: the generation's run-delivery scripts folder.
+PASS_COUNTS = r"""
+import collections, json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+flow.CFG = c = flow.Config(Path.cwd(), "FX-1")
+counts = collections.Counter()
+record, state_file = c.state.resolve(), (c.state / "state.json")
+def on_record(directory):
+    return Path(directory).resolve() == record
+for tool in (flow.state_reader(c.release / flow.STATE_TOOL), flow._validator(c.release)):
+    for name, counter in (("read_state", "state parses"), ("read_journal", "journal parses")):
+        def counted(directory, *args, _read=getattr(tool, name), _counter=counter, **kwargs):
+            counts[_counter] += on_record(directory)
+            return _read(directory, *args, **kwargs)
+        setattr(tool, name, counted)
+json_object = flow.json_object
+def counted_object(path):
+    counts["state parses"] += Path(path) == state_file
+    return json_object(path)
+flow.json_object = counted_object
+supervisor = flow.Supervisor(c, once=True)
+def hook(event, args):
+    if event == "subprocess.Popen":
+        argv = [str(arg) for arg in (args[1] or [])]
+        counts["children"] += 1
+        if argv and os.path.basename(argv[0]) == "git":
+            counts["git"] += 1
+            counts["git " + argv[1]] += 1
+    elif event == "open" and isinstance(args[0], (str, bytes)) and str(args[1] or "r").startswith("r"):
+        counts["binding reads"] += os.fsdecode(args[0]).endswith("/.agents/orchestration.json")
+        counts["full-health log reads"] += os.fsdecode(args[0]).endswith(".full-health.jsonl")
+sys.addaudithook(hook)
+supervisor.one_pass(len(flow.read_log("supervisor", c.delivery)) + 1)
+print(json.dumps({name: number for name, number in sorted(counts.items()) if number}))
+"""
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PassReadsTests(unittest.TestCase):
+    """What a supervisor pass reads, counted on a record that hasn't changed since the pass before."""
+
+    run_quietly = True
+
+    # One pass over the merged fixture, at the base this story started from.
+    AT_BASE = {"binding reads": 8, "children": 20, "full-health log reads": 4, "git": 16, "git fetch": 4,
+               "git ls-remote": 1, "git ls-tree": 1, "git merge-base": 1, "git rev-parse": 9, "journal parses": 13,
+               "state parses": 24}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+
+    def merged(self) -> Fixture:
+        """FX-2 handed off, accepted, merged and cleaned up by a pass, and one pass more: built once, see `kept_fixture`."""
+        return kept_fixture(self, self.build_merged)
+
+    def build_merged(self) -> Fixture:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        supervised(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        hand_off(fx, "FX-2", "lane-1")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        for _ in range(2):
+            code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+            self.assertEqual(code, 0, out)
+        self.assertEqual([e["subject"] for e in kinds(fx, "cleanup.done")], ["FX-2"])
+        return fx
+
+    def counted(self, fx: Fixture) -> dict:
+        done = sh(sys.executable, "-B", "-c", PASS_COUNTS, fx.release / "skills/run-delivery/scripts", cwd=fx.main,
+                  env=fx.env)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_a_pass_over_an_unchanged_record_is_counted(self) -> None:
+        self.assertEqual(self.counted(self.merged()), self.AT_BASE)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class LaneRunSeatTests(partitions.SharedFixture):
     """On a shared record a lane's run names the seat it runs on, and only that seat ends it once it is killed."""
