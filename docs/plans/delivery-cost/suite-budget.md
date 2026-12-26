@@ -13,7 +13,7 @@ status: draft
 ## Goal
 
 The full suite passes in 3,000s on Olorin with nothing else running, under a budget of 3,300s, and a story's hand-off
-shows what it adds. No test loses an assertion. This is epic 6 of the delivery-cost program
+shows what it adds. No assertion is lost without a line saying where it went. This is epic 6 of the delivery-cost program
 (`docs/plans/delivery-cost/plan.md`) and answers epic V26-4302.
 
 The operator confirmed both numbers on 2026-12-26.
@@ -41,7 +41,7 @@ The six heaviest modules hold 9,547 of the baseline's 15,858 unit-seconds. Run o
 | The same start with a prebuilt bytecode folder too | 78 ms, 68 ms and 49 ms |
 | `delivery_state.py` started by a tool | 627 for 414 tool commands in two classes, about 14% of those commands' time |
 | `tests.test_merge_queue.CheckVisibilityTests` | 7,425 child processes in 67 tests, 185s of 255s |
-| `rev-parse` in that class | 2,041 calls from `tree`, `rev` and `checkout` |
+| Repeated questions in that class whose answer can't change | 292 of 6,564 git calls, 5.6s of 283s, counted by a reviewer |
 
 Three facts behind them:
 
@@ -51,43 +51,61 @@ Three facts behind them:
 - The queue profile's counter missed the queue's own git calls, which it reads through a selector. The class above was
   counted again at `run_process`.
 
+The other 130 modules, and the class fixtures, hold about 6,300 of the baseline's unit-seconds. Nobody has profiled them
+for this plan.
+
 ## What the stories can save
 
 | Story | Estimate, unit-seconds | Rests on |
 | --- | --- | --- |
-| S2, cheaper starts | 400 to 600 | about 40 ms on 6,528 starts, and one compile per suite, not per unit |
+| S2, cheaper starts | 250 to 400 | about 40 ms on 6,528 starts, and one compile of a tool per suite rather than per unit |
 | S3 and S4, shared set-up | 700 to 1,100 | a third to a half of the 1,933s |
-| S5, fewer queue git calls | 300 to 500 | `rev-parse` and `worktree` calls that repeat an answer |
-| S6, state calls inside the tool | 400 to 700 | the 14% above, less what must stay a process |
-| Total | 1,800 to 2,900 | |
+| S5, state calls inside the tool | 300 to 500 | the 14% above, less the calls that must stay a process |
+| Overlap | -100 to -200 | a set-up that no longer runs saves no start and no state call |
+| Total | 1,150 to 1,800 | |
 
-**That doesn't reach the 3,600 needed.** S1 measures again on Olorin at a main that holds epic 2, and S7 is the
-checkpoint: if the stories' measured savings don't reach the target, the lead brings the operator the gap and the choices before anything else is cut. The
-target isn't met by dropping assertions or by raising a limit.
+**That is about half of the 3,600 needed.** So S1 comes first and is a gate, not a formality. It measures again on
+Olorin, profiles what this plan hasn't, and restates this table. If the upper end still misses the target, the lead
+brings the operator the gap before tier 2 starts. The operator then adds the work S1 found, changes the target, or says
+to go on knowing it is expected to miss. After each tier merges, the whole suite's unit-seconds are compared with the
+target again. The target isn't met by dropping assertions or by raising a limit.
 
 ## Decisions recorded here
 
 1. **Unit-seconds decide a story, wall time decides the epic.** Each story records its modules' unit-seconds at its base
    and at its head, on one machine, in one session, with `run-tests.py --workers 4 --timings`. Only the last run, on
    Olorin with nothing else running, is held to the target.
-2. **An assertion moves only with its name.** A test that is merged, renamed or removed is listed in
-   `docs/plans/delivery-cost/suite-budget.moved.json` with the test that now holds its assertion, or the behaviour that
-   was removed. S1 adds the test that reads the list against the baseline's `discoveredTests`: an id missing from the
-   suite and from the list fails, and so does a listed target that doesn't exist.
+2. **An id or an assertion leaves only through a list.** `docs/plans/delivery-cost/suite-budget.moved.json` names each id
+   or assertion this epic removes, renames, changes or moves into a shared set-up, with where it is now, or the behaviour
+   that was removed. S1 adds the two checks that read it:
+   - **Ids.** Every id in the baseline's `discoveredTests` or in S1's own run is in the suite or in the list. An entry
+     whose id is still in the suite, or whose target doesn't exist, is refused.
+   - **Assertions.** A script reads the test modules at a base and a head, and compares each function's assertion calls,
+     the tests' and their helpers', by their text. Each difference is in the list or the script fails. A story whose
+     comparison is empty says so. Reviewers read each listed target and confirm it holds the assertion.
 3. **A shared set-up is restored, never reused as it was left.** Classes share through `kept_fixture()`, which copies the
    built folder back for each case. Each converted class passes in order, reversed and shuffled with three recorded seeds.
    A class that checks the set-up commands themselves keeps running them.
-4. **Bytecode never lands beside a skill or in a checkout.** The runner builds one temporary folder for a run and removes
-   it at the end. It holds the standard library's bytecode too: with only the repository's, starts got slower, because
-   Python looks for its own library there as well. A changed source is compiled afresh, by the check Python already makes.
-   A test that starts a tool plainly on purpose, to check a real start, keeps doing so.
-5. **The queue keeps an answer only when it can't change.** `<commit>^{tree}` for a full commit id is kept for one run.
-   A ref, `HEAD` or a worktree list is read each time, as epic 2's decisions 1 and 2 say.
+4. **Kept code is found by its source's content.** The runner makes one temporary folder for a run and removes it at the
+   end. It serves every unit:
+   - Repository code is kept under the sha256 of its source, as `tests/cached_main.py` does for a started script today,
+     and that now covers the modules the script imports. A same-size edit with the same modification time is still seen,
+     which Python's own check would miss.
+   - Each unit installs its release at a new path, and today's key holds the path. The kept code drops it, and the loaded
+     code takes the name of the file it was loaded for, so a traceback still names its own path.
+   - The standard library's bytecode is found as today. Pointing Python at a new bytecode folder without it made starts
+     slower.
+5. **The proof that a tool leaves no bytecode stays real.** The kept code goes only through `tests/cached_main.py`, never
+   through a `PYTHONPYCACHEPREFIX` that a tool inherits. With that variable set, a tool that lost its own guard would
+   write into the folder rather than beside itself, and the tests that check it would pass. A test that starts a tool
+   plainly on purpose keeps doing so.
 6. **A tool calls the state module it has loaded only where a process adds nothing.** A call that relies on its own
    process, for its lock, its exit code, its timeout or its writer's identity, stays one. S6 lists each call it moves and
    what that call's process gave it.
-7. **The hand-off reports, and refuses nothing.** It gives the count and summed seconds of the test ids the story adds,
-   from the lane's own timed run, and says "not measured" when there is none.
+7. **The hand-off reports, and refuses nothing.** The lane names a `--timings` file from its own run. The tool takes the
+   ids that file ran and the ids at the story's base, and the lead's check adds one note to `handoff.checked`: how many
+   ids the story adds and their summed seconds, or "not measured". The record and the views already show those notes, so
+   no record shape changes.
 8. **No limit rises.** `wallSeconds` and its ceiling in `tests/test_suite_budget.py` go from 3,900 to 3,300 in the
    last change, after a run on Olorin passes inside 3,000s. `serialSeconds`, `unitSeconds` and `serial` don't change.
 
@@ -95,51 +113,66 @@ target isn't met by dropping assertions or by raising a limit.
 
 - More than four workers, a faster machine, or splitting units: none removes work.
 - Removing a behaviour's only test.
+- Keeping git answers in the queue. What can't change is about 2% of that class's time, near 50 unit-seconds for the
+  module, and a stale answer there could merge the wrong thing.
 - Fewer supervisor passes in the product, or a shorter pass interval.
 - Windows, and the node and WebKit lanes.
 
 ## Docs response
 
 Required. `AGENTS.md` takes the new budget wording, and the solution note on suite time takes the bytecode folder and what
-sharing saved. S2, S6 and S7 carry them.
+sharing saved. S2 corrects that note, S5 the run-delivery page, and S6 the rest.
 
 ## Finish line
 
 1. At the release commit the full suite passes on Olorin with nothing else running, in at most 3,000s, with
    `wallSeconds` at 3,300 and no limit raised.
-2. That run holds every id in the baseline's `discoveredTests`, with no new skip, apart from the ids in decision 2's
-   list.
+2. That run holds every id in the baseline's `discoveredTests` and in S1's run, apart from the ids in decision 2's list,
+   and skips only the two tests the baseline skipped. Decision 2's assertion comparison passes from the epic's base to
+   that commit.
 3. A second full suite passes on Olorin while another occupies the machine, apart from the units `tests/suite-budget.json`
    lists as `serial`. Its time isn't held to the budget.
 4. Every converted class passes in order, reversed and shuffled.
-5. A hand-off from a story that adds tests shows how many and their seconds, in the lead's record and in the views.
+5. A hand-off from a story that adds tests shows how many and their seconds, in the lead's record and on the line map.
 6. Each story's record holds its unit-seconds at the base and at the head.
 
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | S1, S2 | `scripts/run-tests.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py` |
+| 1 | 1 | S1, S2 | `scripts/run-tests.py`, `scripts/compare-test-assertions.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py`, `tests/test_compare_test_assertions.py` |
 | 2 | 2 | S3 | `tests/test_run_delivery.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_pr_review.py` |
 | 2 | 3 | S4 | `tests/test_run_delivery_supervisor.py` |
-| 2 | 1 | S5 | `skills/orchestrate-work/scripts/merge_queue.py`, `tests/test_merge_queue.py` |
-| 3 | 2 | S6 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
-| 4 | 1 | S7 | `tests/suite-budget.json`, `AGENTS.md` |
+| 3 | 2 | S5 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
+| 4 | 1 | S6 | `tests/suite-budget.json`, `AGENTS.md` |
 
-S1, S3 and S4 only edit tests and records. S2 edits the runner, and S5 and S6 edit product scripts.
+Only S5 edits a product script, and it refreshes `provenance.lock.json`. The new test module is catalogued in
+`.agents/orchestration.json` and `tests/test_own_deliveries.py`, which S1 owns for that line. A change S4 needs in
+`kept_fixture()` or `stop_supervisors()` goes through lane 2, whose file holds them.
 
 ## Stories
 
-### S1. Measure again after epic 2, and hold the baseline's test ids
+### S1. Measure again, find the missing savings, and guard the tests
 
-Lane 1, tier 1, not blocked. Characterization-first. Files: `tests/test_suite_budget.py`,
-`docs/plans/delivery-cost/baseline/` and `docs/plans/delivery-cost/suite-budget.moved.json`.
+Lane 1, tier 1, not blocked. Characterization-first. Files: `scripts/compare-test-assertions.py`,
+`tests/test_compare_test_assertions.py`, `tests/test_suite_budget.py`, `.agents/orchestration.json`,
+`tests/test_own_deliveries.py`, `docs/plans/delivery-cost/baseline/`, `docs/plans/delivery-cost/suite-budget.md` and
+`docs/plans/delivery-cost/suite-budget.moved.json`.
+
+Decisions 1 and 2.
 
 Done when:
 
-- an idle full suite on Olorin, at a main that holds epic 2, is recorded beside the baseline with its unit-seconds by
-  module, and the table of estimates above is checked against it;
-- a test fails when a baseline id is missing from the suite and from the list, and when a listed target doesn't exist;
+- an idle full suite on Olorin, at a main that holds epic 2, is checked in beside the baseline with its ids, its skips
+  and its unit-seconds by module;
+- the 130 modules this plan didn't profile, and the merge-queue tests' own set-up, are profiled, and each saving found is
+  a line with its estimate and evidence;
+- the table of estimates is restated from that run with the overlap taken out, and if its upper end misses the target,
+  the operator has answered before tier 2 starts;
+- removing an id that only the new run holds fails the id check, and so does a listed target that doesn't exist and an
+  entry whose id is still there;
+- deleting an assertion from a test that keeps its id fails the assertion check, and so does moving one into a helper
+  without listing it;
 - the ids already renamed or removed since `66059cfc` are listed, each with where its assertion went.
 
 ### S2. Start the tools without compiling them again
@@ -147,15 +180,19 @@ Done when:
 Lane 1, tier 1, after S1. Test-first. Files: `scripts/run-tests.py`, `tests/__init__.py`, `tests/cached_main.py`,
 `tests/test_run_tests.py` and `docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
 
-Decision 4.
+Decisions 4 and 5.
 
 Done when:
 
-- one folder of bytecode and kept code serves every unit of a run, and it is gone after a pass, a failure and an
-  interrupt;
-- a run leaves no `__pycache__` under `skills/`, `scripts/` or `tests/`;
-- a source changed during a run is compiled afresh by the next start;
-- two suites running at once don't share or remove each other's folder;
+- two units, each with its own installed release of the same source, run one after the other, and the second compiles
+  neither the tool nor a module it imports;
+- each release's traceback names its own path;
+- a same-length edit with the file's modification time put back is seen by the next start, for the started script and
+  for a module it imports;
+- the folder is gone after a pass, a failure and an interrupt, and two suites at once neither share nor remove each
+  other's;
+- every test that checks a tool leaves no bytecode is listed, and each fails, run through the runner, when that tool's
+  own guard is removed;
 - a single module run without the runner still passes;
 - the unit-seconds at the base and the head are recorded.
 
@@ -170,8 +207,9 @@ Decision 3. The classes that build most and share nothing come first: `LaneComma
 
 Done when:
 
-- each converted class builds a set-up once for each set of settings, and every test keeps its id and assertions;
-- each passes in order, reversed and shuffled;
+- each converted class builds a set-up once for each set of settings;
+- decision 2's id and assertion checks pass, and the story's record holds their output, an empty one included;
+- each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds;
 - a case that changes its delivery leaves nothing for the next one, shown by a case that breaks its fixture on purpose;
 - a class left unconverted is named with the reason;
 - the unit-seconds at the base and the head are recorded.
@@ -186,85 +224,81 @@ Decision 3, for the supervisor's classes: `HandOffNamesChecksTests`, `RegionOwne
 Done when:
 
 - S3's conditions hold for this module;
-- no supervisor, queue or view started by one case is running when the next one's fixture is restored;
+- planted cases each leave a supervisor, a queue and a live view running. Each is seen running before the next restore,
+  and is gone by its recorded pid before the folder is copied back;
+- that check finds processes by the case's folder, as `case_processes` does, not by the locks the cleanup reads, and
+  removing the stop makes it fail;
 - no wait is shortened to save time, since epic 1 set each on a condition.
 
-### S5. Ask git once for what can't change in a queue run
-
-Lane 1, tier 2, after S2. Characterization-first. Files: `skills/orchestrate-work/scripts/merge_queue.py` and
-`tests/test_merge_queue.py`.
-
-Decision 5.
-
-Done when:
-
-- a test counts one candidate's git calls by command, with the numbers at the base recorded, and the head's are lower;
-- a commit's tree is asked for once in a run, and a ref moved between two reads is seen by the second;
-- a checkout added or removed by another process mid-run is seen by the next worktree read;
-- every existing queue test passes unchanged.
-
-### S6. Read and write state inside the tool, and show what a story's tests add
+### S5. Read and write state inside the tool, and show what a story's tests add
 
 Lane 2, tier 3, after S3. Characterization-first for the calls, test-first for the hand-off. Files:
-`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` and `tests/test_run_delivery.py`.
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py` and
+`tests/test_orchestration_render.py`.
 
 Decisions 6 and 7.
 
 Done when:
 
-- the state-tool processes one `lead-init`, one `handoff` and one `lead-accept` start are counted at the base and are
-  fewer at the head;
+- the state-tool processes that one `lead-init`, one `handoff` and one `lead-accept` start are counted at the base, and
+  the head's counts are the base's less the calls decision 6 lists;
 - each moved call is listed with what its process gave it, and a refusal, a stale version and a held lock read the same to
   the caller as before;
-- a hand-off with a timed run shows the ids it adds and their seconds, and one without says "not measured";
+- a test reads the added count and seconds, and "not measured", from the lead's record and from the rendered line map;
 - an adopter that times nothing sees no new failure and no new step.
 
-### S7. Judge the target, then lower the budget
+### S6. Judge the target, then lower the budget
 
-Lane 1, tier 4, after S4, S5 and S6. Sensor-only. Files: `tests/suite-budget.json`, `tests/test_suite_budget.py` and
-`AGENTS.md`.
+Lane 1, tier 4, after S4 and S5. Sensor-only. Files: `tests/suite-budget.json`, `tests/test_suite_budget.py`,
+`AGENTS.md` and `docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
 
 Done when:
 
-- an idle full suite on Olorin at the integration head is recorded;
+- an idle full suite on Olorin at the integration head is recorded, its skips are the baseline's two, and decision 2's
+  checks pass from the epic's base;
+- a second full suite at that head passes on Olorin while another occupies the machine, apart from the `serial` units,
+  and the load and any failure are recorded;
 - inside 3,000s, `wallSeconds` and its ceiling go to 3,300 in this change;
 - over 3,000s, nothing is lowered: the lead records the gap and the heaviest remaining classes, and asks the operator.
 
 ## Shared resources
 
-- **Olorin, idle.** S1 and S7 need it with nothing else running, each for about an hour. Finish line 3 needs it once
-  more. No lane runs a timed suite there on its own.
-- **`tests/test_run_delivery.py`** is S3's until it merges, then S6's.
+- **Olorin.** S1 and S6 need it with nothing else running, each for about an hour. S6 needs it again, busy, for finish
+  line 3. No lane runs a timed suite there on its own.
+- **`tests/test_run_delivery.py`** is S3's until it merges, then S5's.
 
 ## Record shape and release
 
-S6 may add an optional field to a hand-off's evidence. If it does, the release goes out as a candidate first. Nothing else
-changes a record, binding or journal shape.
+No record, binding or journal shape changes: decision 7 uses notes the hand-off check already has. S5 changes the
+run-delivery runtime, so the release still goes out as a candidate first, as `AGENTS.md` says.
 
 ## Sensors
 
-- S1: `tests.test_suite_budget`.
-- S2: `tests.test_run_tests`, `tests.test_suite_budget`, and `scripts/cut-release.py` after a run, which fails if bytecode
-  is left under `skills/`.
-- S3: the three modules it edits, in order, reversed and shuffled.
+- S1: `tests.test_suite_budget`, `tests.test_compare_test_assertions` and `tests.test_own_deliveries`.
+- S2: `tests.test_run_tests`, `tests.test_suite_budget`, `tests.test_update_provenance`, `tests.test_orchestration_state`
+  and `tests.test_delivery_views_history`, the last three for their bytecode checks.
+- S3: the three modules it edits, in order, reversed and shuffled, and `scripts/compare-test-assertions.py`.
 - S4: `tests.test_run_delivery_supervisor`, the same way.
-- S5: `tests.test_merge_queue` and `tests.test_orchestration_state`.
-- S6: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor` and `tests.test_collab_colead_runtime`.
+- S5: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_collab_colead_runtime` and
+  `tests.test_orchestration_render`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
-- The integration candidate: the full suite on Olorin.
+- The integration candidate: the full suite on Olorin twice, once idle and once on a busy machine.
 
 ## Approval handoffs
 
 1. The operator approves this plan once its lenses align.
-2. The operator decides at S7 if the target isn't reached.
-3. The operator approves the release that carries it.
+2. The operator decides after S1, before tier 2 starts, if the restated estimates miss the target.
+3. The operator decides at S6 if the target isn't reached.
+4. The operator approves the release that carries it.
 
 ## Risks
 
-- **The target may be out of reach.** The estimates fall short by 700 to 1,800 unit-seconds.
-  S1 and S7 exist so that is known early and decided by the operator.
+- **The target may be out of reach.** The estimates cover about half of what is needed. S1 is where that is settled,
+  before most of the work is spent.
 - **A shared set-up can hide a fault.** A case could pass on what another left behind. Restoring the folder for each case
   and running shuffled are the guards.
-- **A stale answer in the queue could merge the wrong thing.** Decision 5 keeps only what a commit id fixes.
-- **Kept bytecode could hide a changed source.** Decision 4 keeps Python's own check of the source, and S2 tests it.
-- **New tests eat the saving.** S6 shows each story's addition, and the lead weighs it at acceptance.
+- **Kept code could hide a changed source.** Decision 4 finds it by content, and S2 tests the edit Python's own check
+  would miss.
+- **Comparing assertions by text is strict.** A renamed variable reads as a change and has to be listed. That is cheaper
+  than missing a dropped one.
+- **New tests eat the saving.** S5 shows each story's addition, and the lead weighs it at acceptance.
