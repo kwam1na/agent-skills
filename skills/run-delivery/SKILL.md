@@ -466,7 +466,9 @@ A member from another repository, whose row names that repository, is read from 
 `program-view` asks the page's `/current` for its cut's digest, reads `/snapshots/<digest>`, checks it against that
 digest, and keeps its record, journal and "Needs you" list in `members/<KEY>/` beside `program.json`, read as an archive
 is. A page that can't be read is said as a warning, never failing the command, and the line keeps the copy from its last
-read, or stays plan-side without one. The hub's watcher reads each such page again when it takes the program's forge
+read, or stays plan-side without one. Every page is asked for under one client name, `delivery-hub/1`, the same on every
+machine. A line standing on that copy, or on its member's card, says so with the reason and the time those facts are
+from, until the page is read again. The hub's watcher reads each such page again when it takes the program's forge
 snapshot, at most every 5 minutes; the local page shows the copy as last read. Its hosted page opens from its line, on
 the local hub and the hosted one.
 
@@ -508,7 +510,8 @@ with `unsupported_renderer`, so redeploy the hosted viewer before applying a rel
 
 The program session listens with `program-wait --plan <program plan>`, which wakes once for each new item of the hub's
 attention: an operator's item, a lead's item the supervisor marked overdue at the operator's level, a lead not
-listening, or a member whose hosted page has fallen behind. Each wake runs the binding's `program.notify` once, when
+listening, or a member whose hosted page has fallen behind, or couldn't be read and whose line's facts are over an hour
+old. Each wake runs the binding's `program.notify` once, when
 it is set, with the new items (references/config.md). `program-wake` prints the wakes not yet read. A viewer deployed
 before the `page` mark refuses a hub cut that carries one, so redeploy the hosted viewer before applying a release that
 marks pages.

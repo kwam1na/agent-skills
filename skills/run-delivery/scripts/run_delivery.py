@@ -65,6 +65,7 @@ import fnmatch
 import gc
 import glob
 import hashlib
+import http.client
 import importlib.util
 import inspect
 import io
@@ -86,6 +87,7 @@ import time
 import traceback
 import types
 import typing
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -11591,6 +11593,13 @@ HOSTED_CURRENT_BYTES = 4096
 HOSTED_CUT_BYTES = 16 * 1024 * 1024
 # When a hosted copy's page last confirmed the cut the hub read, kept beside the copy, as the state sheet reads it.
 HOSTED_CURRENT = "hosted-current.json"
+# The client name every read of a hosted page gives: the service in front of one refuses Python's default name. It is
+# the same on every machine and says nothing of who reads, from where, or for which repository.
+HOSTED_CLIENT = "delivery-hub/1"
+
+
+class HostedAnswer(ValueError):
+    """A hosted page that answered, but not with a cut the hub can take; its words are this file's own."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -11599,16 +11608,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def hosted_read(url: str, limit: int) -> bytes:
-    """A hosted page's answer, at most `limit` bytes, with no redirect, cookie or credential; raises on anything
-    else."""
+    """A hosted page's answer, at most `limit` bytes, asked for as HOSTED_CLIENT, with no redirect, cookie or
+    credential; raises on anything else."""
     opener = urllib.request.build_opener(_NoRedirect)
-    request = urllib.request.Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache",
+                                                   "User-Agent": HOSTED_CLIENT})
     with opener.open(request, timeout=HOSTED_SECONDS) as answer:
         if answer.status != 200:
-            raise ValueError(f"answered {answer.status}")
+            raise HostedAnswer(f"answered {answer.status}")
         body = answer.read(limit + 1)
     if len(body) > limit:
-        raise ValueError(f"answered more than {limit} bytes")
+        raise HostedAnswer(f"answered more than {limit} bytes")
     return body
 
 
@@ -11619,35 +11629,58 @@ def hosted_cut(page: str) -> tuple[dict, int | None]:
     current = json.loads(hosted_read(f"{page}/current", HOSTED_CURRENT_BYTES))
     digest = current.get("digest") if isinstance(current, dict) else None
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
-        raise ValueError("named no digest")
+        raise HostedAnswer("named no digest")
     body = hosted_read(f"{page}/snapshots/{digest}", HOSTED_CUT_BYTES)
     if hashlib.sha256(body).hexdigest() != digest:
-        raise ValueError("served a cut that isn't the digest it named")
+        raise HostedAnswer("served a cut that isn't the digest it named")
     cut = json.loads(body)
     document = cut.get("document") if isinstance(cut, dict) else None
     if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
             or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
-        raise ValueError("served no delivery cut")
+        raise HostedAnswer("served no delivery cut")
     confirmed = current.get("sourceConfirmedAt")
     return cut, confirmed if type(confirmed) is int and confirmed > 0 else None
 
 
-def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tuple[dict | None, str | None]:
+def unread_reason(error: Exception) -> str:
+    """Why a hosted page couldn't be read, in words for a warning and its row: the status it answered with, that it
+    didn't answer in time or couldn't be reached, or what was wrong with its answer. Its row is published, so it is a
+    status number or one of these words, never an error's own text, which can name an address, a host or a path."""
+    if isinstance(error, urllib.error.HTTPError):
+        error.close()
+        return f"answered {error.code}"
+    if isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError):
+        return f"no answer in {HOSTED_SECONDS} seconds"
+    if isinstance(error, (OSError, http.client.HTTPException)):
+        return "it couldn't be reached"
+    if isinstance(error, (json.JSONDecodeError, UnicodeError, RecursionError)):
+        return "answered with no JSON"
+    return str(error) if isinstance(error, HostedAnswer) else "it couldn't be read"
+
+
+def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True,
+                   standing: str | None = None) -> tuple[dict | None, str | None]:
     """A member from another repository, from the hosted page its row links: its copy in the hub's folder, made fresh
     from the page when `fetch`, with when the page's viewer last confirmed the cut (`hosted-current.json`), and a
     warning when the page couldn't be read. A copy kept from an earlier read stands while the page can't be read, with
-    its confirmation as it was; with none, the member isn't found."""
+    its confirmation as it was; with none, the member isn't found, and `standing` says what its line does instead. A
+    line that stands on a copy or a card keeps why its page couldn't be read beside it (`unread` in the same file),
+    for each reader of the folder to say, until the page is read again."""
     folder = hub / HOSTED_MEMBERS / key
     warning = None
     if fetch and not OFFLINE:
         try:
             cut, confirmed = hosted_cut(page)
-        except (OSError, ValueError, UnicodeError, RecursionError) as error:
-            said = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) \
-                else type(error).__name__
+        except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+            said = unread_reason(error)
             kept = (folder / "state.json").is_file()
-            warning = (f"{key}'s hosted page couldn't be read ({said[:200]}), so its line "
-                       + ("keeps what it last read" if kept else "stays plan-side"))
+            warning = (f"{key}'s hosted page couldn't be read ({said}), so its line "
+                       + ("keeps what it last read" if kept else standing or "stays plan-side"))
+            if kept or standing:
+                held = load_json_quietly(folder / HOSTED_CURRENT)
+                folder.mkdir(parents=True, exist_ok=True)
+                replace_file(folder / HOSTED_CURRENT, json.dumps(
+                    {**(held if isinstance(held, dict) else {}), "unread": said}, indent=2) + "\n")
         else:
             document = cut["document"]
             journal = [entry for entry in document.get("journal", []) if isinstance(entry, dict)]
@@ -11679,6 +11712,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
 CARD_REFS = "refs/agent-skills/cards"
 PEER_CARD_REFS = "refs/agent-skills-peers/cards"
 CARD_FILE = "card.json"
+ON_CARD = "stands on its card"  # what a line does while its card's page can't be read and no copy of it is held
 CARD_IDENTITY = {"GIT_AUTHOR_NAME": "run-delivery", "GIT_AUTHOR_EMAIL": "run-delivery@agent-skills.invalid",
                  "GIT_COMMITTER_NAME": "run-delivery", "GIT_COMMITTER_EMAIL": "run-delivery@agent-skills.invalid"}
 CARD_SECONDS = 60
@@ -12001,7 +12035,7 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
     folder.mkdir(parents=True, exist_ok=True)
     replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
     if card["phase"] != "planning" and card["page"]:
-        _, said = program_hosted(hub, key, card["page"], fetch=fetch)
+        _, said = program_hosted(hub, key, card["page"], fetch=fetch, standing=ON_CARD)
         warning = warning or said
     return {"source": "card", "phase": card["phase"], "page": card["page"], "path": str(folder)}, warning
 
@@ -12019,7 +12053,8 @@ def placed(template: str, name: str) -> list[tuple[str, Path]]:
     return found
 
 
-def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True) -> list[dict]:
+def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True,
+                   warn=lambda warning: None) -> list[dict]:
     """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
     page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
     checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
@@ -12027,7 +12062,8 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
     A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
     link, to their rows: a record, archive or card claiming another program for a key a row names, or a plan one links,
     is returned flagged `foreign`, with that row and its `program`, and flagged `gone` too when no program plan is at
-    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim. `warn` hears
+    of each claiming card whose page couldn't be read."""
     model = program_model(c)
 
     def elsewhere(found: dict, program: str) -> None:
@@ -12099,7 +12135,9 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         folder.mkdir(parents=True, exist_ok=True)
         replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
         if card["phase"] != "planning" and card["page"]:
-            program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch)
+            _, said = program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch, standing=ON_CARD)
+            if said:
+                warn(said)
         claims.append({**found, "path": str(folder)})
         if card["key"]:
             keys.add(card["key"])
@@ -12124,7 +12162,8 @@ def program_facts(model, found: dict) -> dict | None:
         if (folder / "state.json").is_file():
             return model.program_state.folder_facts(folder, live=False, copied=True)
         card = load_json_quietly(folder / CARD_FILE)
-        return model.program_state.card_facts(card, datetime.datetime.now(datetime.timezone.utc)) if card else None
+        return model.program_state.card_facts(card, datetime.datetime.now(datetime.timezone.utc),
+                                              model.program_state.unread(folder)) if card else None
     return model.program_state.folder_facts(Path(found["path"]), live=found["source"] == "record",
                                             copied=found["source"] == "hosted")
 
@@ -12245,24 +12284,33 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
         before = None
 
     problems: list[dict] = []
+    warned: set[str] = set()
+
+    def warn(warning: str) -> None:
+        # A member's card is read as a claim and again for its row: what failed both times is said once. A claim's
+        # failed read is no membership problem: a pass that doesn't fetch wouldn't meet it, and the two would alternate.
+        # Its line's page mark says it on every pass.
+        if warning not in warned:
+            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warned.add(warning)
 
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
         if warning:
-            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warn(warning)
             problems.append({"key": key, "cause": warning})
         return found
 
     def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
         found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
         if warning:
-            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            warn(warning)
             problems.append({"key": key, "cause": warning})
         return found
     try:
         rows = {name: row["row"] for row in reversed(model.program_rows(plan, text))
                 for name in (row["plan"], row["key"]) if name}
-        claims = program_claims(c, hub, plan, rows, fetch=fetch)
+        claims = program_claims(c, hub, plan, rows, fetch=fetch, warn=warn)
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member,
                                                                  card=lambda: card(key, member, None)),
@@ -12576,12 +12624,16 @@ MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page i
               "unfound": "Not seen yet", "unlisted": "Not in the program's Epics table"}
 
 
-def attention_tokens(doc: dict) -> dict[str, list[dict]]:
+def attention_tokens(doc: dict, now: float | None = None, grace: float = 0) -> dict[str, list[dict]]:
     """The hub's attention by token `row@kind@since@level`, the wait's key, each holding every item under it, {row, key,
     what, since, waitingOn, token} and the need's journal `entry` when it names one: every need of its attention list,
     once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at the operator's
     level, else `operator`), and each line's `listener`, `page`, `unfound` and `unlisted` marks, at `mark`, which wait
-    on the lead, each followed by its why. Two needs under one token stay two items, told apart by `entry`. Pure."""
+    on the lead, each followed by its why. Two needs under one token stay two items, told apart by `entry`. A page
+    that couldn't be read is a mark item only once the facts its line stands on are over `grace` seconds old at `now`,
+    so one failed read doesn't wake the program: the wait gives the state sheet's STALE_SECONDS, when a copy's items go
+    too."""
+    now = time.time() if now is None else now
     keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
     attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
     found: dict[str, list[dict]] = {}
@@ -12597,10 +12649,16 @@ def attention_tokens(doc: dict) -> dict[str, list[dict]]:
         for mark in line.get("marks") or [] if isinstance(line, dict) else []:
             if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
                 continue
-            why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
+            words, reason = MARK_WORDS[mark["kind"]], mark.get("why") if isinstance(mark.get("why"), str) else None
+            if mark["kind"] == "page" and (unread := re.match(r"unread-(?:card|copy): (.*)", reason or "")):
+                at = stamp_seconds(mark.get("since"))
+                if at is not None and now - at <= grace:
+                    continue
+                words, reason = "Its hosted page couldn't be read", unread.group(1)
+            why = f" ({reason})" if reason is not None else ""
             token = f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark"
             found.setdefault(token, []).append({"row": line["row"], "key": line.get("key"),
-                                                "what": MARK_WORDS[mark["kind"]] + why, "since": mark.get("since"),
+                                                "what": words + why, "since": mark.get("since"),
                                                 "waitingOn": "lead", "token": token})
     return found
 
@@ -12646,11 +12704,12 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
     hub = hub_folder(c, plan)
     hub.mkdir(parents=True, exist_ok=True)
     refresh = refresh or (lambda: program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)[0])
+    grace = program_model(c).program_state.STALE_SECONDS
     started = clock()
     seen = set((load_json_quietly(hub / PROGRAM_SEEN) or {}).get("seen") or [])
     while True:
         doc = refresh()
-        tokens = attention_tokens(doc)
+        tokens = attention_tokens(doc, clock(), grace)
         new = [item for token, items in tokens.items() if token not in seen for item in items]
         wake = None
         if new:
