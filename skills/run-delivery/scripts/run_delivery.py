@@ -1820,9 +1820,12 @@ def state_reader(script: Path):
     read. A tool that doesn't load, or lacks what a read takes, as another release's may, is run as a command instead,
     which says what is wrong with it."""
     key = str(script)
-    if key not in STATE_READERS and same_module_file(sys.modules.get("delivery_state"), script):
+    validator = sys.modules.get("delivery_state")
+    if key not in STATE_READERS and same_module_file(validator, script) and all(
+            callable(getattr(validator, wanted, None)) for wanted in STATE_READER_NAMES):
         # The validator already loaded this very file: one load serves both, as it is compiled from source each time.
-        STATE_READERS[key] = sys.modules["delivery_state"]
+        # One that lacks what a read takes is still run as a command.
+        STATE_READERS[key] = validator
     if key not in STATE_READERS:
         name = f"delivery_state_reader_{hashlib.sha256(key.encode()).hexdigest()[:12]}"
         tool = None

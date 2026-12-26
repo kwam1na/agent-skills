@@ -5648,6 +5648,11 @@ class PassReadsKeptTests(unittest.TestCase):
         self.reads.roles("seat roles", lambda: worked.append(2))
         self.assertEqual(worked, [1, 2])
 
+    def test_a_kept_record_s_publication_is_worked_out_again_from_the_files_beside_it(self) -> None:
+        self.assertFalse(self.reads.record()["publication"]["recoveryPending"])
+        (self.record / delivery_state.RECOVERY_FILE).write_text("{}\n")
+        self.assertTrue(self.reads.record()["publication"]["recoveryPending"])
+
     def test_the_base_head_is_read_again_after_a_child_that_may_move_it_and_at_each_step(self) -> None:
         repo = self.tmp / "repo"
         repo.mkdir()
@@ -5666,12 +5671,13 @@ class PassReadsKeptTests(unittest.TestCase):
         def counted(argv, cwd=None, **kwargs):
             rev_parses.append(argv[1]) if argv[:2] == ["git", "rev-parse"] else None
             return run(argv, cwd=repo if cwd is None else cwd, **kwargs)
-        with mock.patch.object(self.rd, "run", counted):
+        with mock.patch.object(self.rd, "PASS_READS", self.reads), mock.patch.object(self.rd, "run", counted):
             self.assertEqual(self.reads.base_head(), first)
+            sh("git", "update-ref", "refs/remotes/origin/main", second, cwd=repo)  # moved by another process
             self.rd.run(["git", "rev-parse", "HEAD"])  # a read: the head stands
             self.assertEqual(self.reads.base_head(), first)
             self.assertEqual(rev_parses, ["rev-parse", "rev-parse"])
-        with mock.patch.object(self.rd, "PASS_READS", self.reads), mock.patch.object(self.rd, "run", counted):
+            sh("git", "update-ref", "refs/remotes/origin/main", first, cwd=repo)
             self.rd.run(["git", "update-ref", "refs/remotes/origin/main", second])
             self.assertEqual(self.reads.base_head(), second)
             sh("git", "update-ref", "refs/remotes/origin/main", first, cwd=repo)  # moved by another process
@@ -5700,6 +5706,18 @@ class PassReadsKeptTests(unittest.TestCase):
         other.parent.mkdir()
         shutil.copy(scripts / "delivery_state.py", other)
         self.assertIsNot(again.state_reader(other), validator)
+        # A validator loaded first that lacks what a read takes doesn't serve a read: the read runs the command.
+        sys.modules.pop("delivery_state")
+        release = self.tmp / "lacking"
+        lacking = release / "skills/orchestrate-work/scripts"
+        lacking.mkdir(parents=True)
+        source = (scripts / "delivery_state.py").read_text(encoding="utf-8")
+        (lacking / "delivery_state.py").write_text(source.replace("def publication(", "def publication_renamed("),
+                                                    encoding="utf-8")
+        shutil.copy(scripts / "journal_words.py", lacking / "journal_words.py")
+        third = loaded_run_delivery(self, "run_delivery_pass_reads_lacking")
+        self.assertFalse(hasattr(third._validator(release), "publication"))
+        self.assertIsNone(third.state_reader(lacking / "delivery_state.py"))
 
     def test_a_launched_full_health_run_has_its_log_and_the_base_head_read_again(self) -> None:
         log = self.c.flow_log / "FX-1.full-health.jsonl"
@@ -5945,6 +5963,31 @@ class PassReadsTests(unittest.TestCase):
         self.assertEqual([item for item in last["needsYou"] if item.get("kind") == "healthFailed"], [], last["needsYou"])
         # The pass after it reads the same head, where no run has failed, and starts one there.
         self.assertIn(head[:10], self.once(fx)["fullHealth"])
+
+    def test_a_remote_branch_kept_while_its_request_is_open_is_deleted_once_it_closes(self) -> None:
+        fx = self.merged()
+        m = fx.main
+        settings = m / ".agents/run-delivery.json"
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "cleanup": {"deleteRemoteBranches": True}},
+                                       indent=2))
+        commit(m, "FX-1: clean up remote branches")
+        forge = fx.tmp / "forge.json"
+        prs = json.loads(forge.read_text())
+        url = next(u for u, pr in prs.items() if pr["source"] == "feature/FX-2")
+        prs[url]["state"] = "open"
+        forge.write_text(json.dumps(prs))
+        remote = lambda: sh("git", "ls-remote", "--heads", "origin", "feature/FX-2", cwd=m).stdout.strip()
+        self.assertTrue(remote())
+        # A story that was cleaned is looked at again while the repository deletes remote branches: its request open,
+        # its branch stays, and nothing new is journalled.
+        self.once(fx)
+        self.assertTrue(remote())
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 1)
+        prs[url]["state"] = "merged"
+        forge.write_text(json.dumps(prs))
+        self.once(fx)
+        self.assertFalse(remote())
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 2)
 
     def test_a_pass_over_an_unchanged_record_is_counted(self) -> None:
         fx = self.merged()
