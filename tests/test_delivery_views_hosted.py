@@ -1097,6 +1097,23 @@ class CollectionTests(unittest.TestCase):
         # Only the pass that first cut it parses it, as the viewer receives it.
         self.assertEqual({when for when,text in parsed if (text.encode() if isinstance(text,str) else bytes(text))==cut}-first,set())
 
+    def test_a_held_cut_dropped_by_a_failed_confirmation_read_leaves_the_publisher_holding_no_bytes(self):
+        """A confirmation whose reads fail drops the held cut and is collected in full; the publisher lets go of the
+        held bytes with it, so a watcher keeps no copy of a cut it no longer holds."""
+        publishers=[];real=hosted.moving_reads;clock=lambda:hosted.time.monotonic()
+        class Recording(hosted.Publisher):
+            def __init__(self,*args,**kwargs):super().__init__(*args,**kwargs);publishers.append(self)
+        started=[]
+        def failing(*args,**kwargs):
+            if not started:started.append(clock())
+            if clock()-started[0]>=15:raise OSError('unreadable')
+            return real(*args,**kwargs)
+        sent,collected,_=self.confirmations({},mock.patch.object(hosted,'Publisher',Recording),
+                                            mock.patch.object(hosted,'moving_reads',side_effect=failing))
+        self.assertEqual([name for name,_ in sent],['confirm']*2)
+        self.assertEqual(len(collected),2)
+        self.assertTrue(publishers);self.assertEqual([publisher.encoded for publisher in publishers],[None]*len(publishers))
+
     def machine(self):
         """A machine ledger of this test's own, its pressure fixed, holding a claim of this delivery in this repository and
         one of another's."""
