@@ -784,11 +784,19 @@ class QueueHandoverTests(unittest.TestCase):
             # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
             giving = threading.Thread(target=give, daemon=True)
             giving.start()
+            # A give waiting on the run doesn't hold its lock, so it is no give yet: the run is what holds it, for as
+            # long as the give waits.
+            deadline = time.monotonic() + 10
+            while giving.is_alive() and time.monotonic() < deadline:
+                self.assertIsNone(tool.full_health_giving(None), "a give waiting on the run was taken for one holding it")
+                time.sleep(0.02)
             giving.join(10)
             self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
             self.assertEqual(moved, [], "the give moved something while the run held its lock")
         self.assertEqual(len(raised), 1, "the give wasn't refused")
         self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if "give" in p.name), [],
+                         "a give refused before it held the lock left its record")
         tool.give_queue(None, self.tmp, "seat-b", 0.3)
         self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
         self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
@@ -811,6 +819,241 @@ class QueueHandoverTests(unittest.TestCase):
                       "nothing", out.buffer.getvalue().decode())
         seats.holds.assert_called_once_with("doc", "seat-a", "queue")
         self.assertFalse(tool.read_lock(self.lock)[0], "the start kept the run's lock")
+
+
+GIVE_IN_A_PROCESS = """\
+import importlib.util, json, sys, time
+from pathlib import Path
+script, lock, ending = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+spec = importlib.util.spec_from_file_location("run_delivery_for_a_give", script)
+tool = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = tool
+spec.loader.exec_module(tool)
+tool.full_health_lock_path = lambda c: lock
+tool.inputs_step = lambda c: None
+def hand_over(c, folder, *argv):
+    if ending == "refused":
+        raise tool.Stop("scope.refused: the seat taking it isn't admitted")
+    if ending == "killed":
+        print("giving", flush=True)
+        time.sleep(600)
+    return {}
+tool.state_tool_at = hand_over
+try:
+    tool.give_queue(None, lock.parent, "seat-b", 30)
+    print("given", flush=True)
+except tool.Stop as stopped:
+    print(f"refused: {stopped}", flush=True)
+"""
+
+
+def give_in_a_process(case: unittest.TestCase, lock: Path, ending: str) -> tuple[subprocess.Popen, str]:
+    """A queue give in a process of its own, run_delivery.py's own `give_queue` with the state tool stood in for,
+    holding fullHealth's lock at `lock`: it hands over ("given"), is refused by the state tool ("refused"), or is held
+    mid-way ("killed", which the case then kills). Returns the process and the first line it printed."""
+    script = Path(__file__).resolve().parents[1] / "skills/run-delivery/scripts/run_delivery.py"
+    proc = subprocess.Popen([sys.executable, "-B", "-c", GIVE_IN_A_PROCESS, str(script), str(lock), ending],
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    case.addCleanup(proc.stdout.close)
+    case.addCleanup(stop_and_reap, proc)
+    return proc, proc.stdout.readline().strip()
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class QueueGiveHoldsTheLockTests(unittest.TestCase):
+    """A queue give holds fullHealth's lock without writing it, so the lock still records the last run. Guards against
+    taking the give for that run: a pass naming it as running, and a stop that waits on it, then refuses or signals
+    it. The give is recorded beside the run's record, never over it, and only while it holds the lock."""
+
+    # Takes the lock within 30s or says it couldn't, so a lock something else keeps fails the case, never hangs it.
+    HOLD = ("import fcntl, sys, time\nf = open(sys.argv[1], 'a+')\nend = time.monotonic() + 30\nwhile True:\n"
+            "    try:\n        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        break\n"
+            "    except BlockingIOError:\n        if time.monotonic() > end:\n            print('not held', flush=True)\n"
+            "            sys.exit(1)\n        time.sleep(0.05)\nprint('held', flush=True)\ntime.sleep(600)")
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_for_a_give_holding_the_lock")
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.tmp / "FX-1.full-health.lock"
+        self.enterContext(mock.patch.object(self.tool, "full_health_lock_path", lambda c: self.lock))
+        self.enterContext(mock.patch.object(self.tool, "inputs_step", lambda c: None))
+
+    def last_run(self) -> tuple[subprocess.Popen, dict]:
+        """A last run's record naming a live process that leads its group, so a stop that took the give for it would
+        signal it."""
+        run = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, run)
+        record = {"pid": run.pid, "pidStarted": wait_for(lambda: self.tool.process_started(run.pid), "its start", 10),
+                  "head": "a" * 40, "startedAt": "2026-12-19T00:00:00Z", "command": run.pid,
+                  "commandStarted": self.tool.process_started(run.pid), "checkout": "/nowhere/base"}
+        self.lock.write_text(json.dumps(record))
+        return run, record
+
+    def test_during_a_give_a_pass_names_the_hand_over_and_a_stop_signals_nothing_and_says_so_at_once(self) -> None:
+        tool = self.tool
+        run, record = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        self.assertIsNone(tool.full_health_running(None), "the give was taken for the last run")
+        busy = tool.full_health_busy(None)
+        self.assertRegex(busy, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), busy)
+        signalled = []
+        started = time.monotonic()
+        with mock.patch.object(tool.os, "killpg", lambda *a: signalled.append(a)):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.stop_full_health_run(None)
+        self.assertLess(time.monotonic() - started, 1, "the stop waited on the give")
+        self.assertEqual(signalled, [])
+        self.assertIsNone(run.poll(), "the last run's process was stopped")
+        self.assertIn(f"{self.lock} is held by no fullHealth run: the queue is being handed over to seat seat-b",
+                      str(caught.exception))
+        self.assertIn("so nothing was stopped; run this again once it ends", str(caught.exception))
+        release.set()
+        giving.join(10)
+        self.assertEqual(json.loads(self.lock.read_text()), record, "the give wrote over the last run's record")
+        self.assertFalse((self.tmp / "FX-1.full-health.give").exists(), "the give left its record behind")
+        self.assertEqual(tool.full_health_busy(None), None)
+
+    def test_during_a_give_both_pass_steps_say_the_hand_over_and_name_no_run(self) -> None:
+        tool = self.tool
+        run, _ = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        c = types.SimpleNamespace(shelf=types.SimpleNamespace(json=lambda name: {"fullHealth": ["true"]}),
+                                  remote="origin", base_branch="main", delivery="FX-1")
+        # Past the busy check, a pass fetches and launches: either means it took the give for no run at all.
+        with mock.patch.object(tool, "load_state", lambda: {"journal": [{"kind": "candidate.merged"}]}), \
+                mock.patch.object(tool, "delivery_posture", lambda c: {"posture": "gate"}), \
+                mock.patch.object(tool, "plan_lock", lambda c: contextlib.nullcontext()), \
+                mock.patch.object(tool, "note_posture", lambda c, posture: None), \
+                mock.patch.object(tool, "declared_words", lambda posture: ""), \
+                mock.patch.object(tool, "reap_full_health_starts", lambda: None), \
+                mock.patch.object(tool, "git", side_effect=AssertionError("fetched")), \
+                mock.patch.object(tool, "launch_full_health", side_effect=AssertionError("launched")):
+            said = tool.post_merge_step(c)
+            stepped = tool.full_health_step(c)
+        self.assertRegex(said, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), said)
+        self.assertEqual(stepped, (False, said))
+
+    def test_during_a_give_a_close_and_a_records_replacement_refuse_naming_it(self) -> None:
+        tool = self.tool
+        self.lock.write_text(json.dumps({"pid": 4242, "pidStarted": "x", "head": "a" * 40}))
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        record, flow = self.tmp / "record", self.tmp / "flow-log"
+        record.mkdir()
+        c = types.SimpleNamespace(state=record, flow_log=flow, delivery="FX-1", root=self.tmp,
+                                  binding_path=self.tmp / ".agents/orchestration.json")
+        said = "is held by no fullHealth run: the queue is being handed over to seat seat-b"
+        with mock.patch.object(tool, "supervisor_lock_path", lambda c: self.tmp / "supervisor.lock"), \
+                mock.patch.object(tool, "stop_supervisor", lambda c: None), \
+                mock.patch.object(tool, "stop_view", lambda state: None), \
+                mock.patch.object(tool, "archive_root", lambda c: self.tmp / "archive"):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.replace_record(c)
+        self.assertIn(said, str(caught.exception))
+        self.assertTrue(record.exists(), "the record was archived past the refusal")
+        self.assertFalse((self.tmp / "archive").exists())
+        # A close stops the run while its supervisor finishes its pass: the refusal there comes through too.
+        doc = {"journal": [], "state": {"queue": [], "meta": {}}}
+        with mock.patch.object(tool, "cfg", lambda: c), mock.patch.object(tool, "git", lambda *a, **k: ""), \
+                mock.patch.object(tool, "load_state", lambda: doc), \
+                mock.patch.object(tool, "latest_close", lambda journal: {"id": 1}), \
+                mock.patch.object(tool, "decision_owed", lambda c, doc: False), \
+                mock.patch.object(tool, "ask_supervisor_to_stop",
+                                  lambda c, meanwhile=None, why="held": meanwhile() if meanwhile else None):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.lead_close(types.SimpleNamespace(without_compounding=None))
+        self.assertIn(said, str(caught.exception))
+
+    def test_the_last_runs_record_survives_a_give_that_hands_over_is_refused_or_is_killed(self) -> None:
+        tool = self.tool
+        record = {"pid": 4242, "pidStarted": "Thu Jan  1 00:00:00 2026", "head": "a" * 40,
+                  "startedAt": "2026-12-19T00:00:00Z", "command": 4243, "commandStarted": "x",
+                  "checkout": "/nowhere/base"}
+        text = json.dumps(record)
+        self.lock.write_text(text)
+        give = self.tmp / "FX-1.full-health.give"
+        for ending, said in (("given", "given"), ("refused", "refused: scope.refused: the seat taking it isn't admitted")):
+            with self.subTest(ending):
+                proc, line = give_in_a_process(self, self.lock, ending)
+                self.assertEqual(line, said)
+                self.assertEqual(proc.wait(30), 0)
+                self.assertEqual(self.lock.read_text(), text)
+                self.assertFalse(give.exists(), "the give left its record behind")
+        with self.subTest("killed"):
+            proc, line = give_in_a_process(self, self.lock, "killed")
+            try:
+                self.assertEqual(line, "giving")
+                self.assertEqual(tool.full_health_giving(None)["pid"], proc.pid)
+            finally:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+            self.assertEqual(self.lock.read_text(), text)
+            self.assertTrue(give.exists(), "a killed give can't take its record away")
+            left = give.read_text()
+            # Its lock free, a killed give isn't reported.
+            self.assertFalse(tool.read_lock(self.lock)[0])
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertIsNone(tool.full_health_busy(None))
+        with self.subTest("a record with its lock free"):
+            # Even one naming a process that runs as it started: only a give holding the lock is one.
+            give.write_text(json.dumps({"pid": os.getpid(), "pidStarted": tool.process_started(os.getpid()),
+                                        "to": "seat-b", "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            give.unlink()
+        with self.subTest("a run after it"):
+            # A real run that takes the lock after the killed give is named by a pass, and can still be stopped.
+            holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(self.lock)], stdout=subprocess.PIPE,
+                                      text=True, start_new_session=True)
+            self.addCleanup(holder.stdout.close)
+            self.addCleanup(stop_and_reap, holder)
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            # The killed give's record is still there, naming a process that no longer runs, while another holds the lock.
+            give.write_text(left)
+            self.lock.write_text(json.dumps({"pid": holder.pid, "pidStarted": tool.process_started(holder.pid),
+                                             "head": "b" * 40, "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertEqual(tool.full_health_busy(None),
+                             f"fullHealth running at bbbbbbbbbb since 2026-12-20T00:00:00Z (pid {holder.pid})")
+            with mock.patch.object(tool, "read_log", lambda *a, **k: []):
+                said = tool.stop_full_health_run(types.SimpleNamespace(delivery="FX-1"))
+            self.assertEqual(said, f"stopped the fullHealth run at bbbbbbbbbb (pid {holder.pid}); it recorded no result")
+            self.assertIsNotNone(holder.poll(), "the run wasn't stopped")
 
 
 class DeferredFindingTests(unittest.TestCase):
@@ -8840,6 +9083,28 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not self.run_lock(fx)["held"], "the killed run to let its lock go", 15)
         # Its command, in a group of its own, outlived it; the restarted run stops it before running its own.
         self.assertTrue(alive(run["command"]))
+        # A queue give after it, handed over, refused or killed mid-way, keeps the killed run's record, all that names
+        # its command and checkout; a start during a give runs nothing and names the give, not the killed run.
+        lock = fx.tmp / "flow-log/FX-1.full-health.lock"
+        text = lock.read_text()
+        for ending in ("given", "refused", "killed"):
+            with self.subTest(give=ending):
+                proc, line = give_in_a_process(self, lock, ending)
+                if ending == "killed":
+                    try:
+                        self.assertEqual(line, "giving")
+                        code, out = fx.flow("full-health-run", "--head", run["head"], "--record", self.identity(fx),
+                                            cwd=fx.main)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn("the queue is being handed over to seat seat-b since ", out)
+                        self.assertIn(f"(pid {proc.pid}); this start runs nothing", out)
+                        self.assertNotIn(f"pid {run['pid']}", out)
+                    finally:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+                self.assertEqual(lock.read_text(), text, f"a give {ending} wrote over the killed run's record")
+        give = fx.tmp / "flow-log/FX-1.full-health.give"
+        self.assertTrue(give.exists(), "the killed give left no record to clear")
         fx.env["FX_HEALTH_SECONDS"] = "2"
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -8848,6 +9113,7 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not Path(run["checkout"]).exists(), "the killed run's checkout to be removed", 30)
         wait_for(lambda: self.results(fx), "the restarted run's result", 60)
         self.assertNotIn(run["checkout"], sh("git", "worktree", "list", cwd=fx.main).stdout)
+        self.assertFalse(give.exists(), "the restarted run left the killed give's record")
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 2)
