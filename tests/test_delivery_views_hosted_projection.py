@@ -911,6 +911,8 @@ class ProjectionTests(unittest.TestCase):
         ledger.set_capacity(10, 'planted-capacity')
         story, other = [item['subject'] for name in ('queue', 'planned') for item in full_record()[0]['state'].get(name, [])][:2]
         foreign = {'repository': '/planted/path/planted-repository/.git', 'delivery': 'PLANTED-1', 'story': 'PLANTED-2'}
+        measured = views._machine_module().Measured(0, 2400, None, 'passed')
+        ledger.record_cost(own, 'run', 'planted-planted-own-label', measured)
         for label, slots, names in (
                 ('planted-forced', 5, {**foreign, 'now_why': 'planted-reason'}),
                 ('planted-own-label', 4, {'repository': own, 'delivery': 'OWN-1', 'story': story}),
@@ -918,7 +920,7 @@ class ProjectionTests(unittest.TestCase):
                 # The queue's own turn, waiting, with a story this record doesn't hold beside two it does.
                 ('planted-ahead', 6, {**foreign, 'exclusive': True}),
                 ('planted-turn', 3, {'repository': own, 'delivery': 'Ours', 'stories': [other, 'PLANTED-4', story]}),
-                ('planted-suite', 2, {'repository': own, 'delivery': 'Ours'})):
+                ('planted-suite', 2, {'repository': own, 'delivery': 'Ours', 'exclusive': True})):
             at[0] += 60
             self.addCleanup(ledger.request('run', f'planted-{label}', label=label, slots=slots, **names).release)
         local = render.read_machine_block(state)
@@ -930,6 +932,11 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(cut['machine'], expected)
         self.assertEqual([claim.get('stories') for claim in expected['running'] + expected['waiting']],
                          [None, [story], None, None, [other, story], []])
+        self.assertEqual(([claim.get('usualSeconds') for claim in expected['running']], [claim.get('exclusive') for claim in expected['waiting']]),
+                         ([None, 2400, None], [None, False, True]))
+        # Another's run that has the machine to itself takes all of it, which is all that is said of it.
+        whole = {**local, 'used': 1, 'running': [{**local['running'][0], 'slots': 1, 'exclusive': True}]}
+        self.assertEqual([(value['running'], value['used']) for value in [project_full(machine=whole)['machine']]], [([{'slots': 10}], 10)])
         # The hub's cut: its members' own claims by the stories its lines draw, and the same nothing of anyone else's.
         hub = json.loads(ProgramProjectionTests.FIXTURE.read_text())
         doc = ProgramProjectionTests().doc()
@@ -941,8 +948,10 @@ class ProjectionTests(unittest.TestCase):
             Draft202012Validator(schema).validate(value)
             said = json.dumps(value)
             self.assertNotIn('planted', said.lower())
-            for private in (str(os.getpid()), '4171235', own, str(root), 'readAt', 'OWN-1'):
+            for private in ('4171235', own, str(root), 'readAt', 'OWN-1'):
                 self.assertNotIn(private, said)
+            # A fingerprint or a time may hold the same digits.
+            self.assertNotRegex(said, rf'(?<![0-9a-f.]){os.getpid()}(?![0-9a-f])')
         # Whatever else a claim may come to hold, the receiver refuses it.
         for name, more in (('label', 'x'), ('delivery', 'x'), ('repository', 'x'), ('pid', 1), ('startedAt', '2026-10-30T11:00:00Z')):
             wrong = {**expected, 'running': [{'slots': 5, name: more}]}
@@ -977,6 +986,9 @@ class ProjectionTests(unittest.TestCase):
         self.assertIn('machine', cut())
         doc['journal'].append({'id': 9003, 'at': '2026-10-30T12:00:00Z', 'kind': 'delivery.closed', 'lane': None, 'subject': None, 'data': {}})
         self.assertNotIn('machine', cut())
+        # Work after the close reopens it, as the page and the watcher read it.
+        doc['journal'].append({'id': 9004, 'at': '2026-10-30T13:00:00Z', 'kind': 'lane.assigned', 'lane': 'lane-1', 'subject': None, 'data': {}})
+        self.assertIn('machine', cut())
         program = ProgramProjectionTests().doc()
         fingerprints = set()
         for machine in (None, busy, {**busy, 'load': 2.3}, {**busy, 'load': 7}):

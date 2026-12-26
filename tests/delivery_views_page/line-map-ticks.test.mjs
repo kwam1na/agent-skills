@@ -314,17 +314,19 @@ test("lane rows stand in lane-number order, then lanes with no number, each name
   const held = (subject, lane, stage, extra = {}) => item(subject, stage, { lane, ...extra });
   // Lane 2 hands off first, and lane-10 is named before lane-3.
   const queue = [held("B1", "lane-2", "merged", { order: 1 }), held("T1", "lane-10", "merged", { order: 2 }), held("A1", "lane-1", "queued", { order: 3 })];
-  const planned = [held("K1", "lane-backend", "building"), held("C1", "lane-3", "building"), held("D1", "lane-docs", "building")];
+  // Lanes with no number stand as the record lists its lanes, whichever of them hands off first and whatever the alphabet
+  // says; one the record doesn't list comes last.
+  const planned = [held("X1", "lane-aside", "building"), held("K1", "lane-backend", "building"), held("C1", "lane-3", "building"), held("D1", "lane-docs", "building")];
   const doc = record({ queue, planned, meta: { trackerParent: KEY } });
-  doc.state.lanes = [["lane-10", "Reports"], ["lane-backend", "Backend work"], ["lane-2", "Views"], ["lane-1", "Queue"], ["lane-3", "Records"], ["lane-docs", ""]]
+  doc.state.lanes = [["lane-10", "Reports"], ["lane-docs", ""], ["lane-2", "Views"], ["lane-backend", "Backend work"], ["lane-1", "Queue"], ["lane-3", "Records"], ["lane-docs", ""]]
     .map(([id, title]) => ({ id, title, focus: "", state: "working", waitingOn: null, since: null }));
   const [{ app }] = await openPage(pageWithRuns(doc, {}, { config: CONFIG }), { now: NOW });
   const rows = [...app.querySelectorAll("#line .line")];
   expect(rows.map((row) => row.querySelector(".name b").textContent))
-    .toEqual(["Lane 1 · Queue", "Lane 2 · Views", "Lane 3 · Records", "Lane 10 · Reports", "Backend work", "Docs lane"]);
+    .toEqual(["Lane 1 · Queue", "Lane 2 · Views", "Lane 3 · Records", "Lane 10 · Reports", "Docs lane", "Backend work", "Aside lane"]);
   // Each row holds its own lane's stories, in its own colour.
-  expect(rows.map((row) => row.style.getPropertyValue("--c"))).toEqual([1, 2, 3, 4].map((slot) => `var(--l${slot})`).concat(rows.slice(4).map((row) => row.style.getPropertyValue("--c"))));
-  expect(rows.map((row) => [...row.querySelectorAll(".stop-btn")].map((stop) => stop.getAttribute("data-subject")).join())).toEqual(["A1", "", "C1", "", "K1", "D1"]);
+  expect(rows.map((row) => row.style.getPropertyValue("--c"))).toEqual([1, 2, 3, 4, 5, 4, 2].map((slot) => `var(--l${slot})`));
+  expect(rows.map((row) => [...row.querySelectorAll(".stop-btn")].map((stop) => stop.getAttribute("data-subject")).join())).toEqual(["A1", "", "C1", "", "D1", "K1", "X1"]);
   // The main line's ticks keep the merge order, and each lights the row its lane now has.
   const ticks = [...app.querySelectorAll("#line .mg-tick")];
   expect(ticks.slice(0, 3).map((tick) => tick.getAttribute("data-subject"))).toEqual(["B1", "T1", "A1"]);

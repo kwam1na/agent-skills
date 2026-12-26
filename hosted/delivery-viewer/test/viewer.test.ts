@@ -1025,7 +1025,7 @@ describe("the hosted page draws what the local page draws", () => {
       expect(said("#machine .mc-claim .mc-owner")).toEqual(["5 slots", "this delivery · 4 slots", "1 slot"]);
       expect(said("#machine .mc-title")).toEqual(["Another run", "B and A", "This delivery's run"]);
       expect(said("#machine .mc-pressure")[0]).toMatch(/Load 26 on 10 cores.*Swap 21 GB/);
-      expect(said(".person .mc-chip").map((words) => words!.split(" · ").at(-1))).toEqual(["no expected end", "with B"]);
+      expect(said(".person .mc-chip").map((words) => words!.split(" · ").at(-1))).toEqual(["usually 40m", "with B"]);
       // A push that changes the machine alone redraws it, and one with none takes the panel and the chips away.
       served = await revision(2, busy({ ...hostedMachine, used: 9, running: hostedMachine.running.slice(0, 2), waiting: [] }));
       await store.poll();

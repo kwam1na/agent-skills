@@ -765,7 +765,8 @@ none.
 opens to "Why it's waiting": the slots its step needs, what holds the room and for
 how long, and what is ahead of it. The place is the ledger's order, so a run short
 enough to end first may still go before it, and the reason says so. A story whose
-claims are running says what they hold, "Holding 7 of 10 slots · no expected end".
+claims are running says what they hold, "Holding 7 of 10 slots · no expected end",
+or "Holding the whole machine".
 Only a live claim made by this repository and this delivery gives a chip: one that
 records no repository, or names another delivery, gives none.
 
@@ -780,7 +781,7 @@ nothing.
 `machine`: the slots taken and their number, the load, cores and swap, and each
 claim in order. This delivery's claims, or on the hub its members', keep their
 story keys, slots and times. Any other claim is its slots alone, which the page
-calls "Another run": no label, reason, delivery, story, repository, machine name,
+calls "Another run", and all the slots for one that has the machine to itself: no label, reason, delivery, story, repository, machine name,
 process id or path of it is published, and neither are the overrides or the
 limits. Load is published to a whole number and swap to the nearest half
 gigabyte, so a machine doing the same work isn't published again. A change to the

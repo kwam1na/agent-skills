@@ -102,6 +102,12 @@ test("opened, it says what the step needs, what holds the room and for how long,
   const batch = await why(machine((block) => { Object.assign(block.waiting[0], { ours: true, stories: ["APP-15", "APP-21"] }); block.running.pop(); }));
   expect(batch.needs).toBe("It lands with APP-21, in one run that needs 2 slots, and 1 of the 10 is free. Nothing is ahead of it.");
   expect((await why(waits(null, null, { story: "APP-21" }))).needs).toBe("It needs the whole machine, with nothing else running.");
+  // A run started past the line can take more than there is, and one alone on the machine leaves none of it free.
+  expect((await why(machine((block) => { block.running[0].slots = 8; Object.assign(block.waiting[0], { ours: true, story: "APP-21" }); }))).needs).toBe("It needs 2 slots, and none of the 10 is free. Nothing is ahead of it.");
+  const alone = machine((block) => { block.running = [{ ...block.running[1], slots: 1, exclusive: true }]; Object.assign(block.waiting[0], { ours: true, story: "APP-21" }); });
+  const held = await why(alone);
+  expect([held.needs, held.holds]).toEqual(["It needs 2 slots, and one run has the whole machine to itself. Nothing is ahead of it.", ["Merge APP-25the whole machinefor 40m · usually 1h"]]);
+  expect((await why(alone, { now: later(3 * 86400) })).needs).toBe("It needed 2 slots, and one run had the whole machine to itself. Nothing was ahead of it.");
   const idle = await why(machine((block) => { block.running = []; block.waiting = [{ ...block.waiting[0], ours: true, story: "APP-21" }]; }));
   expect([idle.needs, idle.holds, idle.heads]).toEqual(["It needs 2 slots, and 10 of the 10 are free. Nothing is ahead of it.", [], []]);
 });
@@ -117,6 +123,7 @@ test("a story whose claims run says the slots they hold and when they end, on th
   // The one that ends last says when, whichever of them the ledger lists first.
   expect(await said(machine((block) => { block.running = [2, 1].map((at) => ({ ...block.running[at], ours: true, story: "APP-21" })); }))).toEqual(["Holding 4 of 10 slots · for 40m · usually 1h"]);
   expect(await said(holds({ stories: ["APP-15", "APP-21"] }))).toEqual(["Holding 6 of 10 slots · no expected end", "Holding 6 of 10 slots with APP-15 · no expected end"]);
+  expect(await said(machine((block) => { block.running = [{ ...block.running[1], slots: 1, exclusive: true, ours: true, story: "APP-21" }]; }))).toEqual(["Holding the whole machine · for 40m · usually 1h"]);
   const both = machine((block) => { Object.assign(block.running[0], { ours: true, story: "APP-21" }); Object.assign(block.waiting[0], { ours: true, story: "APP-21" }); });
   expect(await said(both)).toEqual(["Holding 6 of 10 slots · no expected end", "Waiting for the machine · 1st in line"]);
   const [shot] = await see(both);
@@ -185,6 +192,10 @@ test("the hub draws the same panel as the line map, under its lines, in Go to, a
   const list = { steps: [{ click: ".launch-button" }, { run: (window) => listed.push(words(window.document, ".launcher-title").slice(0, 3)) }] };
   await hub(withMachine(HUB(), atHub(block)), list);
   await hub(HUB(), list);
+  // Chosen, it is where the reader goes.
+  const went = [];
+  await hub(withMachine(HUB(), atHub(block)), { steps: [{ click: ".launch-button" }, { click: ".launcher-item", index: 2 }, { run: (window) => went.push(window.location.hash) }] });
+  expect(went).toEqual(["#machine"]);
   expect(listed).toEqual([["The map", "Lines", "The machine"], ["The map", "Lines"]]);
   const [complete] = await hub(withMachine(renderProgram(BOARDS.complete()), atHub(block)));
   expect(complete.app.querySelector("#machine")).toBeNull();

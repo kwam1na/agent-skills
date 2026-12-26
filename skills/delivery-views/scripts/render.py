@@ -1832,7 +1832,6 @@ def _claimants(directory: Path) -> tuple[set[str], str | None]:
     """The names a claim may give the delivery whose record is `directory`, as the lead's wait knows its own claims (its
     headline, as the merge queue names it, its key and its folder's name), and the repository it is in. No names for a
     record that can't be read."""
-    tool = state_views()._machine_module()
     text = _bounded_text(directory / "state.json", PROGRAM_RECORD_BYTES)
     try:
         state = json.loads(text) if text is not None else None
@@ -1842,7 +1841,27 @@ def _claimants(directory: Path) -> tuple[set[str], str | None]:
         return set(), None
     meta = state.get("meta") if _is_object(state.get("meta")) else {}
     return ({name for name in (meta.get("headline"), meta.get("trackerParent"), directory.name) if isinstance(name, str) and name},
-            tool.repository_identity(directory))
+            _repository(directory))
+
+
+def _repository(directory: Path) -> str | None:
+    """The repository `directory` is in, as its claims name it (`machine.repository_identity`): git's common directory,
+    read from the files that say where it is, since a view starts no process to draw the machine. None outside one."""
+    directory = Path(directory).resolve()
+    for folder in (directory, *directory.parents):
+        mark = folder / ".git"
+        if mark.is_dir():
+            return str(mark.resolve())
+        said = _bounded_text(mark, 4096) if mark.is_file() else None
+        if said is None:
+            continue
+        # A worktree's or a submodule's file, naming its own git directory; a worktree's names the common one from there.
+        if not said.startswith("gitdir: "):
+            return None
+        own = folder / said[len("gitdir: "):].strip()
+        common = _bounded_text(own / "commondir", 4096) if (own / "commondir").is_file() else None
+        return str((own / common.strip() if common is not None else own).resolve())
+    return None
 
 
 def program_machine(doc: dict) -> dict | None:

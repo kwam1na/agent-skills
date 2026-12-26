@@ -878,10 +878,13 @@ class CollectionTests(unittest.TestCase):
         # It read the machine every thirty seconds, and a load that only wobbled was no other cut.
         self.assertGreaterEqual(len([at for at in passes if 5<at<=100]),3)
         self.assertTrue(times[0]<5 and 100<times[1]<=160 and 200<times[2]<=205,times)
+        self.assertGreaterEqual(times[1],max(at for at in passes if at<=100.25)+30,'the change waited for the next confirmation')
         self.assertEqual([[claim['slots'] for claim in value['machine']['running']] for _,value in cuts],[[3,2],[3,2,4],[3,2,4]])
         self.assertEqual(cuts[0][1]['machine']['running'][1]['stories'],['APP-1'])
         said=json.dumps([value for _,value in cuts]).lower()
-        for private in ('planted',own.lower(),str(os.getpid())):self.assertNotIn(private,said)
+        for private in ('planted',own.lower()):self.assertNotIn(private,said)
+        # A fingerprint or a time may hold the same digits.
+        self.assertNotRegex(said,rf'(?<![0-9a-f.]){os.getpid()}(?![0-9a-f])')
 
     def prepare_hub(self,hub):
         gen=self.root/'generation';gen.mkdir()

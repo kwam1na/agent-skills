@@ -91,8 +91,9 @@ var machineView = (function () {
       var ends = end === null ? "no expected end" : usual !== null ? "usually " + minutesOf(usual) : "";
       return [age === null ? "start unknown" : "for " + minutesOf(age), ends].filter(Boolean).join(" · ");
     }
+    function isAlone(claim) { return claim.exclusive === true; }
     function machineSentence(running, waiting, capacity, used) {
-      var alone = running.some(function (claim) { return claim.exclusive === true; });
+      var alone = running.some(isAlone);
       var are = host.stopped() ? " were " : " are ", is = host.stopped() ? " was " : " is ";
       var taken = alone ? "One run " + (host.stopped() ? "had" : "has") + " the whole machine to itself"
         : !used ? (capacity === 1 ? "The only slot" + is + "free" : "All " + capacity + " slots" + are + "free")
@@ -255,7 +256,8 @@ var machineView = (function () {
         return latest === null || (end !== null && end <= latest) ? late : claim;
       });
       var first = leads(last, story);
-      return el("span", "mc-chip is-holding", (host.stopped() ? "Held " : "Holding ") + slots + " of " + read.capacity + " slots"
+      return el("span", "mc-chip is-holding", (host.stopped() ? "Held " : "Holding ")
+        + (held.some(isAlone) ? "the whole machine" : slots + " of " + read.capacity + " slots")
         + (first ? " with " + first : "") + (host.stopped() ? " when last updated" : "") + " · "
         + (seconds(last.expectedEnd) === null ? "no expected end" : timeWords(last)));
     }
@@ -281,8 +283,9 @@ var machineView = (function () {
       var others = storiesOf(claim).filter(function (one) { return one !== story; });
       var free = Math.max(0, read.capacity - read.used);
       var needs = claim.exclusive === true ? (stopped ? "needed" : "needs") + " the whole machine, with nothing else running"
-        : (stopped ? "needed " : "needs ") + slotWords(slotsOf(claim)) + ", and " + (free || "none") + " of the " + read.capacity
-          + (free > 1 ? (stopped ? " were" : " are") : (stopped ? " was" : " is")) + " free";
+        : (stopped ? "needed " : "needs ") + slotWords(slotsOf(claim)) + ", and "
+          + (read.running.some(isAlone) ? "one run " + (stopped ? "had" : "has") + " the whole machine to itself"
+            : (free || "none") + " of the " + read.capacity + (free > 1 ? (stopped ? " were" : " are") : (stopped ? " was" : " is")) + " free");
       add(region, el("h4", null, stopped ? "Why it was waiting" : "Why it's waiting"),
         el("p", "mc-why-needs", (others.length ? "It lands with " + spokenList(others) + ", in one run that " + needs : "It " + needs) + "."
           + (ahead.length ? "" : stopped ? " Nothing was ahead of it." : " Nothing is ahead of it.")),
@@ -294,7 +297,7 @@ var machineView = (function () {
     function rowsOf(className, title, claims, time) {
       if (!claims.length) { return null; }
       var rows = el("ul", "mc-why-rows");
-      claims.forEach(function (claim) { rows.appendChild(add(el("li"), el("span", "mc-name", labelOf(claim)), el("span", "mc-slots", slotWords(slotsOf(claim))), time(claim))); });
+      claims.forEach(function (claim) { rows.appendChild(add(el("li"), el("span", "mc-name", labelOf(claim)), el("span", "mc-slots", isAlone(claim) ? "the whole machine" : slotWords(slotsOf(claim))), time(claim))); });
       return add(el("div", className), el("div", "mc-label", title), rows);
     }
     return { panel: panel, chips: chips };

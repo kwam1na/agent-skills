@@ -16,8 +16,8 @@
       "slots": 4,
       "exclusive": false,
       "startedAt": "2027-01-15T08:02:00.000000Z",
-      "expectedEnd": null,
-      "usualSeconds": null
+      "expectedEnd": "2027-01-15T08:42:00.000000Z",
+      "usualSeconds": 2400
     },
     {
       "slots": 1
@@ -25,7 +25,7 @@
   ],
   "waiting": [
     {
-      "slots": 6
+      "slots": 10
     },
     {
       "ours": true,
@@ -41,7 +41,7 @@
       "ours": true,
       "stories": [],
       "slots": 2,
-      "exclusive": false,
+      "exclusive": true,
       "enqueuedAt": "2027-01-15T08:06:00.000000Z"
     }
   ]

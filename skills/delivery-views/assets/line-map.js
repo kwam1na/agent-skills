@@ -1226,11 +1226,14 @@
   }
   /** The number of a lane whose id is lane-<number>, or null for any other. */
   function laneNumber(lane) { var numbered = /^lane-(\d+)$/.exec(lane); return numbered ? Number(numbered[1]) : null; }
-  /** The line's rows: the lanes by number, then those with none, in the order given. The order given is left as it is. */
-  function rowOrder(lanes) {
-    var numbered = lanes.filter(function (lane) { return laneNumber(lane) !== null; });
+  /** The line's rows: the lanes by number, then those with none as the record lists its lanes, then any it doesn't list,
+   * in the order given. The order given is left as it is. */
+  function rowOrder(lanes, listed) {
+    var named = function (lane) { return laneNumber(lane) === null; };
+    var numbered = lanes.filter(function (lane) { return !named(lane); });
     return numbered.sort(function (a, b) { return laneNumber(a) - laneNumber(b); })
-      .concat(lanes.filter(function (lane) { return laneNumber(lane) === null; }));
+      .concat(listed.filter(function (lane, at) { return named(lane) && lanes.indexOf(lane) >= 0 && listed.indexOf(lane) === at; }),
+        lanes.filter(function (lane) { return named(lane) && listed.indexOf(lane) < 0; }));
   }
   /** A lane's row by name: its number, then its title. A title that says the number itself, or only the id, isn't said twice. */
   function rowName(lane, title) {
@@ -3425,7 +3428,7 @@
     var lanes = [];
     all.forEach(function (piece) { var lane = piece.item.lane || ""; if (lanes.indexOf(lane) < 0) { lanes.push(lane); } });
     // Only the rows are put in order: the ticks keep the merge order, and each lights its lane by that lane's row.
-    lanes = rowOrder(lanes);
+    lanes = rowOrder(lanes, list(doc.state.lanes).filter(isObject).map(function (lane) { return text(lane.id); }));
     // Every lane row is the same width whatever its story count: its landed stories fold into one segment, at most three
     // open ones keep a stop, and the rest fold into "+n". Every story is a tick on the main line past the join.
     var box = el("div", "lines");

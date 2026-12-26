@@ -1581,6 +1581,7 @@ class MachineBlockTests(unittest.TestCase):
         self.at[0] = self.NOW
         for label, owner, names in (("check", repository, {"delivery": "APP-10", "story": "APP-14"}),
                                     ("turn", repository, {"delivery": "Pay twice", "stories": ["APP-15", "APP-16"]}),
+                                    ("by folder", repository, {"delivery": "state", "story": "APP-14"}),
                                     ("another delivery", repository, {"delivery": "APP-20", "story": "APP-14"}),
                                     ("no delivery", repository, {"story": "APP-14"}),
                                     ("another repository", "/work/shop/.git", {"delivery": "APP-10", "story": "APP-14"}),
@@ -1588,7 +1589,7 @@ class MachineBlockTests(unittest.TestCase):
             self.addCleanup(self.ledger.request("run", label, label=label, slots=1, repository=owner, **names).release)
         read = self.read()
         said = {claim["label"]: (claim.get("ours"), claim["story"], claim.get("stories")) for claim in read["running"] + read["waiting"]}
-        self.assertEqual(said, {"check": (True, "APP-14", None), "turn": (True, None, ["APP-15", "APP-16"]),
+        self.assertEqual(said, {"check": (True, "APP-14", None), "turn": (True, None, ["APP-15", "APP-16"]), "by folder": (True, "APP-14", None),
                                 "another delivery": (None, "APP-14", None), "no delivery": (None, "APP-14", None),
                                 "another repository": (None, "APP-14", None), "no repository": (None, "APP-14", None)})
         # A record that names nothing owns no claim, one with no delivery included.
@@ -1598,6 +1599,21 @@ class MachineBlockTests(unittest.TestCase):
         self.state = self.root / "state"
         (self.state / "state.json").write_text(json.dumps({"meta": {"trackerParent": "APP-10"}}), encoding="utf-8")
         self.assertFalse([claim for claim in self.read()["running"] if "ours" in claim])
+
+    def test_a_record_s_repository_is_the_one_its_claims_name_and_reading_it_starts_no_process(self) -> None:
+        state, repository = self.owned()
+        root, tree = state.parent, self.root / "tree"
+        for argv in (["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", str(tree)]):
+            subprocess.run(["git", "-C", str(root), *argv], check=True, capture_output=True)
+        (tree / "deep").mkdir()
+        (self.root / "broken").mkdir()
+        (self.root / "broken" / ".git").write_text("not a gitdir line", encoding="utf-8")
+        identity = self.views._machine_module().repository_identity
+        said = [identity(folder) for folder in (state, tree, tree / "deep", self.root, self.root / "broken")]
+        self.assertEqual(said, [repository, repository, repository, None, None])
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process was started")):
+            self.assertEqual([render._repository(folder) for folder in (state, tree, tree / "deep", self.root, self.root / "broken")], said)
 
     def test_the_hub_s_block_is_one_reading_for_all_its_members_with_the_nearest_limits_a_live_wait_reports(self) -> None:
         one, repository = self.owned("one")

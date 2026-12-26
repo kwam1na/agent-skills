@@ -608,7 +608,7 @@ SWAP_STEP = 2 ** 29
 def _public_machine(machine, stories):
     """The machine as a hosted page may tell it, from the local pages' own block (`render.read_machine_block`): slots,
     capacity, load, cores and swap, the page's own claims by those of `stories` they name, and any other claim as the
-    slots it takes, in its place in line. Built from what is named here, so nothing a claim comes to hold later leaves
+    slots it takes, all of them for one that has the machine to itself, in its place in line. Built from what is named here, so nothing a claim comes to hold later leaves
     the machine by default. None when nothing runs or waits."""
     if not isinstance(machine, dict):
         return None
@@ -619,15 +619,16 @@ def _public_machine(machine, stories):
 
     def claim(one, *times):
         if one.get('ours') is not True:
-            return {'slots': one['slots']}
+            return {'slots': max(one['slots'], machine['capacity']) if one.get('exclusive') is True else one['slots']}
         named = one.get('stories') or [one.get('story')]
         return {'ours': True, 'stories': [story for story in named if story in stories], 'slots': one['slots'],
                 'exclusive': one.get('exclusive') is True, **{name: one.get(name) for name in times}}
 
     load, swap = machine.get('load'), machine.get('swapUsedBytes')
-    return {'capacity': machine['capacity'], 'used': machine['used'], 'load': None if load is None else round(load),
+    running = [claim(one, 'startedAt', 'expectedEnd', 'usualSeconds') for one in machine['running']]
+    return {'capacity': machine['capacity'], 'used': sum(one['slots'] for one in running), 'load': None if load is None else round(load),
             'cores': machine.get('cores'), 'swapUsedBytes': None if swap is None else round(swap / SWAP_STEP) * SWAP_STEP,
-            'running': [claim(one, 'startedAt', 'expectedEnd', 'usualSeconds') for one in machine['running']],
+            'running': running,
             'waiting': [claim(one, 'enqueuedAt') for one in machine['waiting']]}
 
 
@@ -714,8 +715,10 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     state = document.get('state') if isinstance(document.get('state'), dict) else {}
     stories = {item['subject'] for name in ('queue', 'planned') for item in state.get(name) or []
                if isinstance(item, dict) and isinstance(item.get('subject'), str)}
-    closed = any(isinstance(entry, dict) and entry.get('kind') == 'delivery.closed' for entry in document.get('journal') or [])
-    machine = None if closed else _public_machine(machine, stories)
+    # Closed as the page reads it: work after a close reopens the delivery.
+    last = [entry['kind'] for entry in document.get('journal') or []
+            if isinstance(entry, dict) and entry.get('kind') in ('delivery.closed', *render.REOPENING)][-1:]
+    machine = None if last == ['delivery.closed'] else _public_machine(machine, stories)
     document = _with_public_runs(_without_merge_nonces(document))
     needs = _public_needs(needs)
     named = render.named_runs(document)
