@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -65,10 +69,43 @@ SKILL_PROSE_READERS = ["tests.test_declared_mechanics_corpus", "tests.test_lane_
 # Modules that run as scripts, holding no unittest case.
 SCRIPT_MODULES = ("tests.test_registry",)
 # The first check of every readers entry, in no order: an entry added to the binding is declared here.
-READERS = ("hosted.install", "tests.test_compound_learning_corpus", "tests.test_core_boundary",
+READERS = ("hosted.browser", "hosted.conformance-node", "hosted.install", "hosted.test", "hosted.typecheck",
+           "tests.test_compound_learning_corpus", "tests.test_core_boundary",
            "tests.test_declared_mechanics_corpus", "tests.test_delivery_views_adopter", "tests.test_journal_shape",
            "tests.test_needs_kinds_docs", "tests.test_own_deliveries", "tests.test_own_deliveries",
            "tests.test_run_delivery_tool_commits")
+# What single hosted checks read outside the service's own folders, by check. Each check was run in a repository holding
+# only these files and the paths that bring every hosted check, and passed.
+_STATE = "skills/orchestrate-work/"
+_VIEWS = "skills/delivery-views/scripts/"
+_PAGE = "tests/delivery_views_page/"
+_CUT_READS = (f"{_VIEWS}program_state.py", f"{_VIEWS}public_projection.py", f"{_VIEWS}review_projection.py",
+              f"{_STATE}references/journal-kinds.json", f"{_STATE}references/wait-words.json",
+              f"{_STATE}scripts/delivery_state.py", f"{_STATE}scripts/journal_words.py", f"{_STATE}scripts/narrator.py",
+              f"{_STATE}scripts/render_state.py")
+HOSTED_READS = {
+    "hosted.typecheck": (f"{_PAGE}machine-hosted.json", f"{_PAGE}program-fixtures.mjs"),
+    "hosted.test": (*_CUT_READS, f"{_PAGE}machine-hosted.json",
+                    "tests/fixtures/delivery-views/line-map/colead/document.json",
+                    "tests/fixtures/delivery-views/line-map/colead/plan.json",
+                    "tests/fixtures/delivery-views/line-map/plan-shared/document.json",
+                    "tests/fixtures/delivery-views/line-map/plan-shared/plan.json"),
+    "hosted.browser": (f"{_VIEWS}program.py", *_CUT_READS, f"{_STATE}scripts/machine.py", f"{_PAGE}machine-block.json",
+                       f"{_PAGE}page_tools.py", f"{_PAGE}program-fixtures.mjs", f"{_PAGE}render-tools.mjs"),
+    "hosted.conformance-node": ("agent_skills/__init__.py", "agent_skills/catalog.py", "agent_skills/errors.py",
+                                "agent_skills/hooks.py", "agent_skills/release.py", "agent_skills/validate.py",
+                                "scripts/cut-release.py"),
+}
+# The catalogue checks that list the files they need, and so run with only those in a delivery with an integration step.
+LISTED_CHECKS = ("tests.test_merge_queue", "tests.test_run_delivery", "tests.test_run_delivery_supervisor")
+# The other checks that usually take over 100 seconds, which docs/own-deliveries.md says why have no list.
+SLOW_UNLISTED = ("hosted.browser", "tests.test_collab_two_machines", "tests.test_delivery_views_page",
+                 "tests.test_host_exposure", "tests.test_qualification", "tests.test_run_delivery_pr_review",
+                 "tests.test_run_delivery_pr_review_gates", "tests.test_run_delivery_tracker")
+# Files that moved the base under a finished run of tests.test_run_delivery, by whether that run could have stood.
+MOVES_IT_NEVER_READ = (".agents/deliveries/V26-4285.json", "tests/test_workflow_observation.py")
+MOVES_IT_READS = ("scripts/run-tests.py", "tests/test_run_delivery.py")
+QUEUE = ".agent-skills/current/skills/orchestrate-work/scripts/merge_queue.py"
 STATE_TOOL = ".agent-skills/current/skills/orchestrate-work/scripts/delivery_state.py"
 PUBLISHER = ".agent-skills/current/skills/run-delivery/scripts/tracker_publisher.py"
 
@@ -87,6 +124,7 @@ def _generation_module(name: str, path: str):
     try:
         spec = importlib.util.spec_from_file_location(name, ROOT / path)
         module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # a dataclass looks its own module up while it is made
         spec.loader.exec_module(module)
     finally:
         sys.dont_write_bytecode = previous
@@ -125,6 +163,19 @@ def _files_named(source: str) -> set[str]:
             found = getattr(ROOT / joined(owner), node.func.attr)(joined(node.args[0]))
             named.update(path.relative_to(ROOT).as_posix() for path in found if path.is_file())
     return named
+
+
+def _listed(binding: dict) -> dict[str, dict]:
+    """The catalogue entries that list their files, by id."""
+    return {entry["id"]: entry for entry in binding["selection"]["catalogue"] if "files" in entry}
+
+
+def _print_unmatched(binding: dict, tracked: list[str], matches, stream) -> None:
+    """Print each listed pattern that matches no tracked file, with its check."""
+    for name, entry in _listed(binding).items():
+        for pattern in entry["files"]:
+            if not any(matches(path, [pattern]) for path in tracked):
+                print(f"{name} lists {pattern}, which matches no tracked file", file=stream)
 
 
 def _section(heading: str, following: str) -> str:
@@ -272,6 +323,7 @@ ATTESTED_ARCHIVES = {
     "linear-v4.16.0-rc.1": "62bc4a29ae4e01acd9068aa45c12aa16e59df5961b288a6d516133de27673d11",
     "linear-v4.16.0": "0d4a84a737b3b16adb00f15dfa06a953141578d09551cfd046a6a6307e347f40",
     "linear-v4.17.0": "9f2994e7d68e6201bbe1e61a0b724c92ce95558520ff9ad1b065501341a79d32",
+    "linear-v4.18.0-rc.1": "adc2256c6c1d1de9cfd06ccebff399b1769d7fb77e22560897ff6378eff815d2",
 }
 HOOK_COMMAND = 'python3 -B "${CLAUDE_PROJECT_DIR}/.agent-skills/current/__main__.py" hook claude-code %s || exit 1'
 
@@ -995,6 +1047,119 @@ class FullHealthRerunMember(unittest.TestCase):
         self.assertNotEqual(rerun(named).returncode, 0)
 
 
+class ListedChecks(unittest.TestCase):
+    """The checks that list their files, held to what the list is for: each file it needs, and no more that moves."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        cls.queue = _generation_module("own_merge_queue", QUEUE)
+        cls.tracked = _git(ROOT, "ls-files", "-z").split("\0")[:-1]
+
+    def test_the_slowest_checks_list_their_files_and_run_in_full_health(self) -> None:
+        listed = _listed(self.binding)
+        self.assertEqual(tuple(sorted(listed)), LISTED_CHECKS)
+        self.assertEqual([name for name, entry in listed.items() if entry.get("inFullHealth") is not True], [])
+        for name, entry in listed.items():
+            self.assertEqual(entry["files"], sorted(set(entry["files"])), f"{name}'s list is sorted, each pattern once")
+        self.assertEqual(self.queue.binding_errors(self.binding), [])
+
+    def test_each_list_holds_what_the_preparation_reads(self) -> None:
+        # prepare runs with the listed files too. A missing licence file only warns in the install today, and a later
+        # setuptools refuses it, which no run would show until then.
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        reads = [self.binding["prepare"][0][-1], ".python-version", "pyproject.toml", "package.json", "package-lock.json",
+                 "agent_skills/__init__.py", *project["license-files"]]
+        for name, entry in _listed(self.binding).items():
+            self.assertEqual([path for path in reads if not self.queue.matches_any(path, entry["files"])], [], name)
+
+    def test_a_base_move_reruns_the_slowest_check_only_when_it_touches_what_the_check_reads(self) -> None:
+        files = _listed(self.binding)["tests.test_run_delivery"]["files"]
+        moved = lambda paths: [path for path in paths if self.queue.matches_any(path, files)]
+        self.assertEqual(moved(MOVES_IT_NEVER_READ), [])
+        self.assertEqual(moved(MOVES_IT_READS), list(MOVES_IT_READS))
+
+    def test_no_list_holds_what_nearly_every_merge_moves(self) -> None:
+        # Another delivery's setup, plan or review, a learning note, or a test module the check doesn't import.
+        others = [".agents/deliveries/V26-9999.json", "docs/plans/another/plan.md", "docs/plans/another/plan.lane-brief.md",
+                  "docs/solutions/another/note.md", "docs/own-deliveries.md", "tests/test_brand_new.py",
+                  "scripts/release_channel.py", "hosted/delivery-viewer/src/index.ts"]
+        for name, entry in _listed(self.binding).items():
+            with self.subTest(name):
+                own = f"{name.replace('.', '/')}.py"
+                needed = [own, "scripts/run-tests.py", "skills/run-delivery/scripts/run_delivery.py"]
+                self.assertEqual([path for path in [*others, *needed] if self.queue.matches_any(path, entry["files"])], needed)
+
+    def test_each_slow_check_without_a_list_has_its_reason_in_the_docs(self) -> None:
+        section = _section("Checks", "Later deliveries")
+        said = section[section.index("Each other check that usually takes over 100 seconds"):
+                       section.index("A test that comes to need another file")]
+        for name in SLOW_UNLISTED:
+            with self.subTest(name):
+                self.assertIn(f"`{name}`", said)
+                self.assertNotIn(name, _listed(self.binding))
+
+    def test_a_listed_pattern_that_matches_no_file_is_printed(self) -> None:
+        # A list may name a file before the change that adds it lands, so this only says so, for whoever runs it.
+        _print_unmatched(self.binding, self.tracked, self.queue.matches_any, sys.stderr)
+
+    def test_a_pattern_that_matches_no_file_yet_prints_one_line_and_fails_nothing(self) -> None:
+        # The test above, run on the committed list with one more pattern in it.
+        case = type(self)("test_a_listed_pattern_that_matches_no_file_is_printed")
+        case.binding = json.loads(json.dumps(self.binding))
+        _listed(case.binding)["tests.test_run_delivery"]["files"].append("no/such/**")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            case.debug()  # raises what the test would fail with
+        lines = said.getvalue().splitlines()
+        self.assertIn("tests.test_run_delivery lists no/such/**, which matches no tracked file", lines)
+        self.assertEqual([line for line in lines if " lists skills/**," in line], [], "a pattern that matches is not said")
+
+    def test_a_file_taken_out_of_the_list_fails_the_check_and_the_failure_names_it(self) -> None:
+        # The committed list, on one quick test of the module, prepared by this environment rather than one of its own.
+        needed = ".agents/run-delivery.json"
+        case = ("tests.test_run_delivery.RunDeliveryPlanFormatTests."
+                "test_this_repositorys_binding_reaches_the_registries_its_solution_note_lists")
+        with tempfile.TemporaryDirectory() as temporary:
+            clone = Path(os.path.realpath(temporary)) / "clone"
+            _git(ROOT, "clone", "-q", "--no-hardlinks", str(ROOT), str(clone))
+            said = {}
+            for name in ("whole list", "one short"):
+                binding = json.loads(json.dumps(self.binding))
+                binding.update(prepare=[])
+                entry = _listed(binding)["tests.test_run_delivery"]
+                entry["argv"] = [sys.executable, "-B", "-m", "unittest", case]
+                for member in ("report", "namedTests"):
+                    entry.pop(member, None)
+                if name == "one short":
+                    entry["files"].remove(needed)
+                (clone / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n", encoding="utf-8")
+                _git(clone, "commit", "-qam", name)
+                done = subprocess.run([sys.executable, "-B", str(ROOT / QUEUE), "--repo", str(clone), "--remote", "origin",
+                                       "--base", binding["base"]["ref"], "run-checks", "--head", "HEAD", "--checks",
+                                       "tests.test_run_delivery", "--sealed", "--now", "--why", "a test of one quick case"],
+                                      cwd=clone, capture_output=True, text=True, timeout=300)
+                self.assertTrue(done.stdout.strip(), done.stderr)
+                said[name] = (json.loads(done.stdout), done.stderr)
+        records, words = said["whole list"]
+        self.assertEqual([(record["result"], record["sealed"]) for record in records], [("passed", True)], words)
+        records, words = said["one short"]
+        self.assertEqual([(record["result"], record["sealed"]) for record in records], [("failed", True)], words)
+        self.assertIn("tests.test_run_delivery ran with only the files it lists", words)
+        self.assertRegex(words, rf"Its output names [^.]*{needed.replace('.', '[.]')}[^.]*, which its list leaves out")
+
+    def test_the_docs_say_how_to_extend_a_list_and_what_a_missing_file_looks_like(self) -> None:
+        section = _section("Checks", "Later deliveries")
+        for phrase in ("`tests.test_run_delivery`, `tests.test_run_delivery_supervisor` and `tests.test_merge_queue` "
+                       "list the files they need",
+                       "`<id> ran with only the files it lists`",
+                       "`Its output names <path>, which its list leaves out.`",
+                       "Add the path to the entry's `files` on the delivery's base",
+                       "`.venv/bin/python -B -m unittest tests.test_own_deliveries.ListedChecks` prints",
+                       "marked `inFullHealth`"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
+
+
 class LeadSuite(unittest.TestCase):
     def test_the_lead_s_full_suite_is_run_with_lead_suite_and_the_budget(self) -> None:
         text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
@@ -1185,16 +1350,58 @@ class HostedServiceBoundaryTests(unittest.TestCase):
                         'skills/delivery-views/references/hosted-snapshot.schema.json',
                         'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                         'tests/fixtures/delivery-views/hosted/valid-plan-review.json',
-                        '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md',
-                        # The service bundle's builder is covered by tests.test_cut_release; by the delivery's decision it
-                        # brings no hosted check.
-                        'scripts/cut-release.py'):
+                        '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md'):
             with self.subTest(changed=changed):
                 checks,_=tool.resolve_selection([],binding,lambda:[changed])
                 ids={row['id'] for row in checks}
-                self.assertEqual(set(SERVICE_IDS).issubset(ids),changed not in ('docs/own-deliveries.md','scripts/cut-release.py'))
-                if changed=='scripts/cut-release.py':self.assertFalse(set(SERVICE_IDS)&ids)
+                self.assertEqual(set(SERVICE_IDS).issubset(ids),changed!='docs/own-deliveries.md')
                 for row in checks:self.assertLessEqual(set(row['prerequisites']),ids)
+
+    def test_a_change_to_a_file_one_hosted_check_reads_brings_the_checks_that_read_it_and_no_other(self):
+        tool=_generation_module('hosted_selection',STATE_TOOL)
+        binding=json.loads((ROOT/'.agents/orchestration.json').read_text())
+        needs={row['id']:row['prerequisites'] for row in binding['selection']['catalogue']}
+        def with_prerequisites(ids):
+            found=set(ids)
+            while more:={need for key in found for need in needs[key]}-found:found|=more
+            return found
+        for path in sorted({path for paths in HOSTED_READS.values() for path in paths}):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT/path).is_file())
+                checks,added=tool.resolve_selection([],binding,lambda:[path])
+                read=[key for key,paths in HOSTED_READS.items() if path in paths]
+                self.assertEqual({row['id'] for row in checks} & set(SERVICE_IDS),with_prerequisites(read))
+                for key in read:self.assertIn({'id':key,'why':f'reads {path}'},added)
+        self.assertIn('scripts/cut-release.py',HOSTED_READS['hosted.conformance-node'])
+
+    def test_each_file_a_hosted_source_names_outside_the_service_brings_the_checks_that_run_the_source(self):
+        # A new import or fixture outside the service's folders, named whole in its source, needs a reader of each check
+        # that runs that source; a source no one check runs needs any. A path built from parts, or read by a program the
+        # source starts, shows only when the check runs without it.
+        queue=_generation_module('hosted_queue',QUEUE)
+        binding=json.loads((ROOT/'.agents/orchestration.json').read_text())
+        readers=[entry for entry in binding['selection']['readers'] if entry['checks'][0].startswith('hosted.')]
+        def brought(path):
+            return {key for entry in readers if queue.matches_any(path,entry['paths']) for key in entry['checks']}
+        runs=((r'test/browser/.*[.]ts','hosted.browser'),(r'test/node/[^/]*[.]test[.]ts','hosted.node-test'),
+              (r'test/[^/]*[.]test[.]ts','hosted.test'),(r'test/conformance/bundle[.]mjs','hosted.conformance-node'))
+        named,missing=set(),[]
+        for source in _git(ROOT,'ls-files','--','hosted').splitlines():
+            if not source.endswith(('.ts','.mjs','.js','.py')):continue
+            for match in re.finditer(r"""(\b(?:from|import)\s*\(?\s*)?["'`](?:\.\./)*((?:skills|tests|scripts|agent_skills)/[\w./-]+)["'`]""",
+                                     (ROOT/source).read_text(encoding='utf-8')):
+                imported,path=match.groups()
+                if not (ROOT/path).is_file():continue
+                needs={key for pattern,key in runs if re.fullmatch('hosted/delivery-viewer/'+pattern,source)}
+                if imported and source.endswith('.ts'):needs.add('hosted.typecheck')
+                named.add((source.rsplit('/',1)[-1],path))
+                found=brought(path)
+                if needs-found or not found:missing.append((source,path,sorted(needs-found)))
+        for source,path in (('bundle.mjs','scripts/cut-release.py'),
+                            ('viewer.test.ts','tests/delivery_views_page/machine-hosted.json'),
+                            ('program-hub.spec.ts','tests/delivery_views_page/program-fixtures.mjs')):
+            self.assertIn((source,path),named)
+        self.assertEqual(missing,[])
 
     def test_integration_recipe_carries_only_named_checks_and_refuses_collisions(self):
         import copy

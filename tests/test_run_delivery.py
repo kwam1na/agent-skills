@@ -8590,6 +8590,8 @@ def plan_delivery(fx: Fixture, path: Path | None = None) -> Path:
 
 
 THIS_PLAN = "docs/plans/2026-11-09-lead-hand-work.md"
+# Read by name, never found by reading every delivery file: this module's list in the binding holds this one alone.
+THIS_DELIVERY = ".agents/deliveries/V26-3250.json"
 # The delivery this repository runs from that plan, as its stories' `after` keys and its lanes' lowest-tier rows say,
 # written out here so that nothing the lead's ownership moves rewrite is read. Stories are numbered under the
 # delivery's own key prefix, so the corpus names no tracker key.
@@ -8661,9 +8663,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         return code, out, json.loads(path.read_text()) if path.exists() else None
 
     def test_this_deliverys_plan_drafts_its_committed_lanes_criteria_order_and_owns(self) -> None:
-        listed = sh("git", "ls-tree", "--name-only", "HEAD", ".agents/deliveries/", cwd=ROOT).stdout.split()
-        files = [json.loads(sh("git", "show", f"HEAD:{name}", cwd=ROOT).stdout) for name in listed if name.endswith(".json")]
-        delivery = next(d for d in files if d.get("plan") == THIS_PLAN)
+        delivery = json.loads(sh("git", "show", f"HEAD:{THIS_DELIVERY}", cwd=ROOT).stdout)
+        self.assertEqual(delivery["plan"], THIS_PLAN)
         prefix = delivery["delivery"].rsplit("-", 1)[0]
         named = lambda n: f"{prefix}-{n}"
         after = {named(n): [named(k) for k in keys] for n, keys in THIS_PLAN_AFTER.items()}
