@@ -134,6 +134,7 @@ Read from main at `fafc5cf7`.
     - The view attaches a call only through `decides`, never by reading its text. A record from before these facts shows
       its decisions with no tags, and its superseded headings with what, why and when.
     - "Changed since you approved it" has a row for each superseded heading and each plan decision with a `changed` call.
+    - Amended during delivery (plan change c33): `decision.recorded` gains a fourth optional fact, `titles`: the titles of the decisions in `decides`, in the same order. `lead-decide` fills it in, so a plan renumbered after a call doesn't hand that call to another decision; an entry without it goes by number. The approved words are the plan's at the commit the record started from, or, for a record opened to plan, at the last commit its seats endorsed before the first story was approved.
 
 ## Out of scope
 

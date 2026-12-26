@@ -420,6 +420,10 @@
         {
           "id": "v26-4447-6",
           "text": "Every case is pinned in the delivery views' page tests, with the Line Map tokens."
+        },
+        {
+          "id": "v26-4447-7",
+          "text": "A decision the plan added, reworded, renumbered or removed after the delivery started says so on the chapter, and a call stays with the decision it was made on."
         }
       ],
       "after": [
