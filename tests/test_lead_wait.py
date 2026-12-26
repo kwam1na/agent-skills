@@ -91,6 +91,13 @@ def _tree(directory: Path) -> dict[str, str]:
     }
 
 
+def host_env(session: str | None = None) -> dict[str, str]:
+    """This process's environment as another host's, with nothing Claude Code sets, or as Claude Code's session
+    ``session``: so a case reads the same wherever the suite runs."""
+    env = {key: value for key, value in os.environ.items() if key not in ("CLAUDECODE", flow.SESSION_VARIABLE)}
+    return {**env, "CLAUDECODE": "1", flow.SESSION_VARIABLE: session} if session else env
+
+
 class Record:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
@@ -1415,7 +1422,8 @@ class RealMachineTests(RecordCase):
 RUN_DELIVERY = ROOT / "skills/run-delivery/scripts/run_delivery.py"
 RUN_DELIVERY_SKILL = ROOT / "skills/run-delivery/SKILL.md"
 ADOPTING = ROOT / "skills/run-delivery/references/adopting.md"
-LEASE_FIELDS = {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent", "session"}
+LEASE_FIELDS = {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent", "session",
+                "host"}
 
 
 def _load_run_delivery():
@@ -1883,8 +1891,8 @@ class StandingTextTests(unittest.TestCase):
             "With run-delivery, the wait a lead starts is `lead-wait`, which wraps this `wait`",
             "run_delivery.py --delivery <key> lead-wait [<wait arguments>]",
             "keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`, "
-            "`checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and "
-            "removed when it ends or is stopped",
+            "`checkout`, `follow`, `pidStarted`, `parent`, `session` and `host`, rewritten through a temporary file every 60 "
+            "seconds and removed when it ends or is stopped",
             "A lease is live while its pid is alive and its `updatedAt` is under 180 seconds old",
             "A listener whose starting process is gone, its pid ended or naming a process that started at another time, has "
             "nobody to tell: either form ends itself at its next check, and until then its lease counts as no listener",
@@ -1988,6 +1996,7 @@ class FollowCase(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
+        self.enterContext(mock.patch.dict(os.environ, host_env(), clear=True))
         self.folder = Path(temporary.name)
         self.state = self.folder / "state"
         self.state.mkdir()
@@ -2110,7 +2119,8 @@ class FollowTests(FollowCase):
         claim = _result("claim", 2, claimWaits=[{"id": "c1", "label": "suite", "waitedSeconds": 901.0}])
         event = _result("event", 3, events=[_event(3)], blockedLanes=[{"id": "lane-1", "focus": "q", "waitingOn": "lead"}])
         self.listen([(0, pressure), (0, claim), (0, event), STOP])
-        self.assertEqual([{k: v for k, v in wake.items() if k != "wake"} for wake in self.wakes()], [pressure, claim, event])
+        self.assertEqual([{k: v for k, v in wake.items() if k not in ("wake", "at")} for wake in self.wakes()],
+                         [pressure, claim, event])
 
     def test_a_pressure_wake_restarts_with_its_restart_whole_seen_marks_included(self) -> None:
         pressure = _result("pressure", 2, pressure=[{"signal": "load", "value": 40.0, "limit": 8.0, "cores": 4}])
@@ -2173,7 +2183,7 @@ class FollowTests(FollowCase):
         self.assertFalse(self.log.exists(), "a quiet one-shot expiry wrote a wake")
         event = _result("event", 2, events=[_event(2)])
         self.assertEqual(self.listen([(0, event)], follow=False), 0)
-        self.assertEqual([{k: v for k, v in wake.items() if k != "wake"} for wake in self.wakes()], [event])
+        self.assertEqual([{k: v for k, v in wake.items() if k not in ("wake", "at")} for wake in self.wakes()], [event])
         quiet = _result("expired", 2, quietLanes=[{"id": "lane-1", "focus": "f", "state": "working"}])
         self.assertEqual(self.listen([(3, quiet)], follow=False), 3)
         self.assertEqual([wake["wake"] for wake in self.wakes()], [1, 2])
@@ -2242,8 +2252,8 @@ class FollowRecordTests(RecordCase):
 
 
 @unittest.skipIf(os.name == "nt", "POSIX processes and signals")
-class FollowCommandTests(unittest.TestCase):
-    """`lead-wait --follow` and `lead-wake` through the tool's command line, on a one-delivery fixture repository."""
+class FollowCommandCase(unittest.TestCase):
+    """The tool's command line on a one-delivery fixture repository, with a real `lead-wait --follow` to start."""
 
     run_quietly = True  # each case starts the tool's command line and real waits, and waits on them within bounds
     CALM = ("--load-multiple", "1000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2**60))
@@ -2267,7 +2277,7 @@ class FollowCommandTests(unittest.TestCase):
         self.record = Record(self.repo / ".orchestration/lanes/FX-1/.orchestration/state")
         self.lease = self.record.directory / "lead-wait.json"
         self.log = self.repo / ".orchestration/lanes/FX-1/.orchestration/flow-log/FX-1.wakes.jsonl"
-        self.env = {key: value for key, value in os.environ.items() if key != flow.SESSION_VARIABLE}
+        self.env = host_env()
 
     def argv(self, *words: str) -> list[str]:
         return [sys.executable, "-B", str(RUN_DELIVERY), "--delivery", "FX-1", *words]
@@ -2289,6 +2299,11 @@ class FollowCommandTests(unittest.TestCase):
 
     def run_tool(self, *words: str) -> subprocess.CompletedProcess:
         return subprocess.run(self.argv(*words), cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=120)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX processes and signals")
+class FollowCommandTests(FollowCommandCase):
+    """`lead-wait --follow` and `lead-wake` through the tool's command line, where the host isn't Claude Code."""
 
     def test_three_events_reach_its_output_as_three_lines_from_one_process(self) -> None:
         process = self.follow()
@@ -2375,6 +2390,182 @@ class FollowCommandTests(unittest.TestCase):
         self.assertEqual(started.returncode, 3, started.stderr)
 
 
+@unittest.skipIf(os.name == "nt", "POSIX processes and signals")
+class UnheardFollowTests(FollowCommandCase):
+    """`--follow` where Claude Code runs the command, which reports a background command only when it ends: refused, and
+    one already running counts as no listener and gives way to a one-shot wait, never leaving two."""
+
+    def claude(self, *words: str) -> subprocess.CompletedProcess:
+        return subprocess.run(self.argv(*words), cwd=self.repo, env=host_env("session-1"), capture_output=True, text=True,
+                              timeout=120)
+
+    def unheard(self, **changes: object) -> tuple[subprocess.Popen, dict]:
+        """A real follow listener, its lease then as an earlier release or Claude Code would have written it. Its own
+        refresh is a minute away."""
+        process = self.follow("--timeout", "60")
+        lease = {**json.loads(self.lease.read_text()), **changes}
+        for name in [name for name, value in changes.items() if value is None and name != "session"]:
+            del lease[name]
+        self.lease.write_text(json.dumps(lease))
+        return process, lease
+
+    ONE_SHOT = ("lead-wait", "--timeout", "0.3", "--poll", "0.05", *FollowCommandCase.CALM)
+
+    def test_claude_code_refuses_follow_saying_why_and_the_one_shot_to_run(self) -> None:
+        before = _tree(self.record.directory)
+        for variable in ({"CLAUDECODE": "1"}, {flow.SESSION_VARIABLE: "session-1"}):
+            with self.subTest(variable=variable):
+                refused = subprocess.run(self.argv("lead-wait", "--follow"), cwd=self.repo, env={**host_env(), **variable},
+                                         capture_output=True, text=True, timeout=120)
+                self.assertEqual((refused.returncode, refused.stdout), (2, ""))
+                self.assertIn("this host reports a background command only when it ends", refused.stderr)
+                self.assertRegex(refused.stderr, r"--delivery FX-1 lead-wait --after \d+ --output ")
+                self.assertNotIn("already runs", refused.stderr)
+        self.assertEqual(_tree(self.record.directory), before, "a refused lead-wait changed the record")
+        self.assertFalse(self.log.exists())
+
+    def test_the_refusal_says_how_to_stop_a_follow_listener_already_running(self) -> None:
+        process, _ = self.unheard(host="claude-code")
+        refused = self.claude("lead-wait", "--follow")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn(f"One already runs (pid {process.pid}): that command stops it and listens in its place", refused.stderr)
+        self.assertIsNone(process.poll(), "the refusal stopped it")
+
+    def test_the_refusal_names_a_listener_the_one_shot_would_be_refused_over(self) -> None:
+        process = self.follow()
+        refused = self.claude("lead-wait", "--follow")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn(f"A lead-wait already listens (pid {process.pid}), and only one can: stop that pid first",
+                      refused.stderr)
+        self.assertIsNone(process.poll())
+
+    def test_a_listener_that_does_not_stop_in_time_leaves_no_second_one_beside_it(self) -> None:
+        stubborn = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, "
+                                     "signal.SIG_IGN); print('up', flush=True); time.sleep(60)"],
+                                    stdout=subprocess.PIPE, text=True)
+        self.addCleanup(stubborn.stdout.close)
+        self.addCleanup(lambda: (stubborn.kill(), stubborn.wait()))
+        stubborn.stdout.readline()
+        lease = {"pid": stubborn.pid, "pidStarted": flow.process_started(stubborn.pid), "follow": True,
+                 "updatedAt": flow.utc_stamp(time.time())}
+        self.lease.write_text(json.dumps(lease))
+        with mock.patch.object(flow, "LISTENER_STOP_SECONDS", 0.3), \
+                self.assertRaisesRegex(flow.Stop, f"pid {stubborn.pid}.*didn't stop within"):
+            flow.stop_unheard(self.record.directory, lease)
+        self.assertEqual(json.loads(self.lease.read_text()), lease)
+
+    def test_a_one_shot_stops_an_unheard_follow_listener_before_it_starts_whoever_runs_it(self) -> None:
+        for changes, env in (({"host": "claude-code"}, host_env("session-1")), ({"host": None}, host_env())):
+            with self.subTest(changes=changes):
+                process, _ = self.unheard(**changes)
+                inner = subprocess.run(["pgrep", "-P", str(process.pid)], capture_output=True, text=True).stdout.split()
+                self.assertTrue(inner, "the listener had no wait of its own running")
+                started = subprocess.run(self.argv(*self.ONE_SHOT), cwd=self.repo, env=env, capture_output=True, text=True,
+                                         timeout=120)
+                self.assertEqual(started.returncode, 3, started.stdout + started.stderr)
+                self.assertIn(f"Stopped lead-wait --follow (pid {process.pid})", started.stdout)
+                self.assertIsNotNone(process.poll(), "the old listener still ran once the new one had started and ended")
+                self.assertEqual([pid for pid in inner if not flow.process_gone(int(pid))], [], "its wait outlived it")
+                self.assertFalse(self.lease.exists())
+
+    def test_a_listener_the_lease_cannot_prove_is_its_own_is_never_signalled(self) -> None:
+        process, lease = self.unheard(host="claude-code", pidStarted=None)
+        for words in (self.ONE_SHOT, ("lead-wait", "--follow")):
+            with self.subTest(words=words[:2]):
+                refused = self.claude(*words)
+                self.assertEqual(refused.returncode, 2, refused.stdout)
+                self.assertIn(f"stop pid {process.pid} yourself", refused.stderr)
+        self.assertIsNone(process.poll(), "it signalled a process it can't tell is the listener")
+        self.assertEqual(json.loads(self.lease.read_text()), lease, "a refused lead-wait changed the lease")
+
+    def test_a_lease_whose_pid_another_process_took_is_taken_with_no_signal(self) -> None:
+        bystander = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (bystander.kill(), bystander.wait()))
+        process, lease = self.unheard(host="claude-code")
+        process.terminate()
+        process.wait(timeout=30)
+        self.lease.write_text(json.dumps({**lease, "pid": bystander.pid, "pidStarted": "Thu Jan  1 00:00:00 1970"}))
+        started = self.claude(*self.ONE_SHOT)
+        self.assertEqual(started.returncode, 3, started.stdout + started.stderr)
+        self.assertIn(f"Took the lease of lead-wait --follow (pid {bystander.pid}) without stopping it", started.stdout)
+        self.assertIsNone(bystander.poll(), "it stopped another process")
+
+    def test_a_live_pid_whose_start_time_cannot_be_read_proves_nothing_and_one_that_ended_does(self) -> None:
+        with mock.patch.object(flow, "process_started", lambda pid: None):
+            for pid, proven in ((os.getpid(), False), (_dead_pid(), True)):
+                with self.subTest(proven=proven):
+                    self.assertIs(flow.provable({"pid": pid, "pidStarted": "then"}), proven)
+
+    def test_on_another_host_follow_takes_over_from_an_earlier_releases_listener_and_leaves_one(self) -> None:
+        old, _ = self.unheard(host=None)
+        new = subprocess.Popen(self.argv("lead-wait", "--follow", "--poll", "0.05", "--timeout", "60", *self.CALM),
+                               cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(new.stdout.close)
+        self.addCleanup(lambda: new.poll() is None and (new.terminate(), new.wait()))
+
+        def taken() -> bool:
+            with contextlib.suppress(OSError, ValueError):
+                return json.loads(self.lease.read_text())["pid"] == new.pid
+            return False
+        self.until(taken, "the new listener's lease")
+        self.assertIsNotNone(old.poll(), "two listeners write one output")
+        self.assertIn(f"Stopped lead-wait --follow (pid {old.pid})", new.stdout.readline())
+
+    def test_a_wait_started_once_an_overdue_wake_is_read_does_not_wake_for_it_again(self) -> None:
+        now = time.time()
+        # The supervisor's list as its last pass left it, the unread wake overdue in it.
+        (self.record.directory / "needs-you.json").write_text(json.dumps(
+            {"running": True, "staleAfter": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 600)),
+             "items": [{"kind": "listener", "who": "lead", "text": "unread", "since": flow.utc_stamp(now - 1900),
+                        "source": f"{self.log.name} beside the flow logs",
+                        "overdue": {"level": "operator", "seconds": 1900, "limit": 1800}}]}))
+        flow.log_wake(self.log, _result("event", 3, events=[_event(3)]), at=now - 1900)
+        # Unread, it wakes the wait. Read, with the list not yet drawn again, it doesn't.
+        woke = self.claude(*self.ONE_SHOT)
+        self.assertEqual((woke.returncode, json.loads(woke.stdout)["woke"]), (0, "attention"), woke.stderr)
+        self.assertEqual(self.claude("lead-wake").returncode, 0)
+        self.log.with_name("FX-1.wait.json").unlink()  # its restart would name the item as seen by itself
+        quiet = self.claude(*self.ONE_SHOT)
+        self.assertEqual((quiet.returncode, json.loads(quiet.stdout)["woke"]), (3, "expired"), quiet.stderr)
+
+    def test_a_one_shot_refused_over_its_own_arguments_stops_nothing(self) -> None:
+        process, lease = self.unheard(host="claude-code")
+        refused = self.claude("lead-wait", "--target-quiet", "soon")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIsNone(process.poll())
+        self.assertEqual(json.loads(self.lease.read_text()), lease)
+
+
+class ListenerHostTests(FollowCase):
+    """The lease says which host started its listener, and every reader judges by that, not by where it runs itself."""
+
+    def leases_from(self, env: dict[str, str], follow: bool) -> list[dict]:
+        self.leases.clear()
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.listen([STOP], follow=follow)
+        return self.leases
+
+    def test_the_lease_records_the_host_that_started_it(self) -> None:
+        for env, host in ((host_env("session-1"), "claude-code"), ({**host_env(), "CLAUDECODE": "1"}, "claude-code"),
+                          ({**host_env(), flow.SESSION_VARIABLE: "session-1"}, "claude-code"), (host_env(), None)):
+            for follow in (True, False):
+                with self.subTest(host=host, follow=follow):
+                    self.assertEqual({lease["host"] for lease in self.leases_from(env, follow)}, {host})
+
+    def test_a_reader_judges_by_the_lease_wherever_it_runs(self) -> None:
+        now = time.time()
+        for fields, heard in (({"follow": True, "host": "claude-code"}, False), ({"follow": True}, False),
+                              ({"follow": True, "host": None}, True), ({"follow": False, "host": "claude-code"}, True),
+                              ({"follow": False}, True), ({"follow": False, "host": None}, True)):
+            for reader in (host_env(), host_env("session-1")):
+                with self.subTest(fields=fields, claude="CLAUDECODE" in reader), \
+                        mock.patch.dict(os.environ, reader, clear=True):
+                    lease = {"pid": os.getpid(), "updatedAt": flow.utc_stamp(now), "session": "session-1", **fields}
+                    (self.state / "lead-wait.json").write_text(json.dumps(lease))
+                    self.assertEqual(flow.lead_listener(self.state), lease if heard else None)
+                    self.assertEqual(flow.lease_reach(self.state, "session-1"), (lease, None if heard else "unheard"))
+
+
 class ListenerEndedTests(unittest.TestCase):
     """What ends a follow listener besides a signal and its parent: its record gone, or its close finished."""
 
@@ -2409,6 +2600,7 @@ class OneListenerTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.enterContext(mock.patch.object(flow, "swap_in_use", lambda state: None))
+        self.enterContext(mock.patch.dict(os.environ, host_env(), clear=True))
         self.folder = Path(temporary.name)
         self.state = self.folder / "state"
         Record(self.state)
@@ -2419,7 +2611,7 @@ class OneListenerTests(unittest.TestCase):
         now = time.time()
         (self.state / "lead-wait.json").write_text(json.dumps(
             {"pid": os.getppid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 0,
-             "checkout": "/other", "follow": True, **fields}))
+             "checkout": "/other", "follow": True, "host": None, **fields}))
 
     def lead_wait(self, *, follow: bool) -> list:
         held = []
@@ -2458,8 +2650,8 @@ class OneListenerTests(unittest.TestCase):
         # From the lease's own session, so only a lease read as no listener lets it start: one still read as live
         # would be refused as one listener at a time.
         self.lease(parent={"pid": _dead_pid(), "started": None}, session="session-1")
-        with mock.patch.dict(os.environ, {flow.SESSION_VARIABLE: "session-1"}):
-            self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
+        with mock.patch.dict(os.environ, host_env("session-1"), clear=True):
+            self.assertEqual([held["follow"] for held in self.lead_wait(follow=False)], [False])
 
     def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
         # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
@@ -2549,12 +2741,10 @@ class OneListenerTests(unittest.TestCase):
         self.assertEqual(flow.starter_gone(1, True), "the process that started it, pid 1, is gone")
 
     def replace(self, lease: dict, session: str | None, now_started: str | None) -> tuple[list, list, str]:
-        """lead-wait --follow from session `session` over `lease`, the lease's pid now started at `now_started`: the
-        signals it sent, the leases it went on to hold, and what it printed."""
-        self.lease(**lease)
-        env = {key: value for key, value in os.environ.items() if key != flow.SESSION_VARIABLE}
-        if session:
-            env[flow.SESSION_VARIABLE] = session
+        """lead-wait from session `session` over `lease`, a one-shot wait's, the lease's pid now started at
+        `now_started`: the signals it sent, the leases it went on to hold, and what it printed."""
+        self.lease(**{"follow": False, **lease})
+        env = host_env(session)
         signals, out = [], io.StringIO()
         real_kill = os.kill
 
@@ -2567,7 +2757,7 @@ class OneListenerTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(flow, "process_started", lambda pid: now_started if pid == os.getppid() else None), \
                 mock.patch.object(flow.os, "kill", kill), contextlib.redirect_stdout(out):
-            held = self.lead_wait(follow=True)
+            held = self.lead_wait(follow=False)
         return signals, held, out.getvalue()
 
     def test_another_known_sessions_live_listener_is_stopped_by_its_pid_and_its_lease_taken(self) -> None:
@@ -2588,15 +2778,15 @@ class OneListenerTests(unittest.TestCase):
                 self.assertIn(why, out)
 
     def test_a_replacing_lead_wait_refused_over_its_own_arguments_stops_nothing(self) -> None:
-        self.lease(session="session-1", pidStarted="then")
+        self.lease(session="session-1", pidStarted="then", follow=False)
         before = _tree(self.state)
-        env = {**os.environ, flow.SESSION_VARIABLE: "session-2"}
+        env = host_env("session-2")
         signals = []
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(flow, "cfg", lambda: self.c), \
                 mock.patch.object(flow, "process_started", lambda pid: "then"), \
                 mock.patch.object(flow.os, "kill", lambda pid, sig: signals.append(sig) if sig else None), \
                 self.assertRaises(flow.Stop):
-            flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0", "--target-quiet", "soon"], follow=True))
+            flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0", "--target-quiet", "soon"], follow=False))
         self.assertEqual(signals, [], "a refused lead-wait stopped the other session's listener")
         self.assertEqual(_tree(self.state), before)
 
@@ -2624,7 +2814,8 @@ class AttentionTests(unittest.TestCase):
     defaults whenever they are bad, which doctor reports."""
 
     NOW = 1_800_000_000.0
-    LIMITS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+    LIMITS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120,
+              "unreadWakeSeconds": 1800}
 
     def item(self, kind: str = "stopped", ago: float | None = None, who: str = "lead") -> dict:
         return {"kind": kind, "who": who, "text": kind, "holding": False,
@@ -2647,14 +2838,25 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual({key: value for key, value in marked.items() if key != "overdue"}, item)
 
     def test_progress_holds_the_lead_chose_items_with_no_since_and_the_operators_never_age(self) -> None:
-        for kind in ("healthRunning", "suiteRunning", "paused", "parked", "report", "stale", "feedbackOpen", "listener"):
+        for kind in ("healthRunning", "suiteRunning", "paused", "parked", "report", "stale", "feedbackOpen"):
             with self.subTest(kind=kind):
                 self.assertIsNone(self.overdue(self.item(kind, ago=5 * 3600)))
         self.assertIsNone(self.overdue(self.item(ago=None)))
+        # The item while no lead-wait runs has no since, so it never ages; an unread wake's has one.
+        self.assertIsNone(self.overdue(self.item("listener", ago=None)))
         self.assertIsNone(self.overdue(self.item(ago=5 * 3600, who="operator")))
         self.assertEqual(flow.OVERDUE_KINDS, {
             "stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked", "laneAsks",
             "healthFailed", "readyToStart", "assignmentStranded", "laneQuiet", "listenerDeaf", "hostedStopped"})
+
+    def test_an_unread_wake_goes_straight_to_the_operators_level_past_its_own_limit(self) -> None:
+        self.assertIsNone(self.overdue(self.item("listener", ago=1800)))
+        self.assertEqual(self.overdue(self.item("listener", ago=1801)), {"level": "operator", "seconds": 1801, "limit": 1800})
+        self.assertEqual(self.overdue(self.item("listener", ago=61), unreadWakeSeconds=60),
+                         {"level": "operator", "seconds": 61, "limit": 60})
+        self.assertIsNone(self.overdue(self.item("listener", ago=5 * 3600), unreadWakeSeconds=0))
+        # The other limits are not its own.
+        self.assertIsNone(self.overdue(self.item("listener", ago=1700), leadSeconds=60, operatorSeconds=60))
 
     def quiet(self, state: str, unmoved: float, limit: object = None) -> list[dict]:
         moved = flow.utc_stamp(self.NOW - unmoved)
@@ -2689,7 +2891,8 @@ class AttentionTests(unittest.TestCase):
                 self.assertIn(said, detail)
         doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 600, "operatorSeconds": 0}})
         self.assertEqual(doctor.attention(),
-                         ("ok", "leadSeconds 600, operatorSeconds 0, laneQuietSeconds 3600, deafSeconds 120"))
+                         ("ok", "leadSeconds 600, operatorSeconds 0, laneQuietSeconds 3600, deafSeconds 120, "
+                               "unreadWakeSeconds 1800"))
         doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 1800, "operatorSeconds": 1800}})
         self.assertEqual(doctor.attention()[0], "ok")
         doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSecond": 1800}})
@@ -3149,8 +3352,8 @@ class DeafListenerTests(unittest.TestCase):
 
 
 class ListenerWordsTests(unittest.TestCase):
-    """What the lead commands print about the listener: the one-shot command by default, the --follow line only where
-    the proven host's session variable is set, and a running follow listener named as one that keeps listening."""
+    """What the lead commands print about the listener: the one-shot command on every host, never an offer of --follow,
+    a running follow listener named as one that keeps listening, and one whose wakes reach nobody named as that."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -3162,31 +3365,23 @@ class ListenerWordsTests(unittest.TestCase):
                                        flow_log=folder / "flow-log")
 
     def lines(self, session: str | None) -> str:
-        env = {key: value for key, value in os.environ.items() if key != flow.SESSION_VARIABLE}
-        if session:
-            env[flow.SESSION_VARIABLE] = session
+        env = host_env(session)
         with mock.patch.dict(os.environ, env, clear=True):
             return "\n".join(flow.listener_lines(self.c))
 
-    def test_the_one_shot_command_is_the_printed_default_and_names_the_host_s_own_background_command(self) -> None:
-        out = self.lines(None)
-        self.assertIn("The lead's wake: lane-1 (working), and no lead-wait is listening.", out)
-        self.assertIn("as the host's own background command, not with a shell `&`, which the host does not track", out)
-        self.assertRegex(out, r"\n  .+ --delivery FX-1 lead-wait --after \d+ --output ")
-        self.assertNotIn("--follow", out)
-
-    def test_the_follow_line_is_added_only_where_the_proven_host_runs_the_command(self) -> None:
-        out = self.lines("session-1")
-        self.assertRegex(out, r"\n  .+ --delivery FX-1 lead-wait --after \d+ --output ")
-        self.assertIn("add --follow and start it once, as a background command whose every output line reaches you", out)
-        self.assertNotIn("--follow", out.split("\n")[1], "the printed command is the one-shot form")
+    def test_every_host_is_given_the_one_shot_command_and_none_is_offered_follow(self) -> None:
+        for session in (None, "session-1"):
+            with self.subTest(session=session):
+                out = self.lines(session)
+                self.assertIn("The lead's wake: lane-1 (working), and no lead-wait is listening.", out)
+                self.assertIn("as the host's own background command, not with a shell `&`, which the host does not track", out)
+                self.assertRegex(out, r"\n  .+ --delivery FX-1 lead-wait --after \d+ --output ")
+                self.assertNotIn("--follow", out)
 
     def hook_words(self, session: str | None) -> tuple[str, str]:
         """lead.may-stop's reason and delivery.orient's context for this record's lead, with or without the session
         variable."""
-        env = {key: value for key, value in os.environ.items() if key != flow.SESSION_VARIABLE}
-        if session:
-            env[flow.SESSION_VARIABLE] = session
+        env = host_env(session)
         self.c.flow_raw = {"hooks": {"lead.may-stop": "enforce"}}
         seat = types.SimpleNamespace(role="lead", configs=[self.c], doubted=False)
         doc = flow.shown_record(ROOT, self.c.state)
@@ -3197,15 +3392,34 @@ class ListenerWordsTests(unittest.TestCase):
             reason = flow.lead_may_stop({"cwd": str(self.c.root), "stop_hook_active": True})["reason"]
             return reason, flow.orientation(seat)
 
-    def test_the_stop_hook_and_the_orientation_offer_follow_only_where_the_proven_host_runs(self) -> None:
-        reason, context = self.hook_words(None)
-        self.assertIn("as the host's own background command, not with a shell `&`", reason)
-        self.assertNotIn("--follow", reason + context)
-        reason, context = self.hook_words("session-1")
-        for words in (reason, context):
-            self.assertIn("add --follow and start it once, as a background command whose every output line reaches you",
-                          words)
-        self.assertNotIn("--follow", context.split("\n- This host")[0], "the printed command is the one-shot form")
+    def test_the_stop_hook_and_the_orientation_never_offer_follow(self) -> None:
+        for session in (None, "session-1"):
+            with self.subTest(session=session):
+                reason, context = self.hook_words(session)
+                self.assertIn("as the host's own background command, not with a shell `&`", reason)
+                self.assertRegex(context, r"start this in the background before you end your turn: .+ lead-wait --after ")
+                self.assertNotIn("--follow", reason + context)
+
+    def test_a_follow_listener_nobody_hears_is_named_with_the_one_shot_that_replaces_it(self) -> None:
+        now = time.time()
+        for host in ({"host": "claude-code"}, {}):
+            (self.c.state / "lead-wait.json").write_text(json.dumps(
+                {"pid": os.getpid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 2,
+                 "checkout": "/lead", "follow": True, **host}))
+            why = ("its host reports a background command only when it ends" if host else
+                   "its lease doesn't say which host started it")
+            for reader in (None, "session-1"):
+                with self.subTest(host=host, reader=reader):
+                    out, (reason, context) = self.lines(reader), self.hook_words(reader)
+                    with mock.patch.dict(os.environ, host_env(reader), clear=True):
+                        status = flow.listener_words(self.c)
+                    for words in (out, reason, context, status):
+                        self.assertIn(f"lead-wait --follow (pid {os.getpid()}) runs, but its wakes may reach nobody: {why}",
+                                      words)
+                    for words in (out, reason, context):
+                        self.assertRegex(words, r"--delivery FX-1 lead-wait --after \d+ --output ")
+                        self.assertNotIn("is listening (pid", words)
+                    self.assertIn("the lead isn't listening", status)
 
     def test_the_orientation_names_a_running_follow_listener(self) -> None:
         now = time.time()
@@ -3213,7 +3427,7 @@ class ListenerWordsTests(unittest.TestCase):
             with self.subTest(follow=follow):
                 (self.c.state / "lead-wait.json").write_text(json.dumps(
                     {"pid": os.getpid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 2,
-                     "checkout": "/lead", "follow": follow}))
+                     "checkout": "/lead", "follow": follow, "host": None}))
                 seat = types.SimpleNamespace(role="lead", configs=[self.c], doubted=False)
                 doc = flow.shown_record(ROOT, self.c.state)
                 with mock.patch.object(flow, "as_lead", lambda c: None), mock.patch.object(flow, "record_of", lambda c: doc), \
@@ -3230,11 +3444,10 @@ class ListenerWordsTests(unittest.TestCase):
             with self.subTest(follow=follow):
                 (self.c.state / "lead-wait.json").write_text(json.dumps(
                     {"pid": os.getpid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 2,
-                     "checkout": "/lead", "follow": follow}))
+                     "checkout": "/lead", "follow": follow, "host": None}))
                 out = self.lines("session-1")
                 self.assertIn(f"{words} (pid {os.getpid()}, after journal entry 2)", out)
                 self.assertIn("lead-wake", out)
-                self.assertNotIn("add --follow", out)
 
 
 class StopHoldTests(unittest.TestCase):
@@ -3255,7 +3468,7 @@ class StopHoldTests(unittest.TestCase):
     def lease(self, **fields) -> None:
         (self.c.state / "lead-wait.json").write_text(json.dumps(
             {"pid": os.getpid(), "startedAt": flow.utc_stamp(self.at), "updatedAt": flow.utc_stamp(self.at), "after": 0,
-             "checkout": "/lead", "follow": True, **fields}))
+             "checkout": "/lead", "follow": True, "host": None, **fields}))
 
     def parent(self, **fields) -> dict:
         return {"pid": os.getppid(), "started": flow.process_started(os.getppid()), **fields}
@@ -3318,6 +3531,15 @@ class StopHoldTests(unittest.TestCase):
         self.assertEqual(verdict["verdict"], "block")
         self.assertIn(f"lead-wait pid {os.getpid()} listens for another session, not this one, while lane-1 (working)",
                       verdict["reason"])
+
+    def test_a_follow_listener_claude_code_started_holds_the_stop_of_its_own_session(self) -> None:
+        self.lease(parent=self.parent(), session="session-1", host="claude-code")
+        verdict, journalled = self.stop()
+        self.assertEqual(verdict["verdict"], "block")
+        self.assertIn(f"the lead isn't listening: lead-wait --follow (pid {os.getpid()}) runs, but its wakes may reach "
+                      "nobody", verdict["reason"])
+        self.assertIn("while lane-1 (working)", verdict["reason"])
+        self.assertEqual(len(journalled), 1)
 
     def test_with_either_session_unknown_or_neither_new_field_it_is_judged_by_pid_and_parent(self) -> None:
         for fields, session in (({"parent": self.parent()}, "session-2"), ({"parent": self.parent(), "session": "s"}, None),
@@ -3440,6 +3662,108 @@ class LeadWakeTests(FollowCase):
         self.assertEqual(out[-1], f"Start the next lead-wait: {command}")
         self.assertIn("lead-wait --after ", command)
         self.assertIn(" --output ", command)
+
+
+class UnreadWakeItemTests(FollowCase):
+    """An unread wake's "Needs you" item ages from when the oldest unread wake was logged, whatever listens."""
+
+    NOW = 1_800_000_000.0
+
+    def setUp(self) -> None:
+        super().setUp()
+        Record(self.state).add_lanes("lane-1")
+        self.c = types.SimpleNamespace(state=self.state, release=ROOT, root=self.folder, delivery="FX-1", flow_raw={},
+                                       flow_log=self.folder / "flow-log")
+
+    def since(self) -> float | None:
+        return flow.stamp_seconds(flow.unread_since(self.c, flow.unread_wakes(self.c)))
+
+    def test_a_logged_wake_says_when(self) -> None:
+        before = time.time()
+        flow.log_wake(self.log, _result("event", 3, events=[_event(3)]))
+        [wake] = self.wakes()
+        self.assertTrue(before - 1 <= flow.stamp_seconds(wake["at"]) <= time.time() + 1, wake)
+
+    def test_it_ages_from_the_oldest_unread_wake_and_reading_starts_the_next_afresh(self) -> None:
+        for ago in (7200, 60):
+            flow.log_wake(self.log, _result("event", 3, events=[_event(3)]), at=self.NOW - ago)
+        self.assertEqual(self.since(), self.NOW - 7200)
+        with mock.patch.object(flow, "cfg", lambda: self.c), contextlib.redirect_stdout(io.StringIO()):
+            flow.lead_wake(types.SimpleNamespace(json=False))
+        self.assertEqual(flow.unread_wakes(self.c), [])
+        flow.log_wake(self.log, _result("event", 4, events=[_event(4)]), at=self.NOW)
+        self.assertEqual(self.since(), self.NOW)
+
+    def test_wakes_an_earlier_release_logged_without_a_time_age_from_the_first_that_has_one_or_the_logs_last_write(self) -> None:
+        self.log.write_text(json.dumps({"wake": 1, **_result("event", 3, events=[_event(3)])}) + "\n")
+        os.utime(self.log, (self.NOW - 500, self.NOW - 500))
+        self.assertEqual(self.since(), self.NOW - 500)
+        flow.log_wake(self.log, _result("event", 4, events=[_event(4)]), at=self.NOW - 400)
+        flow.log_wake(self.log, _result("event", 5, events=[_event(5)]), at=self.NOW - 300)
+        self.assertEqual(self.since(), self.NOW - 400)
+
+    def test_needs_you_marks_it_overdue_for_the_operator_while_a_lease_is_live_until_lead_wake(self) -> None:
+        now = float(int(time.time()))  # a whole second, which a stamp holds exactly, so the age is exact too
+        (self.state / "lead-wait.json").write_text(json.dumps(
+            {"pid": os.getpid(), "updatedAt": flow.utc_stamp(now), "after": 9, "follow": False, "host": "claude-code"}))
+        flow.log_wake(self.log, _result("event", 3, events=[_event(3)]), at=now - 1900)
+        self.assertIsNotNone(flow.lead_listener(self.state))
+
+        def listed() -> list[dict]:
+            doc = flow.shown_record(ROOT, self.state)
+            return [item for item in flow.mark_overdue(flow.wake_needs(self.c, doc["state"], frozenset()), now,
+                                                       flow.attention_limits(self.c)) if item["kind"] == "listener"]
+        [item] = listed()
+        self.assertEqual((item["who"], item["holding"], item["overdue"]),
+                         ("lead", False, {"level": "operator", "seconds": 1900, "limit": 1800}))
+        self.assertIn("wake 1", item["text"])
+        self.c.flow_raw = {"attention": {"unreadWakeSeconds": 0}}
+        self.assertNotIn("overdue", listed()[0])
+        with mock.patch.object(flow, "cfg", lambda: self.c), contextlib.redirect_stdout(io.StringIO()):
+            flow.lead_wake(types.SimpleNamespace(json=False))
+        self.assertEqual(listed(), [])
+
+    def test_a_follow_listener_nobody_hears_leaves_the_not_listening_item_beside_the_unread_wakes(self) -> None:
+        now = time.time()
+        for host, count in (("claude-code", 1), (None, 0)):
+            with self.subTest(host=host):
+                (self.state / "lead-wait.json").write_text(json.dumps(
+                    {"pid": os.getpid(), "updatedAt": flow.utc_stamp(now), "after": 9, "follow": True, "host": host}))
+                items = flow.wake_needs(self.c, flow.shown_record(ROOT, self.state)["state"], frozenset())
+                self.assertEqual([item["source"] for item in items], ["lead-wait.json in the record"] * count)
+
+
+class FollowDocsTests(unittest.TestCase):
+    """The guide and the skills say which form Claude Code uses, and nothing offers --follow there."""
+
+    def words(self, path: Path) -> str:
+        return " ".join(path.read_text(encoding="utf-8").split())
+
+    def test_the_guide_the_skills_and_the_configuration_say_it(self) -> None:
+        guide = self.words(GUIDE)
+        for phrase in ("A host that sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` uses the one-shot form",
+                       "a background `Bash` command reports only its end, `Monitor` passes each line on but ends its command "
+                       "after at most 30 minutes, and nothing tells the tool which of them started it",
+                       "`lead-wait --follow` refuses there, before it changes anything",
+                       "The lease's `host`",
+                       "A follow lease with no `host`, from an earlier release, counts as no listener"):
+            self.assertIn(phrase, guide)
+        skills = ROOT / "skills"
+        self.assertIn("Where the host sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` it refuses `--follow`",
+                      self.words(skills / "run-delivery/SKILL.md"))
+        self.assertIn("That is the one-shot form. `lead-wait --follow` refuses on a host that sets `CLAUDECODE`",
+                      self.words(skills / "orchestrate-work/SKILL.md"))
+        config = self.words(skills / "run-delivery/references/config.md")
+        self.assertIn('"unreadWakeSeconds": 1800', config)
+        self.assertIn("On Claude Code, use the one-shot form", config)
+
+    def test_no_skill_offers_follow_to_a_host_by_its_running_lines(self) -> None:
+        withdrawn = ("add --follow", "suits a host that passes", "passes a running background command's lines to the session",
+                     "whose every output line reaches you", "in-host proof", "the proven host")
+        for path in sorted((ROOT / "skills").rglob("*")):
+            if path.suffix in (".md", ".py", ".json") and "__pycache__" not in path.parts:
+                said = self.words(path)
+                self.assertEqual([phrase for phrase in withdrawn if phrase in said], [], path)
 
 
 class TargetQuietTests(unittest.TestCase):

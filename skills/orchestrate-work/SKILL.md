@@ -286,6 +286,8 @@ With run-delivery the wait is `run_delivery.py lead-wait`, which wraps it,
 keeps its arguments, output and exit, and holds a lease in the record while it
 runs, so the supervisor's "Needs you" and the live view say when the lead isn't
 listening, and the lead commands print the exact `lead-wait` to start.
+That is the one-shot form. `lead-wait --follow` refuses on a host that sets
+`CLAUDECODE`, which may not pass its lines on.
 
 The wait reads the record and the machine only, and returns on a hand-off, a
 failed check, a merge, a stop, a broken base, a blocker, a blocked lane, or
