@@ -111,6 +111,15 @@ kept with the delivery's tooling, so they never ship.
 
 `run_delivery.py` picks the delivery from `--delivery KEY` or `RUN_DELIVERY_DELIVERY`. Failing that, it uses the only
 delivery file there is, or the one whose base branch or story branches match the current branch.
+Failing those, it takes the only delivery not known to be closed. A delivery is known to be closed when this machine
+holds its `closed.json`, or when the binding's `state.trackerSnapshot` shows its parent completed or canceled. That
+tracker answer is asked once a command. A closed one is kept in the repository's git common directory, at
+`run-delivery/tracker-closed/<key>.json`, which every checkout of the repository shares and none tracks. It holds the
+answer, when it was asked, the blob of the delivery file it was asked for and the record's last journal id then.
+Writing it makes no record folder and no lead checkout path. The tracker is asked again once the delivery file changes,
+the record holds a `lane.assigned`, `candidate.handed` or `check.started` after it, or a command names the delivery
+with `--delivery` or `RUN_DELIVERY_DELIVERY`. An open answer and a failed ask are never kept. A delivery reopened only
+in the tracker, with no record here and an unchanged file, stays known closed until a command names it.
 
 Paths are relative to the repository root unless noted. `~` is expanded. Placeholders are filled where listed.
 

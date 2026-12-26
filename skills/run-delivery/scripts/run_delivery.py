@@ -929,6 +929,32 @@ def lane_base(root: Path) -> str | None:
     return os.environ.get("RUN_DELIVERY_BASE") or (load_json(lane_base_file(root)) or {}).get("base")
 
 
+# Each delivery's tracker answer, asked once a command: (checkout root, key) -> whether it is known closed.
+TRACKER_ANSWERS: dict[tuple[str, str], bool] = {}
+TRACKER_CLOSED_STATES = ("completed", "canceled")
+
+
+def git_common_dir(root: Path) -> Path | None:
+    """The git common directory of the checkout at `root`, read from its `.git` without a git command: the folder
+    itself, or for a linked worktree the one its gitdir's `commondir` names. None outside a repository."""
+    dot = Path(root) / ".git"
+    try:
+        if dot.is_dir():
+            return dot.resolve()
+        named = dot.read_text(encoding="utf-8").strip()
+        if not named.startswith("gitdir:"):
+            return None
+        gitdir = Path(named[len("gitdir:"):].strip())
+        gitdir = gitdir if gitdir.is_absolute() else (Path(root) / gitdir)
+        common = gitdir / "commondir"
+        if not common.is_file():
+            return gitdir.resolve()
+        found = Path(common.read_text(encoding="utf-8").strip())
+        return (found if found.is_absolute() else gitdir / found).resolve()
+    except OSError:
+        return None
+
+
 class Shelf:
     """Where the delivery's shared files are read from: the own config, the binding, delivery-views.json, the delivery
     file, the plan and the brief notes. The lead's checkout, on the delivery base, reads its own working tree. A lane
@@ -1450,7 +1476,10 @@ class Config:
         if self.conflicts:
             raise Stop("the repository's configs disagree:\n  " + "\n  ".join(self.conflicts))
         self.delivery, self.planning = None, False
-        key = delivery or setting("RUN_DELIVERY_DELIVERY") or (self.pick_delivery(need_delivery) if pick else None)
+        named = delivery or setting("RUN_DELIVERY_DELIVERY")
+        if named:
+            self.forget_tracker_closed(named)  # a command that names a delivery asks the tracker about it again
+        key = named or (self.pick_delivery(need_delivery) if pick else None)
         if key:
             self.load_delivery(key)
 
@@ -1546,24 +1575,99 @@ class Config:
 
     def tracker_closed(self, key: str, d: dict) -> bool:
         """Whether the binding's tracker snapshot, run for the delivery's own key, shows its parent completed or
-        canceled. Without a tracker snapshot, or when it fails or doesn't say, the delivery isn't known to be closed."""
-        asked = self.__dict__.setdefault("tracker_answers", {})  # each delivery's tracker is asked once per command
-        if key not in asked:
-            asked[key] = self.ask_tracker(key, d)
-        return asked[key]
+        canceled. Without a tracker snapshot, or when it fails or doesn't say, the delivery isn't known to be closed.
 
-    def ask_tracker(self, key: str, d: dict) -> bool:
+        A closed answer is kept in the git common directory (see `tracker_closed_path`) and stands until the delivery
+        file changes, the record reopens after it, or a command names the delivery; an open answer and a failed ask
+        are asked again by the next command, and once a command."""
+        asked = (str(self.root), key)
+        if asked not in TRACKER_ANSWERS:
+            TRACKER_ANSWERS[asked] = self.kept_closed(key, d) or self.ask_and_keep(key, d)
+        return TRACKER_ANSWERS[asked]
+
+    def ask_tracker(self, key: str, d: dict) -> str | None:
+        """The tracker's state for the delivery's parent, when its snapshot names that parent; None otherwise."""
         spec = (self.binding.get("state") or {}).get("trackerSnapshot")
         if not spec:
-            return False
+            return None
         argv = expand_argv(spec["argv"], stateDirectory=str(self.state_of(key, d)), parent=key)
         try:
             taken = run(argv, cwd=self.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)))
             parent = json.loads(taken.stdout).get("parent") if taken.returncode == 0 else None
         except (subprocess.TimeoutExpired, OSError, ValueError, AttributeError):
+            return None
+        if not isinstance(parent, dict) or parent.get("subject") != key or not isinstance(parent.get("state"), str):
+            return None
+        return parent["state"]
+
+    def ask_and_keep(self, key: str, d: dict) -> bool:
+        """Ask the tracker, and keep a closed answer with when it was asked, the delivery file it was asked for and how
+        far the record went then. Writing it makes no record folder and no lead checkout path."""
+        through = max((entry["id"] for entry in self.record_entries(key, d)), default=0)
+        asked_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        answer = self.ask_tracker(key, d)
+        if answer not in TRACKER_CLOSED_STATES:
             return False
-        return (isinstance(parent, dict) and parent.get("subject") == key
-                and parent.get("state") in ("completed", "canceled"))
+        path = self.tracker_closed_path(key)
+        if path is not None:
+            with contextlib.suppress(OSError):  # an answer that can't be kept is asked again next time
+                path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = path.with_name(f".{path.name}.{os.getpid()}")
+                temporary.write_text(json.dumps({"answer": answer, "askedAt": asked_at, "blob": self.delivery_blob(key),
+                                                 "journalThrough": through}, indent=2) + "\n", encoding="utf-8")
+                os.replace(temporary, path)
+        return True
+
+    def kept_closed(self, key: str, d: dict) -> bool:
+        """Whether a kept closed answer stands: kept for this delivery file, with no reopening in the record since."""
+        path = self.tracker_closed_path(key)
+        kept = load_json(path) if path is not None and path.is_file() else None
+        if not isinstance(kept, dict) or kept.get("answer") not in TRACKER_CLOSED_STATES:
+            return False
+        blob = self.delivery_blob(key)
+        if blob is None or kept.get("blob") != blob:
+            return False
+        through = kept.get("journalThrough")
+        through = through if isinstance(through, int) else 0
+        return not any(entry["kind"] in REOPENING and entry["id"] > through for entry in self.record_entries(key, d))
+
+    def record_entries(self, key: str, d: dict) -> list[dict]:
+        """The ids and kinds of the delivery record's journal entries on this machine; none without a record."""
+        try:
+            journal = self.state_of(key, d) / "journal.jsonl"
+            lines = journal.read_text(encoding="utf-8").splitlines() if journal.is_file() else []
+        except (OSError, Stop):
+            return []
+        entries = []
+        for line in lines:
+            with contextlib.suppress(ValueError):
+                entry = json.loads(line)
+                if isinstance(entry, dict) and isinstance(entry.get("id"), int) and isinstance(entry.get("kind"), str):
+                    entries.append(entry)
+        return entries
+
+    def delivery_blob(self, key: str) -> str | None:
+        """The git blob id of the delivery file as this checkout reads it."""
+        text = self.shelf.text(f"{self.deliveries_rel}/{key}.json")
+        if text is None:
+            return None
+        data = text.encode("utf-8")
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    def tracker_closed_path(self, key: str) -> Path | None:
+        """Where a delivery's closed tracker answer is kept: the repository's git common directory, which every
+        checkout of it shares and none tracks, under run-delivery/tracker-closed/."""
+        common = git_common_dir(self.root)
+        if common is None:
+            return None
+        return common / "run-delivery" / "tracker-closed" / f"{key.replace('%', '%25').replace('/', '%2F')}.json"
+
+    def forget_tracker_closed(self, key: str) -> None:
+        path = self.tracker_closed_path(key)
+        if path is not None:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+        TRACKER_ANSWERS.pop((str(self.root), key), None)
 
     def not_known_closed(self, files: dict[str, dict]) -> list[str]:
         """The deliveries not known to be closed: no closed.json here, and no tracker snapshot showing the parent
