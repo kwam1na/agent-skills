@@ -10208,7 +10208,8 @@ raise ValueError("no program here")
                            f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
                            f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
                            f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
-                           f"APPLIED = {str(applied)!r}\n" + does)
+                           f"APPLIED = {str(applied)!r}\n"
+                           f"RECORD = {str(fx.tmp / 'record/state.json')!r}\n" + does)
         return fx, applied
 
     def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
@@ -10226,6 +10227,34 @@ raise ValueError("no program here")
         status = json.loads((fx.tmp / "record/supervisor.json").read_text())
         self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
         self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
+
+    # As STOP_AND_MOVE, but what goes as its stop begins is the record.
+    STOP_AND_LOSE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def lost_as_it_stops(self):
+        os.unlink(RECORD)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = lost_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_whose_record_goes_as_it_begins_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against looking only after a pass that raised: no supervisor can adopt a view whose record is gone.
+        fx, _ = self.release_applied_in_a_pass(self.STOP_AND_LOSE)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+        [view] = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertFalse(alive(view), "the view outlived its supervisor")
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
 
     MOVE_AND_RAISE = """\
 import os, sys
