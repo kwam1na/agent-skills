@@ -12510,10 +12510,33 @@ class TrackerClosedKeptTests(unittest.TestCase):
         self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
         self.picked(fx)
         self.assertEqual(self.asked(calls), ["FX-5"])
+        # An entry that reopens nothing leaves the answer standing.
         with (record / "journal.jsonl").open("a") as journal:
             journal.write(json.dumps({"id": 2, "kind": "delivery.closed"}) + "\n")
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-5"])
+        with (record / "journal.jsonl").open("a") as journal:
             journal.write(json.dumps({"id": 3, "kind": "check.started", "subject": "FX-2"}) + "\n")
         self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        # Named through RUN_DELIVERY_DELIVERY, as with --delivery.
+        self.assertTrue(self.kept(fx).exists())
+        fx.flow("lead-hints", cwd=fx.main, env={**fx.env, "RUN_DELIVERY_DELIVERY": "FX-1"})
+        self.assertFalse(self.kept(fx).exists())
+        calls.unlink(missing_ok=True)
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        # An open answer to a later ask removes an answer kept for an earlier file, so a checkout that reads that file
+        # again (a lane on a base that hasn't moved, or a revert) asks again too.
+        before = path.read_text()
+        path.write_text(json.dumps({**json.loads(before), "headline": "FX-1: again"}, indent=2))
+        self.states(fx, {"FX-1": "started", "FX-5": "started"}, "FX-1 reopened in the tracker, its file changed")
+        self.picked(fx)
+        self.assertFalse(self.kept(fx).exists())
+        path.write_text(before)
+        commit(fx.main, "FX-1's file reverted")
+        calls.unlink(missing_ok=True)
+        self.assertEqual(self.picked(fx)[0], 2)
         self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
 
     def test_a_kept_answer_makes_no_folder_and_is_read_from_a_lane_worktree(self) -> None:

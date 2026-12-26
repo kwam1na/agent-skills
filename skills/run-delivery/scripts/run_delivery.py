@@ -1606,9 +1606,13 @@ class Config:
         through = max((entry["id"] for entry in self.record_entries(key, d)), default=0)
         asked_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         answer = self.ask_tracker(key, d)
-        if answer not in TRACKER_CLOSED_STATES:
-            return False
         path = self.tracker_closed_path(key)
+        if answer not in TRACKER_CLOSED_STATES:
+            # An answer kept for an earlier file goes too: a checkout that reads that file again asks again.
+            if path is not None:
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+            return False
         if path is not None:
             with contextlib.suppress(OSError):  # an answer that can't be kept is asked again next time
                 path.parent.mkdir(parents=True, exist_ok=True)
