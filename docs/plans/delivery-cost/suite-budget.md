@@ -80,9 +80,13 @@ target again. The target isn't met by dropping assertions or by raising a limit.
    that was removed. S1 adds the two checks that read it:
    - **Ids.** Every id in the baseline's `discoveredTests` or in S1's own run is in the suite or in the list. An entry
      whose id is still in the suite, or whose target doesn't exist, is refused.
-   - **Assertions.** A script reads the test modules at a base and a head, and compares each function's assertion calls,
-     the tests' and their helpers', by their text. Each difference is in the list or the script fails. A story whose
-     comparison is empty says so. Reviewers read each listed target and confirm it holds the assertion.
+   - **Assertions.** `scripts/compare-test-assertions.py` reads the test modules at a base and a head, and compares each
+     function's assertions, the tests' and their helpers'. It reads `self.assert*`, `self.fail`, a bare `assert`,
+     `raise AssertionError`, and a call to a test helper that raises one, `expect()` included. It counts how many times
+     each appears in a function. The header of every loop, condition and `with` around an assertion is part of its text,
+     and so are the literal rows a loop runs over. One removed or changed is in the list or the script fails. One only
+     added isn't a difference. A story whose comparison is empty says so. Reviewers read each listed target and confirm it
+     holds the assertion.
 3. **A shared set-up is restored, never reused as it was left.** Classes share through `kept_fixture()`, which copies the
    built folder back for each case. Each converted class passes in order, reversed and shuffled with three recorded seeds.
    A class that checks the set-up commands themselves keeps running them.
@@ -102,10 +106,13 @@ target again. The target isn't met by dropping assertions or by raising a limit.
 6. **A tool calls the state module it has loaded only where a process adds nothing.** A call that relies on its own
    process, for its lock, its exit code, its timeout or its writer's identity, stays one. S5 lists each call it moves and
    what that call's process gave it.
-7. **The hand-off reports, and refuses nothing.** The lane names a `--timings` file from its own run. The tool takes the
-   ids that file ran and the ids at the story's base, and the lead's check adds one note to `handoff.checked`: how many
-   ids the story adds and their summed seconds, or "not measured". The record and the views already show those notes, so
-   no record shape changes.
+7. **The acceptance reports what a story adds, and refuses nothing.** `scripts/added-tests.py --base <commit> --timings
+   <file>` counts the ids discovered at the head less those at the base, and takes seconds only for those the file ran. It
+   prints one line: how many the story adds, the seconds measured, and how many weren't measured. A timings file records
+   the commit it ran at, and one from another commit counts as not measured. The lane leaves its file in its checkout, the
+   lead runs the script there, and `lead-accept --note <text>` puts the line in the notes `handoff.checked` already has,
+   which the record and the line map already show. The tool knows nothing of this repository's runner, and no record shape
+   changes.
 8. **No limit rises.** `wallSeconds` and its ceiling in `tests/test_suite_budget.py` go from 3,900 to 3,300 in the
    last change, after a run on Olorin passes inside 3,000s. `serialSeconds`, `unitSeconds` and `serial` don't change.
 
@@ -120,8 +127,8 @@ target again. The target isn't met by dropping assertions or by raising a limit.
 
 ## Docs response
 
-Required. `AGENTS.md` takes the new budget wording, and the solution note on suite time takes the bytecode folder and what
-sharing saved. S2 corrects that note, S5 the run-delivery page, and S6 the rest.
+Required. `AGENTS.md` takes the new budget wording, and the solution note on suite time takes how kept code
+is found and what sharing saved. S2 corrects that note, S5 the run-delivery page, and S6 the rest.
 
 ## Finish line
 
@@ -133,33 +140,35 @@ sharing saved. S2 corrects that note, S5 the run-delivery page, and S6 the rest.
 3. A second full suite passes on Olorin while another occupies the machine, apart from the units `tests/suite-budget.json`
    lists as `serial`. Its time isn't held to the budget.
 4. Every converted class passes in order, reversed and shuffled.
-5. A hand-off from a story that adds tests shows how many and their seconds, in the lead's record and on the line map.
+5. The acceptance of a story that adds tests shows how many, their seconds and how many weren't measured, in the lead's record and on the line map.
 6. Each story's record holds its unit-seconds at the base and at the head.
 
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | S1, S2 | `scripts/run-tests.py`, `scripts/compare-test-assertions.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py`, `tests/test_compare_test_assertions.py` |
+| 1 | 1 | S1, S2 | `scripts/run-tests.py`, `scripts/compare-test-assertions.py`, `scripts/added-tests.py`, `tests/__init__.py`, `tests/cached_main.py`, `tests/test_run_tests.py`, `tests/test_suite_budget.py`, `tests/test_compare_test_assertions.py`, `tests/test_added_tests.py`, `tests/test_test_environment.py` |
 | 2 | 2 | S3 | `tests/test_run_delivery.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_pr_review.py` |
 | 2 | 3 | S4 | `tests/test_run_delivery_supervisor.py` |
 | 3 | 2 | S5 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
 | 4 | 1 | S6 | `tests/suite-budget.json`, `AGENTS.md` |
 
-Only S5 edits a product script, and it refreshes `provenance.lock.json`. The new test module is catalogued in
+Only S5 edits a product script, and it refreshes `provenance.lock.json`. The two new test modules are catalogued in
 `.agents/orchestration.json` and `tests/test_own_deliveries.py`, which S1 owns for that line. A change S4 needs in
-`kept_fixture()` or `stop_supervisors()` goes through lane 2, whose file holds them.
+`kept_fixture()` or `stop_supervisors()` goes through lane 2, whose file holds them. The lead takes the whole-suite
+timing after each tier.
 
 ## Stories
 
 ### S1. Measure again, find the missing savings, and guard the tests
 
 Lane 1, tier 1, not blocked. Characterization-first. Files: `scripts/compare-test-assertions.py`,
-`tests/test_compare_test_assertions.py`, `tests/test_suite_budget.py`, `.agents/orchestration.json`,
+`scripts/added-tests.py`, `scripts/run-tests.py`, `tests/test_compare_test_assertions.py`, `tests/test_added_tests.py`,
+`tests/test_run_tests.py`, `tests/test_suite_budget.py`, `.agents/orchestration.json`,
 `tests/test_own_deliveries.py`, `docs/plans/delivery-cost/baseline/`, `docs/plans/delivery-cost/suite-budget.md` and
 `docs/plans/delivery-cost/suite-budget.moved.json`.
 
-Decisions 1 and 2.
+Decisions 1, 2 and 7.
 
 Done when:
 
@@ -171,14 +180,17 @@ Done when:
   the operator has answered before tier 2 starts;
 - removing an id that only the new run holds fails the id check, and so does a listed target that doesn't exist and an
   entry whose id is still there;
-- deleting an assertion from a test that keeps its id fails the assertion check, and so does moving one into a helper
-  without listing it;
+- in a test that keeps its id, the assertion check fails on one loss of each form decision 2 names, one deleted duplicate,
+  one removed loop row, and one assertion moved into a helper without listing it, and an unchanged module passes;
+- the added-tests script is right for a full run, a run of some of the new tests, a file from another commit, no file, and
+  a base that already has tests;
 - the ids already renamed or removed since `66059cfc` are listed, each with where its assertion went.
 
 ### S2. Start the tools without compiling them again
 
 Lane 1, tier 1, after S1. Test-first. Files: `scripts/run-tests.py`, `tests/__init__.py`, `tests/cached_main.py`,
-`tests/test_run_tests.py` and `docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
+`tests/test_run_tests.py`, `tests/test_test_environment.py` and
+`docs/solutions/best-practices/suite-time-is-the-processes-tests-start-2026-11-14.md`.
 
 Decisions 4 and 5.
 
@@ -189,10 +201,13 @@ Done when:
 - each release's traceback names its own path;
 - a same-length edit with the file's modification time put back is seen by the next start, for the started script and
   for a module it imports;
+- `CachedMainTests` passes, with only the kept-file count of its two-path test changed, and listed under decision 2;
+- a module imported through the kept code sees the same `__file__`, `__name__` and globals as under a plain start;
 - the folder is gone after a pass, a failure and an interrupt, and two suites at once neither share nor remove each
   other's;
-- every test that checks a tool leaves no bytecode is listed, and each fails, run through the runner, when that tool's
-  own guard is removed;
+- every test that checks a tool leaves no bytecode is listed, those in `tests/test_run_delivery.py` included. Each one
+  that checks a tool's own guard fails, run through the runner, when that guard is removed, and the list says which only
+  look for leftovers;
 - a single module run without the runner still passes;
 - the unit-seconds at the base and the head are recorded.
 
@@ -232,9 +247,9 @@ Done when:
 
 ### S5. Read and write state inside the tool, and show what a story's tests add
 
-Lane 2, tier 3, after S3. Characterization-first for the calls, test-first for the hand-off. Files:
-`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py` and
-`tests/test_orchestration_render.py`.
+Lane 2, tier 3, after S3. Characterization-first for the calls, test-first for the note. Files:
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`,
+`tests/test_orchestration_render.py` and `tests/test_delivery_views_render.py`.
 
 Decisions 6 and 7.
 
@@ -244,8 +259,10 @@ Done when:
   the head's counts are the base's less the calls decision 6 lists;
 - each moved call is listed with what its process gave it, and a refusal, a stale version and a held lock read the same to
   the caller as before;
-- a test reads the added count and seconds, and "not measured", from the lead's record and from the rendered line map;
-- an adopter that times nothing sees no new failure and no new step.
+- a test accepts a story with `--note` and reads the note from the lead's record, the built-in page and the line map, and
+  an acceptance without one reads as before;
+- decision 2's id and assertion checks pass;
+- an adopter that passes no note sees no new failure and no new step.
 
 ### S6. Judge the target, then lower the budget
 
@@ -274,13 +291,14 @@ run-delivery runtime, so the release still goes out as a candidate first, as `AG
 
 ## Sensors
 
-- S1: `tests.test_suite_budget`, `tests.test_compare_test_assertions` and `tests.test_own_deliveries`.
-- S2: `tests.test_run_tests`, `tests.test_suite_budget`, `tests.test_update_provenance`, `tests.test_orchestration_state`
-  and `tests.test_delivery_views_history`, the last three for their bytecode checks.
+- S1: `tests.test_suite_budget`, `tests.test_compare_test_assertions`, `tests.test_added_tests`,
+  `tests.test_run_tests` and `tests.test_own_deliveries`.
+- S2: `tests.test_run_tests`, `tests.test_test_environment`, `tests.test_suite_budget`, `tests.test_run_delivery`,
+  `tests.test_update_provenance`, `tests.test_orchestration_state` and `tests.test_delivery_views_history`.
 - S3: the three modules it edits, in order, reversed and shuffled, and `scripts/compare-test-assertions.py`.
 - S4: `tests.test_run_delivery_supervisor`, the same way.
-- S5: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_collab_colead_runtime` and
-  `tests.test_orchestration_render`.
+- S5: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_collab_colead_runtime`,
+  `tests.test_orchestration_render` and `tests.test_delivery_views_render`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite on Olorin twice, once idle and once on a busy machine.
 
