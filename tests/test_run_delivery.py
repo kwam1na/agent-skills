@@ -10936,11 +10936,11 @@ class RunDeliveryPlanTests(unittest.TestCase):
                         .replace("Decision 2 has it", "agreed") + "2. Decision 4 too.\n")
         plan.write_text(plan.read_text().replace("\n## Sensors", "5. **Added.** Added on 2026-12-25, since.\n6. **Undated.** Too.\n\n## Late\n\nNew.\n\n## Sensors"))
         code, out = fx.flow(*said, "--decides", "2", "--decides", "2", "--outcome", "not-met", "--by", "lead", "--supersedes", "Sensors",
-                            "--supersedes", "Approval handoffs", "--supersedes", "Late", cwd=fx.main)
+                            "--supersedes", "Approval handoffs", "--supersedes", "Late", "--supersedes", "Deep", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn("plan: changed decisions, superseded", out)
         entry = [e for e in self.record(fx)["journal"] if e["kind"] == "decision.recorded"][-1]
-        self.assertEqual(entry["data"], {"text": "Accepted at 38.", "why": "It drops tests.", "supersedes": ["Sensors", "Approval handoffs", "Late"],
+        self.assertEqual(entry["data"], {"text": "Accepted at 38.", "why": "It drops tests.", "supersedes": ["Sensors", "Approval handoffs", "Late", "Deep"],
                                          "decides": [2], "titles": ["The halving."], "outcome": "not-met", "by": "lead"})
         built = self.plan(fx)
         self.assertEqual(built["decisions"], [code_, halving, {"n": 4, "head": "The replay.", "body": ["Nine."], "kept": True, "said": ["Ten stories."],
@@ -10951,7 +10951,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(built["superseded"], [
             {"heading": "Sensors", "text": "The suite runs on the budget machine: once."},
             {"heading": "Approval handoffs", "text": "Decision 1 is settled. You accept the number, as Decision 2 has it, or decision 12.",
-             "decisions": [2, 4]}, {"heading": "Late", "text": "New.", "added": True}])
+             "decisions": [2, 4]}, {"heading": "Late", "text": "New.", "added": True}, {"heading": "Deep", "text": "More."}])
         self.assertNotIn("wordsFrom", built)
 
     def test_a_plan_git_cannot_give_as_approved_says_it_goes_by_its_current_words(self) -> None:
@@ -10986,6 +10986,32 @@ class RunDeliveryPlanTests(unittest.TestCase):
             {"n": 4, "head": "The replay.", "body": ["Ten stories."]}])
         self.assertEqual(built["removedDecisions"], [{"n": 1, "head": "What counts as code.", "body": ["An import."]}])
 
+    def test_a_record_opened_to_plan_is_approved_as_last_endorsed_and_only_this_plans_numbers_are_kept(self) -> None:
+        fx, plan = self.decided()
+        tool, c = fresh_tool("run_delivery_for_plan_decisions"), self.config(fx)
+        entry = lambda kind, **data: {"kind": kind, "data": data}
+        draft = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        commits = []
+        for words in ("Endorsed.", "Endorsed last.", "Endorsed while the work ran."):
+            plan.write_text(plan.read_text() + words + "\n")
+            commits.append(commit(fx.main, words) or sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        endorsed = [entry("plan.endorsed", commit=head) for head in commits]
+        journal = [entry("record.started", base={"ref": "x", "head": draft}), *endorsed[:2], entry("story.approved"), endorsed[2]]
+        self.assertTrue(tool.approved_plan(c, journal).endswith("Endorsed last.\n"))
+        self.assertNotIn("Endorsed", tool.approved_plan(c, [journal[0], *journal[3:]]))
+        handoffs = "## Approval handoffs\n\n- You accept decision 4 or 6 (program decision 9), and decisions 2 to 5.\n- Decision 11.\n"
+        self.assertEqual(tool.kept_decisions(handoffs), [4, 11])
+
+    def test_what_the_plan_holds_past_the_contracts_caps_is_left_out(self) -> None:
+        fx, plan = self.decided()
+        tool, c = fresh_tool("run_delivery_for_plan_decisions"), self.config(fx)
+        many = "".join(f"{n}. **Rule {n}.** Text.\n" for n in range(1, 102))
+        plan.write_text("# P\n\n## Decisions\n\n" + many + "\n## Sensors\n\nA\x07 b.\n")
+        journal = [{"kind": "decision.recorded", "data": {"supersedes": ["Sensors", "h" * 601]}}]
+        with mock.patch.object(tool, "read_journal_quietly", return_value=journal), mock.patch.object(tool, "approved_plan", return_value=None):
+            built = tool.plan_decided(c)
+        self.assertEqual((len(built["decisions"]), built["superseded"]), (100, [{"heading": "Sensors", "text": "A b."}]))
+
     def test_a_failed_rebuild_leaves_the_call_recorded_once_and_a_seat_without_delivery_builds_nothing(self) -> None:
         tool = fresh_tool("run_delivery_for_plan_decisions")
         fx, _ = self.decided()
@@ -11003,6 +11029,14 @@ class RunDeliveryPlanTests(unittest.TestCase):
             with mock.patch.object(tool, "shared_seat", return_value=seat):
                 self.assertEqual(tool.chapter_rebuilt(c), "plan: the delivery holder's next pass rebuilds it")
             self.assertEqual(rebuild.call_count, 1)
+            seat[0].holds = lambda *_: True
+            with mock.patch.object(tool, "shared_seat", return_value=seat):
+                self.assertIn("not rebuilt", tool.chapter_rebuilt(c))
+            self.assertEqual(rebuild.call_count, 2)
+            # Who decided is recorded with nothing else named, and then the chapter has nothing new to read.
+            tool.lead_decide(types.SimpleNamespace(text="T", why="W", because=None, subject=None, by="operator"))
+            self.assertEqual(rebuild.call_count, 2)
+        self.assertEqual(json.loads(journaled.pop()[4]), {"text": "T", "why": "W", "by": "operator"})
         self.assertEqual([json.loads(argv[argv.index("--data") + 1]) for argv in journaled], [
             {"text": "T", "why": "W", "decides": [1], "titles": ["What counts as code."], "by": "operator"}])
         self.assertIn("plan: not rebuilt (the lock is held). The decision is recorded, so don't record it again: the supervisor's "

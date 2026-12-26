@@ -1285,8 +1285,9 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
 .dc-by { margin: 0; font-size: 13px; color: var(--faint); }
 /* The plan's decisions: a numbered headline each, read at a glance; one with reasons opens to its paragraphs and bullets. */
 .plan-decided { display: grid; gap: 4px; }
-.pd-tools { display: flex; justify-content: flex-end; margin-top: -44px; }
-.pd-all { border: 0; background: none; padding: 2px 0; font: 500 12px/1 var(--text); color: var(--faint); cursor: pointer; }
+/* It lies over the fold's title, whose clicks it lets through: only its button takes any. */
+.pd-tools { display: flex; justify-content: flex-end; margin-top: -44px; pointer-events: none; }
+.pd-all { pointer-events: auto; border: 0; background: none; padding: 2px 0; font: 500 12px/1 var(--text); color: var(--faint); cursor: pointer; }
 .pd-all:hover { color: var(--ink); }
 .plan-decisions { gap: 0; }
 .pd { border-top: 1px solid var(--hair); scroll-margin: 96px; }

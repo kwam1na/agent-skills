@@ -1,6 +1,7 @@
 // The plan's decisions after it was approved: what changed, every decision, and the calls made on each.
 process.env.TZ = "UTC";
 
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { expect, openPage, pageWithRuns, planEnd, told } from "./support.mjs";
@@ -98,10 +99,11 @@ test("a decision or heading the plan gained since the start is marked, with the 
 test("a renumbered plan keeps each call with the decision it named, and a dropped decision doesn't vanish", async () => {
   // The halving was 7 and is now 6; the replay is gone, and 7 is another decision now.
   const decisions = [{ n: 6, head: "The `halving`", body: ["At least halved."], kept: true, was: 7 }, { n: 7, head: "Another rule.", body: ["New."], added: true }];
-  const removedDecisions = [{ n: 6, head: "The replay.", body: ["Ten stories, as decision 7 has it."] }];
+  const removedDecisions = [{ n: 6, head: "The replay.", kept: true, body: ["Ten stories, as decision 7 has it."] }];
   const titled = (entry, title) => ({ ...entry, data: { ...entry.data, titles: [title] } });
   const lost = call(7, { text: "Set aside.", why: "Asked.", decides: [9], titles: ["A rule since dropped"], outcome: "settled", by: "lead" });
-  const calls = [titled(REPLAY, "The replay."), titled(HALVING, "The halving"), lost];
+  const operators = { ...REPLAY, data: { ...REPLAY.data, by: "operator" } };
+  const calls = [titled(operators, "The replay."), titled(HALVING, "THE HALVING"), lost];
   const [{ app }, gone] = await shown(delivery(calls, { decisions, removedDecisions }), [{ click: "#plan .plan-kept a" }]);
   expect([...app.querySelectorAll(`${FOLD} .pd`)].map((row) => [row.id, row.querySelector(".pd-head").textContent, row.querySelector(".pd-mark")?.textContent ?? null, [...row.querySelectorAll(".pd-what")].map((what) => what.textContent)])).toEqual([
     ["plan-decision-6", "The halving", "Was decision 7", ["Accepted at 38 checks, not 30."]],
@@ -114,6 +116,16 @@ test("a renumbered plan keeps each call with the decision it named, and a droppe
   // It says what has its number now, and a number in its old words is no link to that.
   expect(texts(app, "#plan-decision-was-6 .dc-note")).toEqual(["Decision 6 is now “The halving”."]);
   expect(app.querySelector("#plan-decision-was-6 .pd-ref")).toBeNull();
+  // A call the lead made on a dropped decision that was the operator's is as much theirs.
+  const [mine] = await shown(delivery([titled(REPLAY, "The replay.")], { decisions, removedDecisions }));
+  expect(mine.app.querySelector("#plan .plan-kept a").getAttribute("href")).toBe("#plan-decision-was-6");
+  expect(openOnes(mine.app)).toEqual(["was-6"]);
+  // A superseded section's "Then" holds calls on what it kept, never one on the decision that has the number now.
+  const reused = call(8, { text: "Unrelated.", why: "Asked.", decides: [7], titles: ["Another rule."], by: "lead" });
+  const kept = call(9, { text: "The halving stands.", why: "Asked.", decides: [6], titles: ["The halving"], by: "lead" });
+  const [then] = await shown(delivery([HANDOFFS, reused, kept], { decisions, removedDecisions: [{ n: 7, head: "Gone", kept: true }],
+    superseded: [{ heading: "Approval handoffs", decisions: [6, 7] }] }));
+  expect(texts(then.app, "#plan .dc-then .dc-said")).toEqual(["The halving stands."]);
   // A decision both reworded and renumbered says both.
   const both = await shown(delivery([], { decisions: [{ ...decisions[0], said: ["Halved."] }] }));
   expect(both[0].app.querySelector("#plan-decision-6 .pd-mark").textContent).toBe("Was decision 7, reworded since the start");
@@ -151,6 +163,32 @@ test("superseding the section that kept decisions marks its row before the lead 
   const [{ app }] = await shown(delivery([HANDOFFS]));
   expect(app.querySelector("#plan .plan-changed summary .dc-kept-dot").textContent).toBe("One of your calls went to the lead.");
   expect(app.querySelector("#plan .plan-kept")).toBeNull();
+});
+
+test("a row whose change or later call was the lead's on a kept decision is marked, and the operator's own isn't", async () => {
+  const on = (id, by, outcome) => call(id, { text: `Call ${id}.`, why: "Asked.", decides: [7], outcome, by });
+  const dots = async (calls, meta) => texts((await shown(delivery(calls, undefined, meta)))[0].app, "#plan-changed-d7 summary .dc-kept-dot");
+  expect(await dots([on(1, "lead", "changed")])).toEqual(["One of your calls went to the lead."]);
+  expect(await dots([on(1, "operator", "changed"), on(2, "lead", "settled")], { collab: { key: "FX", seats: {} } })).toEqual(["One of the operator's calls went to the lead."]);
+  expect(await dots([on(1, "operator", "changed"), on(2, "operator", "settled")])).toEqual([]);
+});
+
+test("the marks are drawn in the Line Map's own tokens", () => {
+  const css = readFileSync(new URL("../../skills/delivery-views/assets/line-map.css", import.meta.url), "utf8");
+  const rule = (selector) => css.split("\n" + selector + " {")[1]?.split("}")[0] ?? "";
+  for (const [selector, ...held] of [[".dc-kept-dot", "width: 7px", "height: 7px", "background: var(--wait)"], [".pd-call", "border-left: 2px solid var(--ink)"],
+    [".pd-call.kept", "border-left-color: var(--wait)", "background: color-mix(in oklab, var(--wait) 9%, var(--paper))"], [".pd-body .pd-kept", "font-size: 12px", "color: var(--wait)"],
+    [".pd-head", "font-size: 15px", "color: var(--ink)"], [".pd-body", "font-size: 14px", "color: var(--soft)"], [".pd-tag", "font-size: 13px", "color: var(--faint)"], [".pd-call .dc-by", "font-size: 12px"]]) {
+    for (const part of held) expect([selector, part, rule(selector).includes(part)]).toEqual([selector, part, true]);
+  }
+});
+
+test("a decision whose earlier words were left out of a large plan is still reworded, and today's words don't stand in for them", async () => {
+  const cut = [{ ...DECISIONS[2], said: [] }, { ...DECISIONS[3], body: [] }];
+  const { document, plan } = delivery([REPLAY, call(2, { ...HALVING.data, outcome: "changed" })], { decisions: cut });
+  const [{ app }] = await openPage(pageWithRuns(document, {}, { config: CONFIG, planBlock: { plan, clipped: { changes: 0, texts: 2 } } }), { now: NOW, store: false });
+  expect(texts(app, "#plan .dc-label")).toEqual(["Plan says now", "Why", "Why"]);
+  expect(app.querySelector("#plan-decision-6 .pd-mark").textContent).toBe("Reworded since the start");
 });
 
 test("a plan still under review shows no calls and nothing changed, since nobody approved it", async () => {
@@ -241,8 +279,13 @@ test("open all counts a decision that started open, and what the reader shuts st
   const all = await shown(only);
   expect(all[0].app.querySelector(`${FOLD} .pd-all`).textContent).toBe("Close all");
   const { document, plan } = delivery();
-  const [, , after] = await shown({ document, plan }, [{ click: "#plan-decision-7 summary" }, { push: told(document) }]);
+  const more = delivery([...CALLS, call(7, { text: "Measured again.", why: "Asked.", decides: [7], by: "lead" }, { at: "2026-10-31T05:00:00Z" })]).document;
+  const [, , after] = await shown({ document, plan }, [{ click: "#plan-decision-7 summary" }, { push: told(more) }], { store: {} });
+  expect(texts(after.app, "#plan-decision-7 .pd-what")).toEqual(["Accepted at 38 checks, not 30.", "Measured again."]);
   expect(openOnes(after.app)).toEqual(["4"]);
+  const [, , outer] = await shown({ document, plan }, [{ click: `${FOLD} > summary` }, { push: told(more) }], { store: {} });
+  expect(outer.app.querySelectorAll("#plan-decision-7 .pd-call").length).toBe(2);
+  expect(outer.app.querySelector(FOLD).open).toBe(false);
 });
 
 test("a call's link shows its entry in the story, past a filter that hides it", async () => {

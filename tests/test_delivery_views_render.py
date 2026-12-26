@@ -997,6 +997,14 @@ class PlanRenderTests(unittest.TestCase):
         both = render.plan_block(plan, share=whole - 1000)
         self.assertEqual(both["plan"]["decisions"], [{"n": 1, "head": "The halving", "body": [], "kept": True}])
         self.assertEqual(both["clipped"], {"changes": 1, "texts": 2})
+        # What a decision said before, and a dropped decision's reasons, go before today's; each list stays, empty.
+        plan.pop("superseded")
+        plan["decisions"][0]["said"] = ["s" * 600]
+        plan["removedDecisions"] = [{"n": 2, "head": "Dropped", "body": ["d" * 600]}]
+        whole = len(render.embed({"plan": plan}).encode("utf-8"))
+        kept = render.plan_block(plan, share=whole - 1100)["plan"]
+        self.assertEqual((kept["decisions"], kept["removedDecisions"]),
+                         ([{**plan["decisions"][0], "said": []}], [{"n": 2, "head": "Dropped", "body": []}]))
         # Whatever the text length, the block fits its share or says it doesn't.
         for length in (373, 401, 450, 520, 600):
             for changes in (300, 420, 500):

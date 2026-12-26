@@ -16231,10 +16231,10 @@ def decisions_section(text: str) -> str:
 
 def kept_decisions(text: str) -> list[int]:
     """The decisions a plan keeps for the operator: each number an item under its `## Approval handoffs` names as
-    "decision N", in order."""
+    "decision N", in order. "Program decision N" is another plan's."""
     body = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Approval handoffs"), "")
     items = " \n".join(" ".join(" ".join(item).split()) for item in plan_decision_items(body))
-    return sorted({int(n) for n in re.findall(r"\bdecision (\d+)\b", items, re.I)})
+    return sorted({int(n) for n in re.findall(r"(?<!\bprogram )\bdecision (\d+)\b", items, re.I)})
 
 
 def plain_words(text: str) -> str:
@@ -16255,10 +16255,18 @@ def section_words(text: str, heading: str) -> str:
 
 
 def approved_plan(c, journal: list[dict]) -> str | None:
-    """The plan's text as approved: at the base commit the record says the delivery started from, so every machine that
-    has the commit reads the same words. None when the record names no commit, or git can't give the plan at it."""
-    base = next((entry.get("data") or {} for entry in journal if entry.get("kind") == "record.started"), {}).get("base")
-    head = base.get("head") if isinstance(base, dict) else None
+    """The plan's text as approved: at the commit its seats endorsed last, for a record opened to plan it, else at the
+    base commit the record says the delivery started from, so every machine that has the commit reads the same words.
+    None when the record names no commit, or git can't give the plan at it."""
+    head = None
+    for entry in journal:
+        data = entry.get("data") or {}
+        if entry.get("kind") == "record.started" and head is None:
+            head = data["base"].get("head") if isinstance(data.get("base"), dict) else None
+        elif entry.get("kind") == "plan.endorsed":
+            head = data.get("commit")  # a record opened to plan starts at a draft, whose words nobody approved
+        elif entry.get("kind") == "story.approved":
+            break  # the work has begun, so nothing after it is the plan as approved
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
         return None
     shown = run(["git", "show", f"{head}:{c.plan.as_posix()}"], cwd=c.root, check=False)

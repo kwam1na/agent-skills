@@ -5219,9 +5219,10 @@
     var calls = isObject(plan.preview) ? [] : planCalls(doc);
     function read(entries, gone) {
       return list(entries).filter(function (entry) { return isObject(entry) && typeof entry.n === "number" && text(entry.head); }).map(function (entry) {
-        var shape = decisionOf(entry), own = shape.body.length ? shape.body : [shape.head];
-        var then = Array.isArray(entry.said) ? decisionOf({ head: shape.head, body: entry.said }).body : [];
-        return { n: entry.n, id: (gone ? "was-" : "") + entry.n, head: shape.head, body: shape.body, own: own, said: then.length ? then : own, reworded: then.length > 0,
+        // A list with nothing in it was left out of a plan too large to show whole, so nothing stands in for it.
+        var shape = decisionOf(entry), own = shape.body.length || Array.isArray(entry.body) ? shape.body : [shape.head], reworded = Array.isArray(entry.said);
+        return { n: entry.n, id: (gone ? "was-" : "") + entry.n, head: shape.head, body: shape.body, own: own, reworded: reworded,
+          said: reworded ? decisionOf({ head: shape.head, body: entry.said }).body : own,
           kept: entry.kept === true, keptSince: entry.keptSince === true, added: gone ? null : entry.added, was: gone ? null : entry.was, gone: gone, calls: [] };
       });
     }
@@ -5264,7 +5265,7 @@
       // Superseding the section that kept decisions for the operator is what moved them.
       rows.push(row("h" + (i + 1), heading, calls.filter(function (call) { return call.supersedes.indexOf(heading) >= 0; }),
         { heading: heading, said: text(part.text) ? [text(part.text)] : [], own: [], added: part.added },
-        calls.filter(function (call) { return call.on.some(function (decision) { return held.indexOf(decision.n) >= 0; }); }), held.length > 0));
+        calls.filter(function (call) { return call.on.some(function (decision) { return decision.kept && held.indexOf(decision.n) >= 0; }); }), held.length > 0));
     });
     return { decisions: decisions, calls: calls, rows: rows, took: took,
       kept: decisions.filter(function (decision) { return decision.kept && decision.calls.some(took); }) };
