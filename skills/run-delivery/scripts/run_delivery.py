@@ -648,6 +648,8 @@ def run(argv: list[str], cwd: Path | None = None, check: bool = True, **kw) -> s
             environment={name:value for name,value in environment.items() if name in HOSTED_BOOTSTRAP_ENV
                          and not re.fullmatch(r'[A-Za-z0-9_-]{43,128}',value)}
         kw['env']=environment
+    if PASS_READS is not None:
+        PASS_READS.ran(argv)
     done = subprocess.run(argv, cwd=cwd, text=True, capture_output=True, **kw)
     if check and done.returncode != 0:
         raise Stop(f"{' '.join(map(str, argv[:4]))} ... failed: {(done.stderr or done.stdout).strip()[-600:]}")
@@ -944,6 +946,8 @@ class Shelf:
             done = run(["git", "show", f"{self.ref}:{Path(rel).as_posix()}"], cwd=self.root, check=False)
             return done.stdout if done.returncode == 0 else None
         path = self.root / rel
+        if PASS_READS is not None:
+            return PASS_READS.text(path)
         return path.read_text() if path.exists() else None
 
     def json(self, rel: str | Path) -> dict | None:
@@ -1848,7 +1852,174 @@ def shown_record(release: Path, state: Path) -> dict:
 
 def load_state() -> dict:
     state_script()
+    if PASS_READS is not None:
+        return PASS_READS.record()
     return shown_record(cfg().release, cfg().state)
+
+
+# -- one supervisor pass's reads ----------------------------------------------------------------------------------
+# A pass asks one object for the facts its steps share, rather than each step reading them again: the record, the
+# seat roles derived from it, the files the shelf reads from the working tree (the binding, the delivery file, the
+# plan), the full-health log, the base head and the cleanup's look at the story branches. It is PASS_READS while a
+# pass runs, and None otherwise, when every read is made as it always was.
+#
+# A kept file read is kept under the file's (inode, modification time, size), taken with fstat on a descriptor opened
+# before the read, so a key never names a newer file than the parse it keeps, and it is read again when any of them
+# differs. The record's state and the sidecars are replaced on every write, and the journal and the flow logs are
+# appended to, so every write changes the key. A kept parse is handed out as a copy: no caller sees another's changes.
+#
+# The base head is kept only until a wait, a child that may move it, or a write: each step reads it again, and so does
+# a step after any child but a git command that only reads.
+
+PASS_READS: "PassReads | None" = None
+
+# The git commands that leave every ref where it was: the base head a step read stands across them.
+READ_ONLY_GIT = frozenset({"cat-file", "diff", "for-each-ref", "log", "ls-remote", "ls-tree", "merge-base", "rev-list",
+                           "rev-parse", "show", "status"})
+
+
+def opened_key(handle) -> tuple[int, int, int]:
+    """What a kept read is kept under: the open file's inode, modification time and size."""
+    found = os.fstat(handle.fileno())
+    return found.st_ino, found.st_mtime_ns, found.st_size
+
+
+def path_key(path: Path) -> tuple[int, int, int] | None:
+    """The key of the file at `path` now, or None when it can't be opened."""
+    try:
+        with open(path, "rb") as handle:
+            return opened_key(handle)
+    except OSError:
+        return None
+
+
+class PassReads:
+    """What one supervisor pass has read, which each of its steps asks instead of reading again: see above."""
+
+    def __init__(self, c):
+        self.c = c
+        self.files: dict[str, tuple] = {}
+        self.kept_record: tuple | None = None
+        self.kept_derived: dict[str, tuple] = {}
+        self.head: str | None = None
+        self.fetched = False
+        self.common: dict[str, str] = {}
+        self.branches: tuple | None = None
+        self.cleanup_fetched = False
+
+    def step(self) -> None:
+        """A step begins: the base head, and whether the base was fetched, are the step's own."""
+        self.moved()
+
+    def moved(self) -> None:
+        """A wait, a child that may move the base, or a write: the base head is read again."""
+        self.head, self.fetched = None, False
+
+    def ran(self, argv: list) -> None:
+        """A child is about to start: unless it is a git command that only reads, the base head is read again."""
+        if not (argv and Path(str(argv[0])).name == "git" and len(argv) > 1 and str(argv[1]) in READ_ONLY_GIT):
+            self.moved()
+
+    def kept(self, path: Path, parse):
+        """The parse of the file at `path`, read again only when its key differs; a copy. OSError when it can't be
+        opened."""
+        name = str(path)
+        with open(path, "rb") as handle:
+            key = opened_key(handle)
+            found = self.files.get(name)
+            if found is None or found[0] != key:
+                found = self.files[name] = (key, parse(handle.read()))
+        return found[1] if isinstance(found[1], str) else copy.deepcopy(found[1])
+
+    def forget(self, suffix: str) -> None:
+        """Each file whose path ends with `suffix` is read again next time, whatever its key."""
+        for name in [name for name in self.files if name.endswith(suffix)]:
+            del self.files[name]
+
+    def record_key(self) -> tuple | None:
+        state = Path(self.c.state)
+        keys = (path_key(state / "state.json"), path_key(state / "journal.jsonl"))
+        return None if None in keys else keys
+
+    def record(self) -> dict:
+        """load_state's record. Its state and journal are kept under their keys, taken before the read, so a write
+        that lands as it is read is read again next time. Its queue estimates, status line and publication, which
+        depend on the clock or on files beside the two, are worked out again each time from the kept pair."""
+        c = self.c
+        keys = self.record_key()
+        tool = state_reader(Path(c.release) / STATE_TOOL)
+        if keys is not None and self.kept_record is not None and self.kept_record[0] == keys and tool is not None:
+            doc = json.loads(self.kept_record[1])
+            doc["estimates"] = json.loads(tool.emitted(tool.queue_estimates(doc["state"])))
+            doc["status"] = json.loads(tool.emitted(tool.delivery_status(doc["state"], doc["journal"])))
+            doc["publication"] = json.loads(tool.emitted(tool.publication(Path(c.state))))
+            return doc
+        doc = shown_record(c.release, c.state)
+        if keys is not None and tool is not None and all(callable(getattr(tool, name, None)) for name in (
+                "queue_estimates", "delivery_status")):
+            self.kept_record = (keys, json.dumps(doc))
+        return doc
+
+    def roles(self, name: str, derive):
+        """`derive()`, the seat roles or the shared seat, worked out once for each key of the record, taken before it
+        is worked out; a copy, the record's journal in it included."""
+        keys = self.record_key()
+        found = self.kept_derived.get(name)
+        if keys is None or found is None or found[0] != keys:
+            found = (keys, derive())
+            if keys is None:
+                return found[1]
+            self.kept_derived[name] = found
+        value = found[1]
+        if isinstance(value, tuple):  # the shared seat: the state tool, the journal and the seat
+            return (value[0], copy.deepcopy(value[1]), value[2])
+        return copy.deepcopy(value)
+
+    def text(self, path: Path) -> str | None:
+        """A working-tree file's text, as Path.read_text gives it; None when it is missing."""
+        try:
+            return self.kept(path, lambda data: io.TextIOWrapper(io.BytesIO(data)).read())
+        except FileNotFoundError:
+            return None
+
+    def lines(self, path: Path) -> list[dict]:
+        """A flow log's entries, one JSON object a line; none when it is missing."""
+        try:
+            return self.kept(path, lambda data: [json.loads(line) for line in
+                                                 io.TextIOWrapper(io.BytesIO(data)).read().splitlines() if line.strip()])
+        except FileNotFoundError:
+            return []
+
+    def base_head(self) -> str:
+        if self.head is None:
+            self.head = git("rev-parse", self.c.base_ref, check=False)
+        return self.head
+
+    def story_branches(self) -> tuple[set[str], dict[str, str]] | None:
+        """The local branches, through one `git for-each-ref refs/heads`, so a packed one counts, and the remote's
+        branches with their tips, through one `git ls-remote --heads`: read once a pass, at the first cleaned story
+        that needs them. None when either can't be read."""
+        if self.branches is None:
+            c = self.c
+            local = run(["git", "for-each-ref", "--format=%(refname)", "refs/heads"], check=False)
+            remote = run(["git", "ls-remote", "--heads", c.remote], check=False) if local.returncode == 0 else local
+            if local.returncode != 0 or remote.returncode != 0:
+                self.branches = (None,)
+            else:
+                tips = {}
+                for line in remote.stdout.splitlines():
+                    sha, _, ref = line.partition("\t")
+                    tips[ref.removeprefix("refs/heads/")] = sha
+                self.branches = ({line.removeprefix("refs/heads/") for line in local.stdout.splitlines()}, tips)
+        return None if self.branches == (None,) else self.branches
+
+    def common_dir(self, root: Path) -> str:
+        """`git rev-parse --git-common-dir` in `root`, once a pass: where a checkout's repository keeps its shared
+        files doesn't move while a pass runs."""
+        name = str(root)
+        if name not in self.common:
+            self.common[name] = git("rev-parse", "--git-common-dir", cwd=root)
+        return self.common[name]
 
 
 def sibling_story_keys(state: Path | None) -> set[str]:
@@ -2130,7 +2301,10 @@ def flow_log(name: str, key: str) -> Path:
 
 def read_log(name: str, key: str) -> list[dict]:
     path = flow_log(name, key)
-    entries = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    if name == "full-health" and PASS_READS is not None:
+        entries = PASS_READS.lines(path)
+    else:
+        entries = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
     return carried_with_peers(path.parent, key, name, entries)
 
 
@@ -2151,7 +2325,13 @@ def carried_with_peers(folder: Path, key: str, name: str, entries: list[dict]) -
 
 def shared_seat(c) -> tuple | None:
     """On a shared record: the state tool, the record's journal and this checkout's seat; None on an unshared one or a
-    record that can't be read."""
+    record that can't be read. In a pass, once for each key of the record."""
+    if PASS_READS is not None and PASS_READS.c is c:
+        return PASS_READS.roles("shared seat", lambda: read_shared_seat(c))
+    return read_shared_seat(c)
+
+
+def read_shared_seat(c) -> tuple | None:
     if getattr(c, "state", None) is None or not (json_object(Path(c.state) / "state.json").get("meta") or {}).get("collab"):
         return None
     tool = _validator(c.release)
@@ -10294,7 +10474,13 @@ def posture_of_bytes(raw: bytes) -> tuple[dict | None, str]:
     return {"posture": value["posture"], "reason": reason}, ""
 
 
-def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int = POSTURE_SECONDS) -> dict:
+# Each posture worked out, by the repository, the base and the tip it was read at: a commit's tree never changes, so
+# what it declares is worked out once for each base head. One that couldn't be read isn't kept.
+POSTURES: dict[tuple, dict] = {}
+
+
+def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int = POSTURE_SECONDS,
+                             fetch: bool = True) -> dict:
     """The posture the tip of `<remote>/<branch>` declares: {posture, reason, source, baseTipSha, code}. Anything but a
     valid declaration is `gate`, with the code that says why. Offline, the last fetched tip decides."""
     base = f"{remote}/{branch}"
@@ -10307,11 +10493,23 @@ def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int 
     def unreadable(what: str) -> dict:
         return gate("posture_unreadable", what, None, "fallback")
 
-    posture_git(root, ["fetch", "-q", "--no-tags", remote, f"+refs/heads/{branch}:{ref}"], seconds)  # best effort
+    if fetch:
+        posture_git(root, ["fetch", "-q", "--no-tags", remote, f"+refs/heads/{branch}:{ref}"], seconds)  # best effort
     found = posture_git(root, ["rev-parse", "--verify", "-q", f"{ref}^{{commit}}"], seconds)
     if found is None or found.returncode != 0:
         return unreadable(f"{ref} can't be resolved")
     tip = found.stdout.decode("ascii", "replace").strip()
+    kept = (str(root), remote, branch, tip)
+    if kept not in POSTURES:
+        posture = posture_at(root, tip, seconds, base, gate, unreadable)
+        if posture["code"] == "posture_unreadable":
+            return posture
+        POSTURES[kept] = posture
+    return copy.deepcopy(POSTURES[kept])
+
+
+def posture_at(root: Path, tip: str, seconds: int, base: str, gate, unreadable) -> dict:
+    """What the posture file at the tip declares, or the gate posture and why."""
     listed = posture_git(root, ["ls-tree", "--full-tree", "-z", "-l", tip, "--", POSTURE_FILE], seconds)
     if listed is None or listed.returncode != 0:
         return unreadable(f"the tree of {tip[:10]} can't be read")
@@ -10337,8 +10535,15 @@ def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int 
 
 
 def delivery_posture(c) -> dict:
-    """The delivery's own base decides, not the binding's: an integration base is the lead's own."""
-    return resolve_delivery_posture(c.root, c.remote, c.base_branch)
+    """The delivery's own base decides, not the binding's: an integration base is the lead's own. In a pass, a step
+    fetches the base for it once: a second look in the same step, with no wait, child or write since, reads the base
+    the first one fetched."""
+    reads = PASS_READS if PASS_READS is not None and PASS_READS.c is c else None
+    posture = resolve_delivery_posture(c.root, c.remote, c.base_branch, fetch=reads is None or not reads.fetched)
+    if reads is not None and not reads.fetched:
+        reads.moved()
+        reads.fetched = True
+    return posture
 
 
 def posture_said(posture: dict) -> dict:
@@ -16639,7 +16844,7 @@ def lead_init(args) -> None:
 # checkout, record folder and supervisor's pid, null while it was started with none. Every checkout and linked
 # worktree of the repository names the same folder.
 def registry_folder(root: Path) -> Path:
-    common = Path(git("rev-parse", "--git-common-dir", cwd=root))
+    common = Path(PASS_READS.common_dir(root) if PASS_READS is not None else git("rev-parse", "--git-common-dir", cwd=root))
     return (common if common.is_absolute() else Path(root) / common).resolve() / "agent-skills" / "deliveries"
 
 
@@ -20316,7 +20521,11 @@ def clean_story(key: str) -> tuple[str, list[str], list[str]]:
     request merged (by squash, say) at a head every tip is at or below: the forge is asked only in that second case."""
     c = cfg()
     branch, checkout = c.branch(key), c.lane_checkout(key)
-    git("fetch", "-q", c.remote, c.base_branch)
+    # In a pass, the stories it cleans share one fetch of the base.
+    if PASS_READS is None or PASS_READS.c is not c or not PASS_READS.cleanup_fetched:
+        git("fetch", "-q", c.remote, c.base_branch)
+        if PASS_READS is not None and PASS_READS.c is c:
+            PASS_READS.cleanup_fetched = True
     tips, left = {}, []
     if checkout.exists():
         dirty = git("status", "--porcelain", "--untracked-files=all", cwd=checkout, check=False)
@@ -20555,7 +20764,11 @@ def reconcile_once() -> list[str]:
     story to review, a started ticket to building. Returns one line per snapshot."""
     c = cfg()
     binding = c.root / ".agents/orchestration.json"
-    states = json.loads(binding.read_text()).get("state", {}) if binding.exists() else {}
+    if PASS_READS is not None:
+        text = PASS_READS.text(binding)
+        states = json.loads(text).get("state", {}) if text is not None else {}
+    else:
+        states = json.loads(binding.read_text()).get("state", {}) if binding.exists() else {}
     folder = c.state.parent / "snapshots"
     folder.mkdir(parents=True, exist_ok=True)
     # First, so a story just added to the delivery is planned work, not a follow-up, when the tracker lists it. A story
@@ -21327,6 +21540,8 @@ def binding_state(c) -> dict | None:
 
 
 def base_head(c) -> str:
+    if PASS_READS is not None and PASS_READS.c is c:
+        return PASS_READS.base_head()
     return git("rev-parse", c.base_ref, check=False)
 
 
@@ -21395,6 +21610,31 @@ def unaccepted_merge(doc: dict, item: dict) -> dict | None:
     return None if any(entry.get("head") == item["head"] for entry in read_log("acceptance", subject)) else merges[-1]
 
 
+def still_cleaned(c, doc: dict, key: str, merged: tuple) -> bool:
+    """In a pass, whether a story the journal shows as cleaned up is still gone, so cleaning it again would find nothing
+    new and say nothing: its checkout isn't on the file system, its local branch isn't among the pass's local branches,
+    and its remote branch is either gone, or kept because the configuration deletes no remote branch, at a tip its
+    cleanup or its merge named. A checkout, local branch or remote branch that came back is cleaned again, and
+    reported as before. Outside a pass, or when the branches can't be read, every story is cleaned as before."""
+    if PASS_READS is None or PASS_READS.c is not c:
+        return False
+    done = [entry for entry in doc["journal"] if entry["kind"] == "cleanup.done" and entry.get("subject") == key]
+    if not done or c.lane_checkout(key).exists():
+        return False
+    branches = PASS_READS.story_branches()
+    if branches is None:
+        return False
+    local, remote = branches
+    branch = c.branch(key)
+    if branch in local:
+        return False
+    if branch not in remote:
+        return True
+    known = {(entry.get("data") or {}).get("head") for entry in done} | set(merged)
+    deletes = (c.flow_raw.get("cleanup") or {}).get("deleteRemoteBranches") is True
+    return not deletes and remote[branch] in known - {None, ""}
+
+
 def cleanup_merged(c, doc: dict, words: dict | None = None) -> list[str]:
     """What lead-cleanup does, for each merged story whose lane has moved off it. A story already cleaned up, by hand
     or by an earlier pass, has nothing left to clean and journals nothing. On a shared record, only the stories of the
@@ -21412,6 +21652,8 @@ def cleanup_merged(c, doc: dict, words: dict | None = None) -> list[str]:
             said.append(f"{item['subject']}: waits for the lead's decision on its merge")
             continue
         said += journal_deferrals(c, doc, item["subject"])
+        if still_cleaned(c, doc, item["subject"], (item.get("head"), item.get("syncedHead"))):
+            continue
         status, done, left = clean_story(item["subject"])
         if status not in ("nothing", "waiting"):
             said.append(f"{item['subject']}: {status}" + "".join(f"; {line}" for line in left))
@@ -21419,6 +21661,8 @@ def cleanup_merged(c, doc: dict, words: dict | None = None) -> list[str]:
     for entry in doc["state"].get("planned", []):
         if entry["stage"] != "settled" or entry["subject"] not in c.stories or not lane_moved_off(doc, entry, words) \
                 or not lane_held(roles, entry.get("lane")):
+            continue
+        if still_cleaned(c, doc, entry["subject"], ()):
             continue
         status, done, left = clean_story(entry["subject"])
         if status not in ("nothing", "waiting"):
@@ -22957,7 +23201,10 @@ def full_health_entries(c) -> list[dict]:
     `skipped` entry, which has no `result` so nothing can read it as one, and a `posture` entry, for a change or a named
     code. Read by path, since the plan's producer also runs for a delivery that isn't the configured one."""
     path = c.flow_log / f"{c.delivery}.full-health.jsonl"
-    entries = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    if PASS_READS is not None:
+        entries = PASS_READS.lines(path)
+    else:
+        entries = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
     return carried_with_peers(Path(c.flow_log), c.delivery, "full-health", entries)
 
 
@@ -25012,6 +25259,16 @@ def start_full_health(c, head: str, wait: bool) -> dict | None:
     """Start a fullHealth run at this head in a session of its own. With wait, as lead-run --once does, return once it
     has ended; otherwise once it holds its lock, returning what the lock records, or None when it ended first."""
     reap_full_health_starts()
+    try:
+        return started_full_health(c, head, wait)
+    finally:
+        if PASS_READS is not None:
+            # Waited for, or running beside the pass: what it moved and wrote is read again.
+            PASS_READS.moved()
+            PASS_READS.forget(f"{c.delivery}.full-health.jsonl")
+
+
+def started_full_health(c, head: str, wait: bool) -> dict | None:
     argv = [sys.executable, "-B", str(Path(__file__).resolve()), "--delivery", c.delivery, "full-health-run",
             "--head", head, "--record", record_identity(c)]
     log = lead_file(c, "full-health.log")
@@ -25052,6 +25309,13 @@ def launch_full_health(c, head: str, named: str, wait: bool) -> str:
     return f"fullHealth at {head[:10]} ended with no result; its log is {lead_file(c, 'full-health.log')}"
 
 
+def fetch_base_again(c) -> None:
+    """Fetch the base for the head a step reads next, unless the step's posture fetched it with no wait, child or write
+    since: in a pass, one fetch serves both."""
+    if PASS_READS is None or PASS_READS.c is not c or not PASS_READS.fetched:
+        git("fetch", "-q", c.remote, c.base_branch, check=False)
+
+
 def post_merge_step(c, wait: bool = False) -> str:
     """The post-merge tier: under gate, fullHealth runs at each base head the delivery's merges reach, once a merge has
     landed, and not again at that head until lead-resolve asks. It runs beside the passes, in a child of its own, and a
@@ -25077,7 +25341,7 @@ def post_merge_step(c, wait: bool = False) -> str:
     busy = full_health_busy(c)
     if busy is not None:
         return busy
-    git("fetch", "-q", c.remote, c.base_branch, check=False)
+    fetch_base_again(c)
     head = base_head(c)
     last, rerun = full_health_results(c, head)
     if last and not rerun:
@@ -25099,7 +25363,7 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     busy = full_health_busy(c)
     if busy is not None:
         return False, busy
-    git("fetch", "-q", c.remote, c.base_branch, check=False)
+    fetch_base_again(c)
     head = base_head(c)
     last, rerun = full_health_results(c, head)
     # A flaky run is the head's result, which holds nothing at the close by itself.
@@ -27018,6 +27282,15 @@ class Supervisor:
                 proc.wait()
 
     def one_pass(self, number: int) -> bool:
+        """One pass, whose steps ask the pass's reads for what they share (see PassReads)."""
+        global PASS_READS
+        PASS_READS = PassReads(self.c)
+        try:
+            return self.pass_steps(number)
+        finally:
+            PASS_READS = None
+
+    def pass_steps(self, number: int) -> bool:
         c = self.c
         started = time.monotonic()
         entry: dict = {"pass": number, "startedAt": now()}
@@ -27083,12 +27356,14 @@ class Supervisor:
             self.honour_signal()
             if self.lose():
                 return False
+            PASS_READS.step()
             try:
                 entry[name] = step()
             # An import fails when the module's file is gone, as while the install is removed: the next look finds that.
             except (Stop, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
                 entry[name] = f"failed: {error}"
         closed = False
+        PASS_READS.step()
         try:
             if planning:
                 # Nothing to close, and its list is what the pass found: blocking feedback holds approval, not a close.
@@ -27245,7 +27520,7 @@ class Supervisor:
             merged = sorted({merge["peer"] for merge in settle["merges"]})
             with target_settle_lock(c.state):
                 # Delivery passed on since the pass began: the seat that took it settles, from what was carried.
-                if not step_runs(seat_roles(c), "target"):
+                if not step_runs(seat_roles(c, fresh=True), "target"):
                     said.append(f"delivery passed on during this pass, so {target} isn't settled here")
                     return "; ".join(said)
                 state_tool("journal", "--kind", "target.settled", "--subject", c.delivery, "--data", json.dumps(
@@ -31031,9 +31306,16 @@ SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "
                 "card": "delivery"}
 
 
-def seat_roles(c) -> dict | None:
+def seat_roles(c, fresh: bool = False) -> dict | None:
     """On a shared record: this checkout's seat, and whether it holds delivery and the queue, and the lanes it holds;
-    None on an unshared record, or one that can't be read."""
+    None on an unshared record, or one that can't be read. In a pass, once for each key of the record, unless `fresh`
+    asks for a read of its own."""
+    if not fresh and PASS_READS is not None and PASS_READS.c is c:
+        return PASS_READS.roles("seat roles", lambda: read_seat_roles(c))
+    return read_seat_roles(c)
+
+
+def read_seat_roles(c) -> dict | None:
     if getattr(c, "state", None) is None or not (json_object(Path(c.state) / "state.json").get("meta") or {}).get("collab"):
         return None
     tool = _validator(c.release)
