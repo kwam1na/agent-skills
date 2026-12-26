@@ -22705,7 +22705,7 @@ class BlockedGateTests(unittest.TestCase):
             gates=copy.deepcopy(self.GATES), flow_raw={}, name="run-delivery.json", work=".orchestration",
             binding={"selection": {"guards": ["guard"]}}, in_app=None, remote="origin", base_branch="main",
             base_ref="origin/main", delivery="FX-1", require=lambda key: key, requirements=lambda key: [],
-            state=self.root / "record")  # none is there, so the delivery has no integration step
+            stories={}, state=self.root / "record")  # none is there, so no integration step and no run to journal
         for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py")):
             patcher = mock.patch.object(self.tool, target, value)
             patcher.start()
@@ -26707,6 +26707,7 @@ class IntegrationStepTests(unittest.TestCase):
         path = fx.tmp / "record/journal.jsonl"
         journal = path.read_text()
         last = json.loads(journal.splitlines()[-1])
+        last.pop("answers", None)  # the check's own end answers its start; the hand-off made from it answers nothing
         for result in ("failed", "passed"):
             path.write_text(journal + json.dumps({**last, "id": last["id"] + 1, "kind": "candidate.handed", "subject": "FX-2",
                                                   "lane": "lane-1", "data": {
