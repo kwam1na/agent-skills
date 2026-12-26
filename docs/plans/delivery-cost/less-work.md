@@ -57,8 +57,8 @@ Read from main at `f8966a50`, which holds epics 1, 3 and 5 and epic 4's first th
 
 ## What it costs
 
-On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed generation for the command. Neither changed in
-these files before `f8966a50`.
+On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed generation for the command. Between
+`a39e022d` and `f8966a50` only epic 4's sealed checkouts changed these files, and none of the reads below.
 
 | Cost | Evidence |
 | --- | --- |
@@ -77,25 +77,31 @@ these files before `f8966a50`.
 
 ## Decisions recorded here
 
-1. **What a read is keyed by.** A file read that is kept is kept under the file's `(st_ino, st_mtime_ns, st_size)` and
-   read again when any of them differs. Every writer of the state, the journal and the sidecars replaces the file, so a
-   write changes the key. A kept parse is handed out as a copy, so no caller sees another's changes. A git answer that is
-   kept is kept under the commit it names, never under a ref.
+1. **What a read is keyed by.** A file read that is kept is kept under the file's `(st_ino, st_mtime_ns, st_size)`,
+   taken with `fstat` on the descriptor it is read from, before the read, so a key never names a newer file than the
+   parse it keeps. It is read again when any of them differs. The state and the sidecars are replaced on every write, and
+   the journal and the lane changes are appended to, which always changes the size, so every write changes the key. A
+   kept parse is handed out as a copy, so no caller sees another's changes. A git answer that is kept is kept under the
+   commit it names, never under a ref. Each lane that adds a cache tests these three properties for it.
 2. **Two reads are never kept across a wait or a write: the base head and the state about to change.** The base head is
    read again after any wait, any child process that may move it, and any write. Within a step with neither, one read
    serves. The state a step is about to change is read under the same rule as today, at the step that changes it.
    Decision 1 doesn't widen this: a key that hasn't changed lets the copy stand only where today's code has no wait or
    write between the two reads.
 3. **The watcher asks first, then reads.** Each pass compares the keys of the files `selected_files` names, plus the
-   terminal file, the notice file and the retry file, and reads only those whose key changed. The monitor thread does the
+   terminal file, the notice file and the retry file, and reads only those whose key changed. The key is taken with
+   `lstat`, and `selected_files`' link and containment checks, which cost no read, still run on every pass, so a file
+   swapped for a link is refused with `source_path` on the next pass, as today. The monitor thread does the
    same for the terminal check. The timers stay at 0.1 s and 0.25 s, so it notices a new entry, a stop, a retry or a
    removed record no later than today. The confirmation cut every 30 s stays, because the lane run file and the machine
    reach the page only through it. If the story's measurement shows it alone keeps the watcher over 2% of a core, the
    lane stops and the lead decides.
 4. **A watcher with nothing to send exits.** An archive's watcher exits when its final cut has published, its window has
    ended, or its request can't be read for any reason, and the window's end no longer depends on reading the request. An
-   archive is pending only when its receipt says a final cut is owed and not published. A finished entry with no terminal
-   file and a published receipt is not pending. A live delivery's watcher keeps running while its record is open.
+   archive with a terminal file is pending only when that file says its final cut is owed and not published. A finished
+   entry with no terminal file is not pending only when the identity's `receipt` holds a cut of the finished record, taken
+   after its finished entry. One taken before the close stays pending, and `retry_archive` creates its request as it
+   does today. A live delivery's watcher keeps running while its record is open, whether or not its request can be read.
 5. **A pass reads its facts into one place.** `one_pass` holds the pass's reads in one object, which each step asks
    instead of reading:
    - the binding and the plan, kept under decision 1;
@@ -106,25 +112,34 @@ these files before `f8966a50`.
    - the full-health log, read again after `start_full_health` returns.
    The step names and their order stay the same.
 6. **A story already cleaned isn't cleaned again.** `clean_story` skips a story the journal shows as `cleanup.done`
-   whose branch is still gone, and the stories it does clean share one base fetch. A branch that comes back is cleaned
-   again.
-7. **A pass draws its views only when an input changed.** The publish and render steps work out the keys of what they
-   draw from: the record, the needs file, the peer waits, the lane changes, the binding's `state` member and the
-   generation. They skip the child when the keys match the last draw. The step is still journalled, saying it skipped.
-   A forced draw stays: `lead-run` before a close, `view` and any command that renders today on purpose. A pass draws
-   at least once every ten minutes whatever the keys say, so a page never falls further behind than that if a key misses
-   a change.
-8. **A queue run guards once and checks again before each delete.** `guard_work_root` runs in full at the run's first
-   `load`, and again when a binding read at a new base names another `workRoot`. Before each delete, of `workRoot/checkouts`
+   whose branch is still gone: its checkout and local branch, read from files, and its remote branch, read for every
+   cleaned story through one `git ls-remote` per pass. The stories it does clean share one base fetch. A story whose
+   checkout, local branch or remote branch came back is cleaned again, and reported as today.
+7. **A pass draws its views only when an input changed.** The render step's key is what the live view's
+   `record_key`, `paced_key` and `store_key` in `render_state.py` return, which it already redraws on, plus the
+   binding's `state` member and the generation. The step calls the same code, moved out of the live server's class where
+   it has to be, rather than keeping a second list, so a file the renderers come to read is keyed with it. The step skips the child when the key matches the last draw, and its log line says it
+   skipped. The publish step runs whenever its inputs changed, the last publisher run did not exit 0, or a publisher left
+   its retry file, such as `tracker-publisher.json`, so a retry waits one pass, as today. A forced draw stays: `lead-run`
+   before a close, `view` and any command that renders today on purpose. A pass draws at least once every ten minutes
+   whatever the key says, which bounds what a page can lag if the key misses a change by mistake.
+8. **A queue run guards once and checks again before each delete.** A run is one serve turn's `Runner`.
+   `guard_work_root` runs in full at the run's first `load`, and again when a binding read at a new base names another
+   `workRoot`. Before each delete, of `workRoot/checkouts`
    in `start()` and of the hooks folder, the two conditions another process can change are checked again: no foreign
    checkout under `workRoot`, and no link in its place. Every refusal it has today stays.
 9. **A queue run keeps what can't change.** The schema is read and checked once per file key, a binding once per commit
-   with its errors, branch-name validity once per name, and the top level once per run. `load` inside a step reuses the
-   load `prepared` did just before when neither waited nor wrote in between. A base fetch with no wait or write since the
-   last one, in the same step, isn't repeated.
+   with its errors, branch-name validity once per name, and the top level once per run. `prepared` runs `load`, then
+   `start()`, then the step. `start()` writes only under `workRoot`, not the base or the state, so it counts as neither a
+   wait nor a write, and the step's own `load` reuses the one `prepared` just did. A base that moves after that load is
+   caught where a move during the step is caught today: the push is refused unless it fast-forwards, and the candidate
+   syncs again. Any other wait, or a write to the state, between the two loads makes the step load again. A base fetch
+   with no wait or write since the last one, in the same step, isn't repeated.
 10. **A closed tracker answer is kept until the delivery reopens.** When the tracker says a delivery is completed or
-    cancelled, run-delivery keeps that in `flow-log/<key>.tracker-closed.json` beside `closed.json`, with the answer, when
-    it was asked and the blob of the delivery file. `not_known_closed` treats a kept answer as known closed. It asks
+    cancelled, run-delivery keeps that in the repository's common git directory, at `run-delivery/tracker-closed/<key>.json`,
+    which every checkout of the repository shares and none tracks. It holds the answer, when it was asked and the blob
+    of the delivery file. Writing it never creates a record folder or a lead checkout path, so a delivery that reopens
+    can still have its lead checkout made. `not_known_closed` treats a kept answer as known closed. It asks
     again when the delivery file's blob differs, the record holds a reopening after the close, or the command names the
     delivery. An open answer and a failed ask are never kept.
 
@@ -146,7 +161,7 @@ these files before `f8966a50`.
 | `load_schema` | `read_state`, `read_journal`, `binding_errors` | file key | A schema swapped mid-run would validate against the old one. |
 | Binding at a commit | `read_binding` | commit | None: a commit can't change. |
 | Branch-name validity | `valid_branch` | name | None: it's a pure function of the name. |
-| Tracker answer for a closed delivery | `tracker_closed` | decision 10 | A reopened delivery would be skipped. The kept answer is dropped when its file or record shows a reopening, and naming the delivery always works. |
+| Tracker answer for a closed delivery | `tracker_closed` | decision 10 | A reopened delivery would be skipped. The kept answer is dropped when its file or record shows a reopening, and naming the delivery always works. A delivery reopened only in the tracker, with no record here and an unchanged file, stays known closed until a command names it, as `closed.json` already does. |
 
 The base head, the candidate branch, `item()` in each step, `write`'s version check, the refused-stop and overtaken
 reads, serve's reads while it waits, `require_queue`, the tracker parent, the live flakes and known failures, the lane
@@ -182,11 +197,16 @@ counts as pending. Each story carries its own part.
    base, with `--workers 4` and `run-tests.py --timings`, and the change records both numbers.
 5. A queue run runs `guard_work_root` once, and every refusal it has holds. A checkout or link planted under `workRoot`
    after the first guard is refused before the next delete.
-6. A base move and a state write between two reads are seen by the second read, in the pass and in the queue, with a test
-   for each read the table above keeps.
+6. In the pass and in the queue, each read that decision 2 and the paragraph after the table keep fresh has a test where it
+   changes between two reads and the second sees it: the base head across the full-health wait and across a queue
+   merge, the state after an earlier step's write, the seat roles after a hand-over, the posture after a base move, the
+   full-health log after a launch, the base between `prepared` and its step when a wait lies between, and a lane's
+   hand-off during serve's wait.
 7. From the main checkout, the command that took 61.6 s asks the tracker about no delivery it has seen closed. Its second
    run makes no tracker call for one, and a reopened delivery is asked about again.
-8. Every existing test passes, with only the pins each story lists re-derived, and no assertion is lost.
+8. Every existing test passes, with only the pins each story lists re-derived, and no assertion is lost: each story's
+   hand-off lists every test it changed with what that test asserted before and after, and the lead checks the list
+   against the diff.
 
 ## Units and order
 
@@ -214,12 +234,16 @@ Done when:
 - after it, an idle pass parses neither, and finish line 1 holds against the same `145d96fb` run, in the same session;
 - each of a new entry, a review artifact, a stop, a retry, a removed record, a removed generation, a changed config and
   a close reaches the watcher as fast as before, each in its own test;
-- finish line 2 holds, with an unreadable request among the archives;
+- finish line 2 holds, with an unreadable request among the archives, and an archive closed without a final request,
+  whose receipt predates the close, is still retried;
+- a live delivery's watcher whose request can't be read keeps running while its record is open;
+- a canonical file swapped for a link to itself mid-watch is refused with `source_path` on the next pass;
 - the existing schedule, collection, process and survival tests pass unchanged.
 
 Scenarios:
 
 - a file replaced with the same size and time but a new inode is read again;
+- a caller that changes the parse it was handed leaves the next caller's untouched;
 - a journal append is published within the debounce, and an idle minute publishes only confirmations.
 
 ### V26-4281. Read each fact once in a supervisor pass, and draw only on a change
@@ -238,8 +262,16 @@ Done when:
   finish lines 3 and 4 hold for the supervisor;
 - a base moved by the queue during the full-health wait is seen by `needs_you`, a write by an earlier step is seen by a
   later one, and a seat handed over mid-pass stops the step it governs;
-- a story already cleaned starts no `git` call, and one whose branch came back is cleaned again;
-- a pass after any input change draws, an unchanged one doesn't, and ten minutes without a draw forces one;
+- a pass that launches fullHealth reports the log that launch wrote, and a base head moved mid-pass gives the posture at
+  the new head, in a fixture where the two heads' postures differ;
+- a story already cleaned costs no `git` call beyond the pass's one shared `ls-remote`, and one whose checkout, local
+  branch or remote branch came back is cleaned again;
+- each input the render key covers, changed alone, `plan.json` and `suite-progress.json` among them, draws on the next
+  pass; a test that records every file the render child opens under the state folder finds each in the key; an
+  unchanged pass doesn't draw and logs that it skipped; and ten minutes without a draw forces one;
+- a publisher that failed, or left its retry file, runs again on the next pass;
+- each cache the story adds reads again after a same-size, same-time replace with a new inode, and a caller that changes
+  what it was handed leaves the next caller's copy untouched;
 - the step table, the render halves and the lane-changes reuse tests pass unchanged.
 
 ### V26-4258. Keep a closed tracker answer until the delivery reopens
@@ -254,6 +286,8 @@ Done when:
 - a closed answer is kept, and the next command makes no tracker call for that delivery;
 - an open answer and a failed ask aren't kept;
 - a changed delivery file, a reopening in the record and a command naming the delivery each ask again;
+- a cancelled answer is kept as a completed one is;
+- a kept answer for a delivery with no record here creates no folder under the lanes folder;
 - finish line 7 holds from the main checkout;
 - `RunDeliveryDefaultDeliveryTests` passes unchanged.
 
@@ -272,8 +306,15 @@ Done when:
 - after it, finish lines 4 and 5 hold for the queue;
 - every `WorkRootSafetyTests` refusal holds, and a checkout or a link planted after the first guard is refused before
   `start()` deletes and before the hooks folder is emptied;
-- a base moved between `prepared` and the step it prepares is seen by the step, and a lane's hand-off during serve's
-  wait is seen by the next read;
+- a base move mid-run whose binding names a new `workRoot` that fails one of the full guard's refusals, tracked or not
+  ignored, is refused before `start()` deletes, and a new base whose binding names the same `workRoot` doesn't guard
+  again;
+- with nothing between `prepared` and its step, the step's `load` makes no `git` call; a base moved during `start()` is
+  caught when the push is refused, and the candidate syncs again; and a state write between them makes the step load
+  again;
+- a lane's hand-off during serve's wait is seen by the next read;
+- each cache the story adds reads again after a same-size, same-time replace with a new inode, and a caller that changes
+  what it was handed leaves the next caller's copy untouched;
 - a schema file replaced mid-run is read again, and a binding at a commit is read once;
 - every existing queue test passes unchanged.
 
@@ -293,11 +334,13 @@ leaves the repository untracked, as `flow-log/` is. A patch release carries the 
 
 ## Sensors
 
-- V26-4366: `tests.test_delivery_views_hosted` and `tests.test_run_delivery_hosted`.
+- V26-4366: `tests.test_delivery_views_hosted`, `tests.test_run_delivery_hosted`,
+  `tests.test_delivery_views_hosted_projection` and `tests.test_siblings`.
 - V26-4281: `tests.test_run_delivery_supervisor`, `tests.test_run_delivery`, `tests.test_lane_changes` and
   `tests.test_collab_colead_runtime`.
 - V26-4258: `tests.test_run_delivery`.
-- V26-4480: `tests.test_merge_queue` and `tests.test_orchestration_state`.
+- V26-4480: `tests.test_merge_queue`, `tests.test_orchestration_state`, `tests.test_shared_outputs`,
+  `tests.test_collab_colead`, `tests.test_lane_rows` and `tests.test_run_delivery_peers`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite on Olorin, and finish line 1's measurement.
 
@@ -314,6 +357,6 @@ leaves the repository untracked, as `flow-log/` is. A patch release carries the 
 - **Fewer reads, still slow.** The suite's time is mostly the processes tests start, so epic 6 measures what this epic
   leaves. Finish line 4 is judged on unit-seconds, not on the wall time of the suite.
 - **New tests against the budget.** Each story adds counting tests. Each keeps its module's net unit-seconds level, or
-  says why not.
+  says why not. A miss of finish line 4 isn't excused this way: it stops the lane for the lead's ruling.
 - **The confirmation cut.** If it alone costs over 2% of a core on a large record, decision 3 stops the lane for a
   ruling, rather than dropping it in passing.
