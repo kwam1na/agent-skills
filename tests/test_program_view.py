@@ -2095,14 +2095,16 @@ class ProgramWaitTests(unittest.TestCase):
                            "waitingOn": "lead", "token": f"1@page@{AT}@mark"}])
 
     def test_a_page_that_could_not_be_read_wakes_once_its_facts_are_an_hour_old(self) -> None:
-        doc = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": "unread-card: answered 403"}}})
         # The hour a copy's items stand for, from the state sheet: the two can't drift apart.
         written, hour = NOW.timestamp(), program.program_state.STALE_SECONDS
-        self.assertEqual(flow().attention_tokens(doc, written + hour, hour), {})
         token = f"1@page@{AT}@mark"
-        self.assertEqual(flow().attention_tokens(doc, written + hour + 1, hour), {token: [{
-            "row": 1, "key": "PH-1", "what": "Its hosted page couldn't be read (answered 403)", "since": AT,
-            "waitingOn": "lead", "token": token}]})
+        for standing in ("copy", "card"):
+            with self.subTest(standing=standing):
+                doc = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": f"unread-{standing}: answered 403"}}})
+                self.assertEqual(flow().attention_tokens(doc, written + hour, hour), {})
+                self.assertEqual(flow().attention_tokens(doc, written + hour + 1, hour), {token: [{
+                    "row": 1, "key": "PH-1", "what": "Its hosted page couldn't be read (answered 403)", "since": AT,
+                    "waitingOn": "lead", "token": token}]})
         # Its publisher's own trouble wakes at once, as before.
         failed = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": "failed"}}})
         self.assertIn(token, flow().attention_tokens(failed, written, hour))
@@ -2274,7 +2276,7 @@ class RefusedPageTests(unittest.TestCase):
                 cls.asked.append(client)
                 status = cls.refusing[0] if cls.refusing else 403 if not client or client.startswith("Python-urllib") else 200
                 body = b"error code: 1010" if status != 200 else cls.cut if "/snapshots/" in self.path else json.dumps(
-                    {"digest": cls.digest, "sourceConfirmedAt": int(time.time() * 1000)}).encode()
+                    {"digest": cls.digest, "sourceConfirmedAt": int(time.time() * 1000) - 300_000}).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -2422,8 +2424,8 @@ class RefusedPageTests(unittest.TestCase):
                 unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [] if "peers" in ref else [card]):
             found, warning = flow().program_card(c, self.hub, "PH-12", card["plan"], None)
             self.assertEqual((found["source"], warning), ("card", said))
-            claims = flow().program_claims(c, self.hub, PLAN, {}, warn=lambda key, cause: warned.append((key, cause)))
-        self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [("PH-12", said)]))
+            claims = flow().program_claims(c, self.hub, PLAN, {}, warn=warned.append)
+        self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [said]))
 
 
 class FollowUpRecordTests(unittest.TestCase):

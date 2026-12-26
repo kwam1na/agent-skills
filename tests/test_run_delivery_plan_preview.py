@@ -920,7 +920,8 @@ class HostedReadTests(unittest.TestCase):
             self.flow.hosted_read(f"{self.base}/big", self.LIMIT)
 
     def test_a_page_it_cannot_read_this_way_is_a_warning_and_the_member_stays_plan_side(self) -> None:
-        for path, said in (("/moved", "answered 302"), ("/empty", "answered 204")):
+        for path, said in (("/moved", "answered 302"), ("/empty", "answered 204"),
+                           ("/big", f"answered more than {self.LIMIT} bytes")):
             page = self.base + path
             with self.subTest(path=path), tempfile.TemporaryDirectory() as temporary, \
                     unittest.mock.patch.object(self.flow, "HOSTED_CURRENT_BYTES", self.LIMIT):
@@ -1425,7 +1426,10 @@ class ProgramViewTests(unittest.TestCase):
     def test_a_record_claiming_the_program_with_no_row_naming_it_is_drawn_unlisted_from_where_it_is(self) -> None:
         """A record in a lead checkout, one where its delivery file's stateDirectory says, an archive and a card, each
         claiming the program while no Epics row names its key: the hub draws each after the table's lines, unlisted,
-        read from where it is, its membership is incomplete, and program-members lists it as unlisted."""
+        read from where it is, its membership is incomplete, and program-members lists it as unlisted. The card's page can't
+        be read, which its line and the command each say; it is no membership problem, which a pass that doesn't fetch
+        would drop again."""
+        unread = "https://127.0.0.1:9/d/" + "a" * 64
         main = self.fx.main.resolve()
         hub = main / ".orchestration/program/hub"
         for key, source, folder, delivery in (
@@ -1438,22 +1442,25 @@ class ProgramViewTests(unittest.TestCase):
             with self.subTest(key=key):
                 try:
                     if source == "card":
-                        self.card_ref(key, program=self.PLAN)
+                        self.card_ref(key, program=self.PLAN, page=unread)
                     else:
                         folder.mkdir(parents=True)
                         meta = {"program": self.PLAN, **({} if delivery else {"planFile": f"docs/plans/hub/{key}.md"})}
                         (folder / "state.json").write_text(json.dumps({"meta": meta}) + "\n")
                     if delivery:
                         path.write_text(json.dumps(delivery) + "\n")
-                    self.program_view()
+                    out = self.program_view()
                     doc = self.document()
                     self.model.validate(doc)
+                    said = f"{key}'s hosted page couldn't be read (it couldn't be reached), so its line stands on its card"
+                    self.assertEqual((out.count(f"program-view: warning: {said}\n"), doc["program"]["membership"]["problems"]),
+                                     (int(source == "card"), []))
                     line = next(line for line in doc["lines"] if line["key"] == key)
                     # A record never wrote its "Needs you" list, so the hub's copy of it is stale, as PH-7's is.
                     self.assertEqual((line["listed"], line["found"], [mark["kind"] for mark in line["marks"]]), (
-                        False, {"source": "card", "phase": "running", "page": None, "path": str(folder)}
+                        False, {"source": "card", "phase": "running", "page": unread, "path": str(folder)}
                         if source == "card" else {"source": source, "path": str(folder)},
-                        ["stale", "unlisted"] if source == "record" else ["unlisted"]))
+                        {"record": ["stale", "unlisted"], "card": ["page", "unlisted"]}.get(source, ["unlisted"])))
                     self.assertGreater(line["row"], 9)
                     self.assertEqual(doc["program"]["membership"]["unlisted"], 1)
                     self.assertFalse(doc["program"]["membership"]["complete"])
@@ -2059,15 +2066,20 @@ class ProgramViewTests(unittest.TestCase):
             sh("git", "-C", remote, "update-ref", ref, commit)
             return commit
         card(fx.origin, "refs/agent-skills/cards/key/PH-22", key="PH-22", plan="docs/plans/cards/PH-22-carded.md",
-             slug="cards-carded", phase="running", page=page("a"), stops=[1, 3])
+             slug="cards-carded", phase="running", page=page("a"), stops=[1, 3], program="docs/plans/cards/plan.md")
         own = card(fx.origin, "refs/agent-skills/cards/plan/same-slug", key=None,
                    plan="docs/plans/cards/PH-24-same.md", phase="planning", page=page("b"))
         card(billing, "refs/agent-skills/cards/plan/same-slug", key=None, plan="docs/plans/billing.md",
              phase="planning", page=page("c"))
         self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", ref) for ref in (
             "refs/agent-skills/cards/key/PH-22", "refs/agent-skills/cards/plan/same-slug")])
-        self.program_view("docs/plans/cards/plan.md")
-        lines = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}
+        out = self.program_view("docs/plans/cards/plan.md")
+        doc = json.loads((hub / "program.json").read_text())
+        # PH-22's card is read as a claim and again for its row: its page unread both times is said once.
+        said = "PH-22's hosted page couldn't be read (it couldn't be reached), so its line stands on its card"
+        self.assertEqual((out.count(f"program-view: warning: {said}\n"), doc["program"]["membership"]["problems"]),
+                         (1, []))
+        lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual({row: (line["state"], line["found"].get("source"), line["found"].get("page"))
                           for row, line in lines.items()}, {
             1: ("Planning", "preview", None), 2: ("Idle", "card", page("a")), 3: ("Planning", "card", page("c")),

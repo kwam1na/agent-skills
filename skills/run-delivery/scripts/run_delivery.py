@@ -12052,7 +12052,7 @@ def placed(template: str, name: str) -> list[tuple[str, Path]]:
 
 
 def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True,
-                   warn=lambda key, cause: None) -> list[dict]:
+                   warn=lambda warning: None) -> list[dict]:
     """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
     page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
     checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
@@ -12060,8 +12060,8 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
     A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
     link, to their rows: a record, archive or card claiming another program for a key a row names, or a plan one links,
     is returned flagged `foreign`, with that row and its `program`, and flagged `gone` too when no program plan is at
-    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim. `warn(key, cause)`
-    hears of each claiming card whose page couldn't be read."""
+    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim. `warn` hears
+    of each claiming card whose page couldn't be read."""
     model = program_model(c)
 
     def elsewhere(found: dict, program: str) -> None:
@@ -12135,7 +12135,7 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         if card["phase"] != "planning" and card["page"]:
             _, said = program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch, standing=ON_CARD)
             if said:
-                warn(card["key"] or card["slug"], said)
+                warn(said)
         claims.append({**found, "path": str(folder)})
         if card["key"]:
             keys.add(card["key"])
@@ -12282,21 +12282,28 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
         before = None
 
     problems: list[dict] = []
+    warned: set[str] = set()
 
-    def warn(key: str, warning: str | None) -> None:
-        # A member's card is read as a claim and again for its row: what failed both times is said once.
-        if warning and {"key": key, "cause": warning} not in problems:
+    def warn(warning: str) -> None:
+        # A member's card is read as a claim and again for its row: what failed both times is said once. A claim's
+        # failed read is no membership problem: a pass that doesn't fetch wouldn't meet it, and the two would alternate.
+        # Its line's page mark says it on every pass.
+        if warning not in warned:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
-            problems.append({"key": key, "cause": warning})
+            warned.add(warning)
 
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
-        warn(key, warning)
+        if warning:
+            warn(warning)
+            problems.append({"key": key, "cause": warning})
         return found
 
     def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
         found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
-        warn(key, warning)
+        if warning:
+            warn(warning)
+            problems.append({"key": key, "cause": warning})
         return found
     try:
         rows = {name: row["row"] for row in reversed(model.program_rows(plan, text))
