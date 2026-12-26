@@ -100,7 +100,7 @@ target again. The target isn't met by dropping assertions or by raising a limit.
    write into the folder rather than beside itself, and the tests that check it would pass. A test that starts a tool
    plainly on purpose keeps doing so.
 6. **A tool calls the state module it has loaded only where a process adds nothing.** A call that relies on its own
-   process, for its lock, its exit code, its timeout or its writer's identity, stays one. S6 lists each call it moves and
+   process, for its lock, its exit code, its timeout or its writer's identity, stays one. S5 lists each call it moves and
    what that call's process gave it.
 7. **The hand-off reports, and refuses nothing.** The lane names a `--timings` file from its own run. The tool takes the
    ids that file ran and the ids at the story's base, and the lead's check adds one note to `handoff.checked`: how many
