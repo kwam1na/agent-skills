@@ -1466,6 +1466,18 @@ class ProjectionTests(unittest.TestCase):
             with mock.patch.object(public.time, 'monotonic', side_effect=[0, 0, 61]):
                 with self.assertRaises(public.SourceChanged): public.capture(root, ['state.json'], self.project)
 
+    def test_the_cut_carries_the_plans_decisions_and_the_calls_on_them_as_the_record_holds_them(self):
+        """The plan chapter draws a call under its decision from these facts, so none may be cut on the way."""
+        expected = json.loads((FIXTURES / 'valid-plan-decisions.json').read_text())
+        document = {name: expected['document'][name] for name in ('state', 'journal')}
+        plan = expected['plan']['plan']
+        self.assertTrue(plan['decisions'][1]['kept'] and plan['superseded'])
+        value = public.project(copy.deepcopy(document), {}, FORGE, source_fingerprint='1' * 64, plan={'plan': copy.deepcopy(plan)})
+        self.assertEqual(value['plan'], {'plan': plan})
+        self.assertEqual(value['document']['journal'], document['journal'])
+        self.assertEqual(document['journal'][1]['data'], {'text': 'Accepted at 38 checks, not 30.', 'why': 'Only step (c) gets under 30.',
+                                                          'decides': [2], 'outcome': 'not-met', 'by': 'lead'})
+
     def test_shared_fixtures_have_meaningful_acceptance_and_rejection(self):
         manifest = json.loads((FIXTURES / 'manifest.json').read_text())
         self.assertTrue(any(row['valid'] for row in manifest['cases']))

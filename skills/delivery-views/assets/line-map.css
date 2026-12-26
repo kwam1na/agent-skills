@@ -1284,7 +1284,7 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
 .dc-by { margin: 0; font-size: 13px; color: var(--faint); }
 /* The plan's decisions: a numbered headline each, read at a glance; one with reasons opens to its paragraphs and bullets. */
 .plan-decided { display: grid; gap: 4px; }
-.pd-tools { display: flex; justify-content: flex-end; }
+.pd-tools { display: flex; justify-content: flex-end; margin-top: -32px; }
 .pd-all { border: 0; background: none; padding: 2px 0; font: 500 12px/1 var(--text); color: var(--faint); cursor: pointer; }
 .pd-all:hover { color: var(--ink); }
 .plan-decisions { gap: 0; }
@@ -1334,6 +1334,7 @@ summary.pd-line::after { grid-column: 4; }
   .dc-now { grid-column: 1 / -1; grid-row: 2; }
   .dc-facts { margin-left: 0; }
   .plan-fold > summary { flex-wrap: wrap; }
+  .pd-tools { margin-top: 0; }
   .pd-tag { grid-column: 2; grid-row: 2; justify-self: start; }
   summary.pd-line::after { grid-column: 4; grid-row: 1; }
   .pd-body { margin-left: 0; }

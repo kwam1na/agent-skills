@@ -896,6 +896,33 @@ unit; and What's left shows one meter per finish line instead of its
 finish-line list, so the meters appear there and not in this chapter. At
 phone width each unit becomes a card, with its proofs as labelled pills.
 
+Between the approval and what needs the engineer, the chapter says what changed
+since the plan was approved. It reads the `decision.recorded` entries that name a
+plan decision in `decides` or a heading in `supersedes`, and never attaches a call
+by its words. A tool's routine decision names neither, so it stays in the story.
+
+- **A call that was the operator's and the lead made**, `by` `lead` on a decision
+  marked `kept`, is named in one line under the title, with "Review it". With
+  several, the latest is quoted and the others are linked.
+- **Changed since you approved it** has a row for each plan decision with a
+  `changed` call and each superseded heading: its name, what is true now, why, and
+  the day. It opens to what the plan said, why, any change before the latest, the
+  later calls that act on it, who decided and when, with a link to the entry in the
+  story. A row carries a dot in the wait colour when the superseded section kept
+  decisions for the operator, or the lead made a call on one of them. A superseded
+  story's row and the finish line link to theirs.
+- **Decisions** is a fold of every plan decision by the plan's own number, with
+  how many have calls. A decision shows where its last call left it, "Settled",
+  "Changed", "Not met" or "Widened", and the day, and opens to the plan's rule and
+  each call: what, why, who and when. Each starts shut, except one kept for the
+  operator that the lead made a call on: it and the fold start open, in the wait
+  colour.
+
+An entry with no `by` names no decider. A call that gives no `outcome` reads "Call
+made". On a shared record the page says "the operator" for "you". A plan with no
+`decisions` draws no Decisions fold, and one with no `superseded` leaves out what
+the plan said.
+
 A criterion is **proven**; a finish line is **met**, as the record says.
 
 A journal `delivery.closed` entry makes the page read the delivery as closed,
