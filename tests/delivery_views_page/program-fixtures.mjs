@@ -229,8 +229,11 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
       const held = records[line.row] ?? (DELIVERED.includes(line.state) && line.found?.path ? recordFor(line) : null);
       if (held) {
         mkdirSync(folder, { recursive: true });
-        writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
-        writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        // A member read from its card alone holds no record: only `files`, its card among them.
+        if (held.state) {
+          writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
+          writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        }
         if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
         // What else its folder holds beside the record, such as its hosted publisher's files. A hosted copy holds when
         // its page last confirmed the cut, as program-view keeps it: a minute ago, unless told otherwise.

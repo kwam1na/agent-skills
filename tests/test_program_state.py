@@ -243,6 +243,27 @@ class CardFactsTests(unittest.TestCase):
         self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "stops": [3, 1]}, NOW)["stops"],
                          [0, 0])
 
+    def test_a_card_standing_in_for_a_page_that_could_not_be_read_says_so_from_when_it_was_written(self) -> None:
+        for phase, state in (("running", "Idle"), ("closed", "Closed")):
+            with self.subTest(phase=phase):
+                card = {"phase": phase, "at": ago(minutes=5), "stops": [0, 18],
+                        "page": "https://views.example/d/" + "e" * 64}
+                drawn = ps.line(1, "Ready", ps.card_facts(card, NOW, "answered 403"), None, NOW)
+                self.assertEqual((drawn["state"], drawn["marks"]), (state, [
+                    {"kind": "page", "since": ago(minutes=5), "why": "unread-card: answered 403"}]))
+        # A card that names no page has none to be refused.
+        self.assertIsNone(ps.card_facts({**card, "page": None}, NOW, "answered 403")["page"])
+
+    def test_the_reason_a_page_could_not_be_read_is_kept_beside_the_card(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.assertIsNone(ps.unread(folder))
+            for held, said in (({"unread": "answered 403"}, "answered 403"), ({"sourceConfirmedAt": 5}, None),
+                               ({"unread": ""}, None), ({"unread": 403}, None), ([], None)):
+                with self.subTest(held=held):
+                    (folder / "hosted-current.json").write_text(json.dumps(held))
+                    self.assertEqual(ps.unread(folder), said)
+
 
 class NeedsTests(unittest.TestCase):
     def test_only_an_item_for_the_operator_is_a_need(self) -> None:
@@ -649,6 +670,21 @@ class MarksTests(unittest.TestCase):
         drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
         self.assertEqual((drawn["state"], [mark for mark in drawn["marks"] if mark["kind"] == "page"]),
                          ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
+
+    def test_a_copy_whose_page_could_not_be_read_says_so_since_its_facts_and_keeps_a_recent_copys_items(self) -> None:
+        for confirmed, since, state in ((ago(minutes=5), ago(minutes=5), "Needs you"), (ago(hours=2), ago(hours=2), "Idle"),
+                                        (ago(hours=1), ago(hours=1), "Needs you"),
+                                        (ago(hours=1, seconds=1), ago(hours=1, seconds=1), "Idle"),
+                                        (None, ago(), "Idle")):
+            with self.subTest(confirmed=confirmed):
+                folder = member_folder(self, {}, [], needs_list(QUESTION), confirmed=confirmed)
+                current = folder / "hosted-current.json"
+                held = json.loads(current.read_text()) if current.exists() else {"sourceConfirmedAt": None}
+                current.write_text(json.dumps({**held, "unread": "answered 403"}))
+                drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
+                self.assertEqual(drawn["state"], state)
+                self.assertEqual([mark for mark in drawn["marks"] if mark["kind"] == "page"],
+                                 [{"kind": "page", "since": since, "why": "unread-copy: answered 403"}])
 
     def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
         self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound", "unlisted"))

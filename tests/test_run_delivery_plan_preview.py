@@ -822,7 +822,7 @@ class HostedMemberTests(unittest.TestCase):
                      f"{self.PAGE}/snapshots/{'d' * 64}": body},
                  "named no digest": {f"{self.PAGE}/current": b'{"digest": "short"}'},
                  "served no delivery cut": self.answers(self.cut(schemaVersion="hosted-program-snapshot/1")),
-                 "OSError": {}}
+                 "it couldn't be reached": {}}
         # A cut that matches its digest but isn't a delivery cut's shape: a list, or a journal that isn't a list.
         shapes = {"a list": b"[]", "a journal that is a number": json.dumps({
             "schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": {}, "journal": 5}}).encode()}
@@ -920,7 +920,7 @@ class HostedReadTests(unittest.TestCase):
             self.flow.hosted_read(f"{self.base}/big", self.LIMIT)
 
     def test_a_page_it_cannot_read_this_way_is_a_warning_and_the_member_stays_plan_side(self) -> None:
-        for path, said in (("/moved", "HTTPError"), ("/empty", "answered 204")):
+        for path, said in (("/moved", "answered 302"), ("/empty", "answered 204")):
             page = self.base + path
             with self.subTest(path=path), tempfile.TemporaryDirectory() as temporary, \
                     unittest.mock.patch.object(self.flow, "HOSTED_CURRENT_BYTES", self.LIMIT):
@@ -1234,7 +1234,7 @@ class MemberCardTests(unittest.TestCase):
             self.git(clone, "update-ref", refs[key], self.flow.card_commit(clone, card, None))
         read = []
 
-        def hosted(folder, key, url, *, fetch=True):
+        def hosted(folder, key, url, *, fetch=True, standing=None):
             read.append((key, url))
             return None, None
         with unittest.mock.patch.object(self.flow, "program_hosted", hosted):
@@ -1262,7 +1262,12 @@ class MemberCardTests(unittest.TestCase):
         for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
             facts = reader()
             self.assertEqual((facts["stops"], facts["needs"], facts["readAt"]), ([1, 2], [], two_hours))
-            self.assertEqual(model.program_state.line(1, "Ready", facts, None, now)["marks"][0]["kind"], "stale")
+            self.assertEqual([mark["kind"] for mark in model.program_state.line(1, "Ready", facts, None, now)["marks"]],
+                             ["stale"])
+        # Its page refused, each reader says so on the card's line, since the card was written.
+        (folder / "hosted-current.json").write_text(json.dumps({"unread": "answered 403"}))
+        for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
+            self.assertEqual(reader()["page"], {"kind": "page", "since": two_hours, "why": "unread-card: answered 403"})
         # The page's copy, once read, is what the line reads: here, a question for the operator.
         (folder / "state.json").write_text("{}\n")
         (folder / "hosted-current.json").write_text(json.dumps({"sourceConfirmedAt": int(time.time() * 1000)}))
@@ -1754,9 +1759,9 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual(lines[1]["marks"], [{"kind": "stale", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                                                                      time.gmtime(read))},
                                              {"kind": "page", "why": "unconfirmed"}])
-        self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (URLError), so its line keeps "
+        self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (it couldn't be reached), so its line keeps "
                       "what it last read", out)
-        self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (URLError), so its line stays "
+        self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (it couldn't be reached), so its line stays "
                       "plan-side", out)
 
     def test_it_reads_the_working_tree_that_holds_the_plan_wherever_it_is_run(self) -> None:

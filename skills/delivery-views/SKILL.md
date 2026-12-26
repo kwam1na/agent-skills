@@ -682,8 +682,13 @@ the attention list:
   its items: they are true locally whatever its page says. A member from another
   repository is behind once its page's viewer hasn't confirmed the cut the hub
   read for over an hour (`unconfirmed`); then none of its copy's items are
-  listed, and its state is read without them. A closed line carries this mark
-  alone.
+  listed, and its state is read without them. A page the hub couldn't read is
+  marked with why, a status or a fixed phrase, and what the line stands on:
+  `unread-card: answered 403`, since its card was written, or `unread-copy: …`,
+  since the copy was last confirmed. It is worded "page couldn't be read
+  (answered 403), so this is its card from 25 Dec 14:02 UTC" and clears once the
+  page is read. A recent copy keeps its items for that hour. A closed line
+  carries this mark alone.
 - **unfound:** a keyed member the hub looked for and hasn't seen yet, on a
   Proposed line, with `why`: what it looked for and where, worded "Not found:
   not seen yet: no record, archive or preview here, no card on origin, and no

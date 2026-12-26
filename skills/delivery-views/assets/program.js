@@ -790,9 +790,17 @@
     return "follow-up " + follow.key + ": " + follow.merged + " of " + follow.total + " merged" +
       (follow.state === "stopped" ? ", stopped" : "");
   }
+  /** A page mark for a page that couldn't be read, `unread-card: …` or `unread-copy: …`, in words; null for another. */
+  function unreadPage(mark) {
+    var said = /^unread-(card|copy): (.+)$/.exec(typeof mark.why === "string" ? mark.why : "");
+    if (!said) { return null; }
+    var from = clockOf(mark.since) ? " from " + when(mark.since) : "";
+    return "page couldn't be read (" + said[2] + "), so this is " + (said[1] === "card" ? "its card" : "an earlier copy") + from;
+  }
   /**
    * A line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h", "page
-   * out of date since 14:02". A closed line says only its page mark, while its final cut isn't published.
+   * out of date since 14:02", or, for a member whose page couldn't be read, why and what its row stands on instead:
+   * "page couldn't be read (answered 403), so this is its card from 25 Dec 14:02 UTC". A closed line says only its page mark, while its final cut isn't published.
    */
   function healthOf(line) {
     var marks = list(line.marks).filter(isObject);
@@ -803,6 +811,7 @@
       marks = marks.filter(function (mark) { return mark.kind === kept || mark.kind === "unlisted"; });
     }
     return marks.map(function (mark) {
+      if (mark.kind === "page" && unreadPage(mark)) { return unreadPage(mark); }
       if (mark.kind === "page") { var out = clockOf(mark.since); return out ? "page out of date since " + out : "page out of date"; }
       if (mark.kind === "unfound") { return typeof mark.why === "string" && mark.why ? "Not found: " + mark.why : "Not found"; }
       if (mark.kind === "unlisted") {
