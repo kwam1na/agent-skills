@@ -1763,6 +1763,30 @@ bodies enter archives. Live pending status retains the public URL and preceding
 receipt; active archive polling tolerates bounded unavailability before strict
 post-exit identity/status checks.
 
+An idle watcher reads nothing it has already read. Each pass, and each check its
+monitor makes, takes with `lstat` the key of each file it reads: the state, the
+journal, the final-cut request, its notice and the retry file. The key is the
+file's inode, modification time and size. A file is read again only when its key
+changed: the record's writers replace the state and the sidecars and append to the
+journal, so every write changes it. The key kept is the one taken on the open file
+before its bytes are read, so a file replaced while it is read is read again on the
+next pass. The link and containment checks read nothing and still run on every
+pass, so a canonical file swapped for a link is refused on the next pass. The
+timers and the 30-second confirmation are unchanged, so it notices a change no
+later than before.
+
+A watcher with nothing to send exits. An archive's watcher exits once its final
+cut has published, its window has ended, or its request can't be read for any
+reason, a missing request included. A live delivery's watcher runs while its
+record does, whether or not its request can be read, until a request it has read
+ends its window. `hosted-retry --pending` starts a watcher only for an archive
+that owes a final cut. That is an archive whose request says its final cut is
+owed and not published, or one closed with no request whose identity holds no
+receipt published after the record's last write. That last write is the record's
+last entry, its close's finish mark or its state's update, whichever came last. A
+receipt published before the close keeps the archive pending, and its retry makes
+the request, as before.
+
 ### How a hosted page loads and moves
 
 A hosted hub or delivery page is its own document, served with its current cut,

@@ -2223,6 +2223,59 @@ class PendingFinalTests(unittest.TestCase):
             flow.main(['hosted-retry','--pending'])
         self.assertEqual(retried,[(self.archives/'APP-1'/'one'/'state',True)])
         self.assertEqual(printed.getvalue().splitlines(),[f"hosted: {self.archives/'APP-1'/'one'/'state'}: pending"])
+    def archived(self,delivery,*,finished=True,published=None,terminal=None):
+        """An archive under the archive location: its record, closed at 00:00:01 when `finished`; its identity, holding a
+        receipt published at `published` (ISO) when given; and a request in the `terminal` state when given."""
+        record=self.archives/delivery/'closed'/'state';record.mkdir(parents=True)
+        state=render.review_state.initial_state('Archived');state['meta']['updatedAt']='2026-11-15T00:00:01Z'
+        journal=[{'id':10,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}}]
+        if finished:state['meta']['closing']={'started':{'entry':10,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':10,'at':'2026-11-15T00:00:01Z'}}
+        (record/'state.json').write_text(json.dumps(state));(record/'journal.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in journal))
+        publisher=hosted.Publisher(record,CFG['hosted'],delivery,FakeAPI())
+        if published is not None:
+            publisher.step(lambda:copy.deepcopy(VALID))
+            identity=hosted.read_json(record/hosted.IDENTITY)
+            identity['receipt']['publishedAt']=int(render._milliseconds(published));hosted.atomic(record/hosted.IDENTITY,identity)
+        if terminal is not None:
+            intent=hosted.request_terminal(record,record,record,10,hosted.record_document(record))
+            held=hosted.read_json(record/hosted.IDENTITY)['receipt']
+            if terminal=='published-held':intent.update(state='published',digest=held['digest'],sourceFingerprint=held['sourceFingerprint'])
+            elif terminal=='published':intent.update(state='published',digest='e'*64,sourceFingerprint='e'*64)
+            else:intent['state']=terminal
+            hosted.atomic(record/hosted.TERMINAL,intent)
+        return record
+    def test_hosted_retry_pending_retries_only_the_archives_that_owe_a_final_cut(self):
+        """Pending is a final cut owed: a request that says it is owed and not published, or a close with no request
+        whose viewer holds no cut published after the record's last write. Everything else is left alone, and says the
+        state its watcher last wrote where its final isn't known to be held."""
+        owed={self.archived('APP-1',published='2026-11-15T00:00:05Z',terminal='capture-pending'):'final-publication-pending',
+              self.archived('APP-2',published='2026-11-15T00:00:05Z',terminal='final-publication-pending'):'final-publication-pending',
+              self.archived('APP-3',published='2026-11-14T00:00:00Z'):'final-publication-pending',
+              self.archived('APP-4'):'final-publication-pending'}
+        settled={self.archived('APP-5',published='2026-11-15T00:00:05Z',terminal='published-held'):'final-published',
+                 self.archived('APP-6',published='2026-11-15T00:00:05Z',terminal='published'):'pending',
+                 self.archived('APP-7',published='2026-11-15T00:00:05Z'):'final-published',
+                 self.archived('APP-8',published='2026-11-15T00:00:01Z'):'final-published',
+                 self.archived('APP-9',finished=False,published='2026-11-14T00:00:00Z'):'pending'}
+        module=flow.hosted_module(ROOT)
+        self.assertEqual({record:module.archive_status(record)['state'] for record in {**owed,**settled}},{**owed,**settled})
+        retried=[]
+        with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume,**kw:retried.append(record) or {'state':'pending'}), \
+             mock.patch.object(flow,'hubs_registered',return_value=False),contextlib.redirect_stdout(io.StringIO()):
+            flow.main(['hosted-retry','--pending'])
+        self.assertEqual(sorted(retried),sorted(owed))
+    def test_a_close_with_no_request_whose_receipt_predates_it_is_still_retried(self):
+        """Its retry makes the request, as an archive's retry always has, and starts the archive's watcher for it."""
+        record=self.archived('APP-3',published='2026-11-14T00:00:00Z');started=[]
+        with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+             mock.patch.object(flow,'hosted_settings',return_value=(CFG,CFG['hosted'])), \
+             mock.patch.object(flow,'answered_call',side_effect=lambda *a,**kw:started.append(a) or {'state':'pending'}), \
+             mock.patch.object(flow,'hubs_registered',return_value=False),contextlib.redirect_stdout(io.StringIO()):
+            flow.main(['hosted-retry','--pending'])
+        self.assertEqual([call[1] for call in started],['retry'])
+        intent=hosted.read_json(record/hosted.TERMINAL)
+        self.assertEqual((intent['entry'],intent['state']),(10,'capture-pending'))
 
 class SecretIntakeTests(unittest.TestCase):
     """A configured secret holding whitespace can't be kept whole by the bounded cut, so the watcher refuses it."""
@@ -2480,6 +2533,30 @@ class WatcherSurvivesTests(unittest.TestCase):
         with mock.patch.object(hosted,'monitor_liveness',side_effect=probed):
             self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
         self.assertEqual(seen,[False]*2)
+    def window(self,archive_root,reads):
+        """What the watcher's window check says for each of `reads`, a request or a refusal `read_terminal` gives."""
+        arguments=self.prepare_watch()
+        if archive_root is not None:arguments.archive_root=str(archive_root)
+        real=hosted.monitor_liveness;seen=[]
+        def probed(alive,stop):
+            for read in reads:
+                with mock.patch.object(hosted,'read_terminal',**({'side_effect':read} if isinstance(read,Exception) else {'return_value':read})):
+                    seen.append(alive())
+            return real(lambda:True,stop)
+        with mock.patch.object(self,'prepare_watch',return_value=arguments),mock.patch.object(hosted,'monitor_liveness',side_effect=probed):
+            self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
+        return seen
+    def test_an_archives_watcher_ends_once_its_request_cant_be_read_for_any_reason_or_its_window_has(self):
+        now=int(time.time()*1000)
+        reads=[hosted.PublishError('terminal_corrupt'),hosted.PublishError('sidecar_unreadable',transient=True),OSError('busy'),
+               ValueError('half a line'),None,{'retryUntil':now-1},{'retryUntil':now+600000}]
+        self.assertEqual(self.window(self.state,reads),[False]*6+[True])
+    def test_a_live_deliverys_watcher_goes_on_while_its_record_does_whether_or_not_its_request_can_be_read(self):
+        now=int(time.time()*1000);other=self.root/'archives';other.mkdir()
+        reads=[hosted.PublishError('terminal_corrupt'),hosted.PublishError('sidecar_corrupt'),OSError('busy'),None,
+               {'retryUntil':now+600000},hosted.PublishError('terminal_corrupt'),{'retryUntil':now-1},OSError('busy')]
+        # A deadline it read still stands through a read that fails: only one it ended stops it.
+        self.assertEqual(self.window(other,reads),[True]*6+[False]*2)
     def test_a_pass_or_retry_file_unreadable_once_is_tried_again_and_publishes(self):
         arguments=self.prepare_watch();viewer=FakeAPI()
         for name in (hosted.TERMINAL,hosted.RETRY):
