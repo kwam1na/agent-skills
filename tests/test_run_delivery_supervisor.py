@@ -9661,8 +9661,8 @@ if "lead-run" in sys.argv:
         self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
 
     def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
-        # Guards against stopping a view on any raised pass: with its install still there, the next supervisor
-        # adopts it, as after any crash.
+        # Guards against stopping a view on any raised pass: with its record and install still there, the next
+        # supervisor adopts it, as after any crash.
         fx, recorded, generation, planted, original = self.raising_pass(None)
         view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
         self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
@@ -9676,15 +9676,16 @@ if "lead-run" in sys.argv:
         self.assertNotEqual(resumed["pid"], recorded["pid"])
         supervisor_log_with(fx, f"adopted the live view (pid {view})")
 
-    def test_a_pass_that_raises_once_its_record_is_removed_leaves_the_view_running(self) -> None:
-        # Guards the bound on that re-check: only a removed install, which no supervisor can serve again, stops the
-        # view of a pass that raised; a record removed under a raising pass is left as a crash leaves it.
+    def test_a_pass_that_raises_once_its_record_is_removed_still_stops_the_view(self) -> None:
+        # Guards against the same orphan when the record goes under a raising pass: no supervisor can adopt a view
+        # whose record is gone, so it is stopped too.
         fx, recorded, generation, _, _ = self.raising_pass("record")
         self.assertTrue(generation.exists())
         self.assertFalse((fx.tmp / "record/state.json").exists())
-        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
-        self.assertTrue(alive(view), "a pass that raised once its record went stopped the view")
-        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
