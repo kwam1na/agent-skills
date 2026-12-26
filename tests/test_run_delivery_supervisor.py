@@ -9615,30 +9615,33 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
 
     # Imported once in the supervisor, by a pass's last step (the card), so it raises in the middle of the first
-    # pass: having removed the install it runs from first, when REMOVES says so. lead-init imports it too, before
-    # it starts the supervisor, and is left alone; there it stands in for nothing.
+    # pass: having removed what REMOVES names first, the install it runs from or its record's state file. lead-init
+    # imports it too, before it starts the supervisor, and is left alone; there it stands in for nothing.
     PASS_RAISES = """\
-import shutil, sys
+import os, shutil, sys
 from pathlib import Path
 if "lead-run" in sys.argv:
-    if REMOVES:
+    if REMOVES == "install":
         shutil.rmtree(Path(__file__).resolve().parents[3])
+    elif REMOVES:
+        os.unlink(REMOVES)
     raise RuntimeError("the pass raised mid-way")
 """
 
-    def raising_pass(self, removes: bool) -> tuple[Fixture, dict, Path, Path, str]:
-        """A supervisor of its own install whose first pass raises in its last step, having removed that install
-        first when `removes` says so: the case, its lock as recorded, the install, the planted module and what it
-        replaced."""
+    def raising_pass(self, removes: str | None) -> tuple[Fixture, dict, Path, Path, str]:
+        """A supervisor of its own install whose first pass raises in its last step, having first removed that
+        install ("install"), its record's state file ("record") or nothing (None): the case, its lock as recorded,
+        the install, the planted module and what it replaced."""
         install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
         self.addCleanup(shutil.rmtree, install, True)
         generation = install / "generation"
         shutil.copytree(self.generation, generation, symlinks=True)
         planted = generation / "skills/delivery-views/scripts/program.py"
         original = planted.read_text()
-        planted.write_text(f"REMOVES = {removes}\n" + self.PASS_RAISES)
         fx = Fixture(generation, self.receipt)
         self.addCleanup(fx.close)
+        target = str(fx.tmp / "record/state.json") if removes == "record" else removes
+        planted.write_text(f"REMOVES = {target!r}\n" + self.PASS_RAISES)
         recorded = self.started(fx)
         wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
         self.assertIn("the pass raised mid-way", self.supervisor_log(fx))
@@ -9647,7 +9650,7 @@ if "lead-run" in sys.argv:
     def test_a_pass_that_raises_once_its_install_is_removed_still_stops_the_view_and_writes_nothing_back(self) -> None:
         # Guards against a supervisor whose pass raised because its install went under it, before lose() saw the
         # loss: its view, which no supervisor can adopt from a removed install, outlived it.
-        fx, recorded, generation, _, _ = self.raising_pass(removes=True)
+        fx, recorded, generation, _, _ = self.raising_pass("install")
         self.assertFalse(generation.exists())
         view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
         self.assertEqual(len(view), 1, recorded)
@@ -9660,7 +9663,7 @@ if "lead-run" in sys.argv:
     def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
         # Guards against stopping a view on any raised pass: with its install still there, the next supervisor
         # adopts it, as after any crash.
-        fx, recorded, generation, planted, original = self.raising_pass(removes=False)
+        fx, recorded, generation, planted, original = self.raising_pass(None)
         view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
         self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
         self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
@@ -9672,6 +9675,16 @@ if "lead-run" in sys.argv:
         self.addCleanup(stop_and_wait, fx)
         self.assertNotEqual(resumed["pid"], recorded["pid"])
         supervisor_log_with(fx, f"adopted the live view (pid {view})")
+
+    def test_a_pass_that_raises_once_its_record_is_removed_leaves_the_view_running(self) -> None:
+        # Guards the bound on that re-check: only a removed install, which no supervisor can serve again, stops the
+        # view of a pass that raised; a record removed under a raising pass is left as a crash leaves it.
+        fx, recorded, generation, _, _ = self.raising_pass("record")
+        self.assertTrue(generation.exists())
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
+        self.assertTrue(alive(view), "a pass that raised once its record went stopped the view")
+        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
