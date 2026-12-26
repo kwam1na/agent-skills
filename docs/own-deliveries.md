@@ -255,24 +255,41 @@ brings `tests.test_own_deliveries`, so a module added without its entry fails in
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.
 
-`tests.test_run_delivery` lists the files it needs, in its entry's `files`. In a delivery
-with an integration step the queue, and a lane's `check`, run it with those files and no
-others, so its pass stands when the base moves by a file it doesn't list. It is the one
-check with a list here: a list has to be kept current, and that pays only for a slow
-check. It names whole folders where the check reads most of one, such as `skills/**`,
-and single files elsewhere. What `prepare` reads is in it too, since that runs with the
-same files.
+`tests.test_run_delivery`, `tests.test_run_delivery_supervisor` and `tests.test_merge_queue`
+list the files they need, in their entries' `files`. In a delivery with an integration
+step the queue, and a lane's `check`, run each with those files and no others, so its pass
+stands when the base moves by a file it doesn't list. A list names whole folders where the
+check reads most of one, such as `skills/**`, and single files elsewhere. What `prepare`
+reads is in it too, since that runs with the same files.
+
+A list has to be kept current, which pays only for a check of many minutes. These three
+take from 7 to 20. Each other check that usually takes over 100 seconds was tried, and has
+no list, for the reason given:
+
+- `tests.test_run_delivery_tracker`, `tests.test_run_delivery_pr_review` and
+  `tests.test_collab_two_machines` take two to three minutes, and build a release from the
+  corpus as the three do. Of the 174 stories merged from 2026-12-18 to 2026-12-26, 129, 129
+  and 144 changed a file they read, so a list would rarely save those minutes, and a module
+  they all import would have to be added to each.
+- `tests.test_delivery_views_page` takes two to three minutes too, and 116 of the same 174
+  changed a file it reads: its pages are built with the state scripts and `run_delivery.py`.
+- `tests.test_run_delivery_pr_review_gates` takes about two minutes and builds the same
+  release, so the first reason holds for it.
+- `tests.test_qualification` and `tests.test_host_exposure` copy the whole repository, so
+  the list of either would be every file.
+- `hosted.browser` builds on `hosted.build` and `hosted.browser-install`, and a check with
+  prerequisites can't have a list.
 
 A test that comes to need another file fails until the list has it. The run's output
 usually shows a missing file or an import error, and its last lines, like the stop's own,
-begin `tests.test_run_delivery ran with only the files it lists`. When the output names a
+begin `<id> ran with only the files it lists`. When the output names a
 file the commit holds, they add `Its output names <path>, which its list leaves out.` To
 extend the list:
 
 - Add the path to the entry's `files` on the delivery's base, since the queue reads the
   binding there, then hand the candidate off again. A lane's own `check` reads the
   binding at its head, so the lane can prove the change first.
-- Keep the list sorted. Name the exact path, or the folder with `/**` once the check
+- Add it to every list whose check needs it, and keep each sorted. Name the exact path, or the folder with `/**` once the check
   reads most of it. Never list `**`, `docs/**` or `.agents/deliveries/**`: those move
   with almost every merge, and the pass would never stand.
 - A pattern may name a file before the change that adds it lands, so one that matches no
@@ -468,7 +485,15 @@ git diff origin/main -- .agents/orchestration.json
 git add .agents/orchestration.json
 ```
 
-The binding diff must contain only these catalogue/reader additions; the installed
+The script carries only the hosted additions above. When the delivery's stories changed the
+binding in another way, such as a check's `files` or a single hosted check's reader, carry
+each such change from the reviewed integration binding by hand. `tests.test_own_deliveries`
+fails on the target's binding for a missing list, `inFullHealth` mark or hosted reader. It
+passes when one path is missing from a list, so compare each listed check's `files` with the
+reviewed integration binding too, and expect no difference. The target's installed generation has to
+accept every key carried.
+
+Beyond those, the binding diff must contain only these catalogue/reader additions; the installed
 receipt, host projections, hooks and remaining standing settings still match the
 target exactly as checked separately above. Do not carry the integration base or
 other branch-specific operational configuration into `main`.
@@ -559,7 +584,17 @@ The deployable service has its own locked package and CI workflow, described in
 [hosted deliveries](hosted-deliveries.md). Shared schema, trusted assets/theme
 source and hosted fixture changes select the service checks through binding
 readers, and so do the protocol spec, the conformance suite and the corpus
-publisher's transport (`hosted.py` and `views_common.py`). The catalogue IDs are
+publisher's transport (`hosted.py` and `views_common.py`). Some hosted checks read
+single files elsewhere, and a change to one brings only the checks that read it, with
+what they build on: `hosted.typecheck`, `hosted.test` and `hosted.browser` read page-lane
+fixtures; `hosted.test` and `hosted.browser` build pages and cuts with the delivery
+views' and state scripts, so a change to `delivery_state.py` or `journal-kinds.json`
+brings both; and `hosted.conformance-node` builds its bundle with `scripts/cut-release.py`
+and the runtime modules that imports. Each of those checks passes in a repository
+holding only the files its readers name. When a hosted source comes to read another file,
+add it to that check's reader and to `HOSTED_READS` in `tests/test_own_deliveries.py`;
+`docs/solutions/best-practices/find-undeclared-readers-by-removing-files-2026-12-26.md` says
+how to find it. The catalogue IDs are
 `hosted.install`, `hosted.typecheck`, `hosted.build`, `hosted.test`,
 `hosted.browser-install`, `hosted.browser` (Chromium against the Worker and the
 portable server, and a WebKit project), `hosted.conformance`, which runs the conformance suite's fast

@@ -2244,7 +2244,52 @@
           "--failures",
           ".failures-tests.test_merge_queue.json",
           "{ids}"
-        ]
+        ],
+        "files": [
+          ".agents/delivery-views.json",
+          ".agents/tracker-properties.json",
+          ".gitignore",
+          ".python-version",
+          "LICENSE",
+          "NOTICE",
+          "agent_skills/**",
+          "catalog.json",
+          "docs/agent-skills-provider.md",
+          "docs/delivery-provider-rails-v1.md",
+          "docs/workflow-graph-v1.md",
+          "package-lock.json",
+          "package.json",
+          "personas/**",
+          "product-runtime/**",
+          "profiles/**",
+          "provenance.lock.json",
+          "pyproject.toml",
+          "schemas/**",
+          "scripts/bootstrap-test-environment.py",
+          "scripts/run-tests.py",
+          "scripts/update-provenance.py",
+          "skills/**",
+          "tests/__init__.py",
+          "tests/cached_main.py",
+          "tests/consumers/workflow_consumer.py",
+          "tests/delivery_views_fixtures.py",
+          "tests/delivery_views_page/page_tools.py",
+          "tests/delivery_views_page/sibling_outcomes.py",
+          "tests/fixtures/**",
+          "tests/quiet_git.py",
+          "tests/scenarios/**",
+          "tests/test_delivery_provider_rails_contract.py",
+          "tests/test_diagnosis.py",
+          "tests/test_merge_queue.py",
+          "tests/test_review_and_compounding.py",
+          "tests/test_review_base_reopening.py",
+          "tests/test_review_orchestration.py",
+          "tests/test_run_delivery.py",
+          "tests/test_workflow_graph_contract.py",
+          "validation-inventory.json",
+          "workflows/**"
+        ],
+        "inFullHealth": true
       },
       {
         "id": "tests.test_messaging_adapters",
@@ -4192,7 +4237,58 @@
           "--failures",
           ".failures-tests.test_run_delivery_supervisor.json",
           "{ids}"
-        ]
+        ],
+        "files": [
+          ".agents/delivery-views.json",
+          ".agents/orchestration.json",
+          ".agents/tracker-properties.json",
+          ".gitignore",
+          ".python-version",
+          "LICENSE",
+          "NOTICE",
+          "agent_skills/**",
+          "catalog.json",
+          "docs/agent-skills-provider.md",
+          "docs/delivery-provider-rails-v1.md",
+          "docs/workflow-graph-v1.md",
+          "package-lock.json",
+          "package.json",
+          "personas/**",
+          "product-runtime/**",
+          "profiles/**",
+          "provenance.lock.json",
+          "pyproject.toml",
+          "schemas/**",
+          "scripts/bootstrap-test-environment.py",
+          "scripts/run-tests.py",
+          "scripts/update-provenance.py",
+          "skills/**",
+          "tests/__init__.py",
+          "tests/cached_main.py",
+          "tests/collab_remotes.py",
+          "tests/consumers/workflow_consumer.py",
+          "tests/delivery_views_fixtures.py",
+          "tests/fixtures/**",
+          "tests/quiet_git.py",
+          "tests/scenarios/**",
+          "tests/test_collab_partitions.py",
+          "tests/test_delivery_provider_rails_contract.py",
+          "tests/test_diagnosis.py",
+          "tests/test_lane_changes.py",
+          "tests/test_merge_queue.py",
+          "tests/test_review_and_compounding.py",
+          "tests/test_review_base_reopening.py",
+          "tests/test_review_orchestration.py",
+          "tests/test_run_delivery.py",
+          "tests/test_run_delivery_questions.py",
+          "tests/test_run_delivery_supervisor.py",
+          "tests/test_run_delivery_tracker.py",
+          "tests/test_waits.py",
+          "tests/test_workflow_graph_contract.py",
+          "validation-inventory.json",
+          "workflows/**"
+        ],
+        "inFullHealth": true
       },
       {
         "id": "tests.test_run_delivery_tool_commits",
@@ -5130,6 +5226,72 @@
           "hosted.browser",
           "hosted.conformance",
           "hosted.node-test",
+          "hosted.conformance-node"
+        ]
+      },
+      {
+        "paths": [
+          "tests/delivery_views_page/machine-hosted.json",
+          "tests/delivery_views_page/program-fixtures.mjs"
+        ],
+        "checks": [
+          "hosted.typecheck"
+        ]
+      },
+      {
+        "paths": [
+          "skills/delivery-views/scripts/program_state.py",
+          "skills/delivery-views/scripts/public_projection.py",
+          "skills/delivery-views/scripts/review_projection.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/scripts/journal_words.py",
+          "skills/orchestrate-work/scripts/narrator.py",
+          "skills/orchestrate-work/scripts/render_state.py",
+          "tests/delivery_views_page/machine-hosted.json",
+          "tests/fixtures/delivery-views/line-map/colead/document.json",
+          "tests/fixtures/delivery-views/line-map/colead/plan.json",
+          "tests/fixtures/delivery-views/line-map/plan-shared/document.json",
+          "tests/fixtures/delivery-views/line-map/plan-shared/plan.json"
+        ],
+        "checks": [
+          "hosted.test"
+        ]
+      },
+      {
+        "paths": [
+          "skills/delivery-views/scripts/program.py",
+          "skills/delivery-views/scripts/program_state.py",
+          "skills/delivery-views/scripts/public_projection.py",
+          "skills/delivery-views/scripts/review_projection.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/scripts/journal_words.py",
+          "skills/orchestrate-work/scripts/machine.py",
+          "skills/orchestrate-work/scripts/narrator.py",
+          "skills/orchestrate-work/scripts/render_state.py",
+          "tests/delivery_views_page/machine-block.json",
+          "tests/delivery_views_page/page_tools.py",
+          "tests/delivery_views_page/program-fixtures.mjs",
+          "tests/delivery_views_page/render-tools.mjs"
+        ],
+        "checks": [
+          "hosted.browser"
+        ]
+      },
+      {
+        "paths": [
+          "agent_skills/__init__.py",
+          "agent_skills/catalog.py",
+          "agent_skills/errors.py",
+          "agent_skills/hooks.py",
+          "agent_skills/release.py",
+          "agent_skills/validate.py",
+          "scripts/cut-release.py"
+        ],
+        "checks": [
           "hosted.conformance-node"
         ]
       }
