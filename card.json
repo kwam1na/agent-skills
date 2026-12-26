@@ -4,12 +4,17 @@
   "plan": "docs/plans/delivery-cost/show-running.md",
   "program": "docs/plans/delivery-cost/plan.md",
   "slug": "delivery-cost-show-running",
-  "phase": "running",
+  "phase": "closed",
   "page": "https://deliveries.v26technologies.com/d/eab1e40e793dc94a075a59bb02b1b0c3a6428d341080d40b0f66f42b92e27b49",
-  "at": "2026-12-25T00:16:43.722077Z",
+  "at": "2026-12-26T12:10:41.870663Z",
   "stops": [
-    0,
-    6
+    12,
+    12
   ],
-  "integration": "integrate/show-running"
+  "integration": "integrate/show-running",
+  "closedAt": "2026-12-26T10:58:26.241218Z",
+  "finishMet": true,
+  "archive": {
+    "locator": "ac2afc32ce305dfa"
+  }
 }
