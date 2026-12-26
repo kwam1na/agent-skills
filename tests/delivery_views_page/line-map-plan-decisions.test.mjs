@@ -138,7 +138,7 @@ test("a call the lead made on a decision kept for the operator starts open, mark
   expect(app.querySelector("#plan-decision-7 .pd-tag .dc-kept-dot") === null).toBe(false);
   const line = app.querySelector("#plan .plan-kept");
   expect(line.textContent).toBe("Two of your calls were made for you, the latest: Accepted at 38 checks, not 30. Review it · also decision 4");
-  expect(texts(app, "#plan .plan-kept a").length).toBe(2);
+  expect([...line.querySelectorAll("a")].map((node) => node.getAttribute("href"))).toEqual(["#plan-decision-7", "#plan-decision-4"]);
   // One alone, in its own words.
   const [one] = await shown(delivery([HALVING]));
   expect(one.app.querySelector("#plan .plan-kept").textContent).toBe("One of your calls was made for you: Accepted at 38 checks, not 30. Review it");
