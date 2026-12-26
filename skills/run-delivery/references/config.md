@@ -224,7 +224,8 @@ checks may need no file at all.
   "cleanup": {                                // optional
     "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
-                                              // the supervisor keeps its current copy, `latest`
+                                              // the supervisor keeps its current copy, `latest`;
+                                              // `lead-suite --covers` reads the suite logs there
   },
   "forge": { "mergeNeedsReady": true },       // optional: the binding's merge step refuses a draft pull request
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
@@ -507,6 +508,9 @@ as `failures` and `more`.
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
   // branch that receives the reviewed integration at close-out. With that step recorded, check runs under the
   // delivery's own key in the lead's checkout, keeping its records in review/<delivery>/integration/checks.jsonl.
+  // Those runs are whole; a story's check then runs each check that lists its files with only those (run-checks
+  // --sealed), and lead-integrate requested is refused until each check that passed that way has passed whole at the
+  // request's tree, in such a run or in a lead-suite run when its catalogue entry says inFullHealth.
   // "stackedOn": optional, written only by lead-setup --integration --stacked-on BRANCH: {"branch": the other epic's
   // candidate branch the base was cut from, "head": the commit it was cut at, its fetched remote tip}. A rerun resumes
   // with no --stacked-on or naming this branch, and --force keeps the field. lead-integrate merged and requested say

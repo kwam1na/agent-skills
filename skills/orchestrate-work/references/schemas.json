@@ -1209,6 +1209,15 @@
                   "found": {
                     "description": "For a failed or timed-out check that declares a report: what it found. failures then holds the report's ids.",
                     "$ref": "#/$defs/found"
+                  },
+                  "sealed": {
+                    "description": "The check's run held only the files it lists, whether this pass ran here, was reused or was carried over a base move. Absent on a run in a whole checkout.",
+                    "const": true
+                  },
+                  "definition": {
+                    "description": "With sealed: the check's definition digest at the run this row stands on. A base move carries the row only while it is still the check's. Absent otherwise.",
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
                   }
                 }
               }
@@ -1280,6 +1289,10 @@
                   },
                   "at": {
                     "$ref": "#/$defs/timestamp"
+                  },
+                  "sealed": {
+                    "description": "The run held only the files the check lists. It stands only for another such run. Absent on a run in a whole checkout.",
+                    "const": true
                   }
                 }
               }
@@ -1465,6 +1478,10 @@
                       },
                       "host": {
                         "$ref": "#/$defs/runHost"
+                      },
+                      "sealed": {
+                        "description": "That run held only the files the check lists. Absent on a run in a whole checkout.",
+                        "const": true
                       }
                     }
                   }
@@ -2032,6 +2049,18 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "files": {
+            "description": "On a catalogue check only: patterns, in the binding's own form, of every file the check and the prepare steps need. In a delivery with an integration step the queue then runs the check sealed: in a new repository of its own that holds only the files these match at the checked commit. Its pass is reused and carried until one of them changes. run-checks does the same with --sealed. Every other run holds the whole checkout, as if there were no list. A check with files has no prerequisites, diff scope, {treeSha} or {scopeFile}, and is no check's prerequisite. A pattern may match nothing, but not all of them. Part of the check's definition.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "inFullHealth": {
+            "description": "On a catalogue check only: true says the binding's fullHealth run runs this check too, so a full suite that passed counts as a run of it in a whole checkout. Absent means no. Not part of the check's definition.",
+            "type": "boolean"
           }
         }
       },
@@ -3275,6 +3304,10 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "sealed": {
+              "description": "The check's run, or the run it was reused from, held only the files the check lists. Absent on a run in a whole checkout.",
+              "const": true
             }
           }
         }
@@ -3834,7 +3867,7 @@
             "type": "boolean"
           },
           "catalogue": {
-            "description": "Named checks the lead selects by id. Each has the shape of an alwaysRun entry, an id no alwaysRun or fallback check uses, and prerequisites only among the catalogue's own ids. select resolves an id to its entry here, with its prerequisites, and refuses an unknown id, naming it.",
+            "description": "Named checks the lead selects by id. Each has the shape of an alwaysRun entry, an id no alwaysRun or fallback check uses, and prerequisites only among the catalogue's own ids. select resolves an id to its entry here, with its prerequisites, and refuses an unknown id, naming it. Only an entry here may have files and inFullHealth.",
             "type": "array",
             "items": {
               "$ref": "#/$defs/check"
@@ -4612,6 +4645,18 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "files": {
+            "description": "On a catalogue check only: patterns, in the binding's own form, of every file the check and the prepare steps need. In a delivery with an integration step the queue then runs the check sealed: in a new repository of its own that holds only the files these match at the checked commit. Its pass is reused and carried until one of them changes. run-checks does the same with --sealed. Every other run holds the whole checkout, as if there were no list. A check with files has no prerequisites, diff scope, {treeSha} or {scopeFile}, and is no check's prerequisite. A pattern may match nothing, but not all of them. Part of the check's definition.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "inFullHealth": {
+            "description": "On a catalogue check only: true says the binding's fullHealth run runs this check too, so a full suite that passed counts as a run of it in a whole checkout. Absent means no. Not part of the check's definition.",
+            "type": "boolean"
           }
         }
       }
