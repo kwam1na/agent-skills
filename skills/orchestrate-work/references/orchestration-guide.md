@@ -1523,22 +1523,22 @@ out where swap can't be read. They are the ones the wait was started with, and u
 replace them. The views' machine panel shows a limit beside its figure only from a live lease, and the figure alone
 without one.
 
-The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
-the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
+The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of the
+process that started it, and `session` the host's session id when the host exports one. A listener whose starting
 process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
 itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
-messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake,
-`{"ok": false, "code": "listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread
-wake holds the lead's stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One
-whose close finished, or whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when both ids are
-known. A lease from an older generation, without these fields, is read by its pid and age alone, unless it is a
-`--follow` listener's.
+messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake, `{"ok": false, "code":
+"listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread wake holds the lead's
+stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One whose close finished, or
+whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when
+both ids are known. A lease from an older generation, without these fields, is read by its pid and age alone, unless it
+is a `--follow` listener's.
 
-The lease's `host` says which host ran the command: `claude-code` when Claude Code's variables, `CLAUDECODE` or
-`CLAUDE_CODE_SESSION_ID`, were set as it started, else null. Every reader judges by it, never by where the reader
-itself runs, since the supervisor and the live view may run without those variables. A `--follow` lease from Claude
-Code counts as no listener, for the reason given below. A follow lease with no `host`, from an earlier release, counts as no listener
-too: read as heard, it could hide a lead that hears nothing.
+The lease's `host` says which host ran the command: the id run-delivery's `hooks.json` uses for the host that sets
+`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, when either was set as the listener started, else null. Every reader judges
+by it, never by where the reader itself runs, since the supervisor and the live view may run without those variables. A
+`--follow` lease from that host counts as no listener, for the reason given below. A follow lease with no `host`, from
+an earlier release, counts as no listener too: read as heard, it could hide a lead that hears nothing.
 
 A listener whose parent is pid 1 when it starts reads pid 1's command name once, with `ps -o comm= -p 1`, by its
 basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` are an init's names: the
@@ -1619,13 +1619,15 @@ next one itself, with the arguments the result's `restart` names, so a held sign
 `after` moves with each restart. Each wake is logged and printed as one line of JSON naming its number, what woke it
 and the wake log; an expiry with nothing to say restarts silently. A failed wait is logged and ends the listener with
 its exit code. It ends, removing its lease, when it is stopped by a signal, when the process that started it is gone,
-when the delivery's close has finished, or when its record is gone. Its lines help only a session its host passes them to.
+when the delivery's close has finished, or when its record is gone. Its lines help only a session its host passes them
+to.
 
-Claude Code uses the one-shot form, which the commands print. There, a background `Bash` command reports only its end,
-`Monitor` passes each line on but ends its command after at most 30 minutes, and nothing tells the tool which of them
-started it. So `lead-wait --follow` refuses on Claude Code, before it changes anything: it says why, prints the
-one-shot to run, and says what becomes of a `--follow` that already runs. On any other host it runs as above. Start either as the host's own background command, never with
-a shell `&`: the host does not track a command its shell backgrounded, so its wake reaches nobody.
+A host that sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` uses the one-shot form, which the commands print. There, a
+background `Bash` command reports only its end, `Monitor` passes each line on but ends its command after at most 30
+minutes, and nothing tells the tool which of them started it. So `lead-wait --follow` refuses there, before it changes
+anything: it says why, prints the one-shot to run, and says what becomes of a `--follow` that already runs. On any
+other host it runs as above. Start either as the host's own background command, never with a shell `&`: the host does
+not track a command its shell backgrounded, so its wake reaches nobody.
 
 - `lead-init`, `lead-assign`, `lead-accept` and `lead-run --resume` end, while a lane works or a candidate is queued,
   with the exact `lead-wait` to start in the background: the last wait's `restart`, so nothing journalled since that

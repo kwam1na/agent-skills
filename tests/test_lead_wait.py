@@ -2418,7 +2418,7 @@ class UnheardFollowTests(FollowCommandCase):
                 refused = subprocess.run(self.argv("lead-wait", "--follow"), cwd=self.repo, env={**host_env(), **variable},
                                          capture_output=True, text=True, timeout=120)
                 self.assertEqual((refused.returncode, refused.stdout), (2, ""))
-                self.assertIn("Claude Code reports a background `Bash` command only when it ends", refused.stderr)
+                self.assertIn("this host reports a background command only when it ends", refused.stderr)
                 self.assertRegex(refused.stderr, r"--delivery FX-1 lead-wait --after \d+ --output ")
                 self.assertNotIn("already runs", refused.stderr)
         self.assertEqual(_tree(self.record.directory), before, "a refused lead-wait changed the record")
@@ -3368,7 +3368,7 @@ class ListenerWordsTests(unittest.TestCase):
             (self.c.state / "lead-wait.json").write_text(json.dumps(
                 {"pid": os.getpid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 2,
                  "checkout": "/lead", "follow": True, **host}))
-            why = ("Claude Code reports a background `Bash` command only when it ends" if host else
+            why = ("its host reports a background command only when it ends" if host else
                    "its lease doesn't say which host started it")
             for reader in (None, "session-1"):
                 with self.subTest(host=host, reader=reader):
@@ -3703,17 +3703,21 @@ class FollowDocsTests(unittest.TestCase):
 
     def test_the_guide_the_skills_and_the_configuration_say_it(self) -> None:
         guide = self.words(GUIDE)
-        for phrase in ("Claude Code uses the one-shot form",
+        for phrase in ("A host that sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` uses the one-shot form",
                        "a background `Bash` command reports only its end, `Monitor` passes each line on but ends its command "
                        "after at most 30 minutes, and nothing tells the tool which of them started it",
-                       "`lead-wait --follow` refuses on Claude Code",
+                       "`lead-wait --follow` refuses there, before it changes anything",
                        "The lease's `host`",
                        "A follow lease with no `host`, from an earlier release, counts as no listener"):
             self.assertIn(phrase, guide)
         skills = ROOT / "skills"
-        self.assertIn("On Claude Code it refuses `--follow`", self.words(skills / "run-delivery/SKILL.md"))
-        self.assertIn("On Claude Code that is the one-shot form", self.words(skills / "orchestrate-work/SKILL.md"))
-        self.assertIn('"unreadWakeSeconds": 1800', self.words(skills / "run-delivery/references/config.md"))
+        self.assertIn("Where the host sets `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` it refuses `--follow`",
+                      self.words(skills / "run-delivery/SKILL.md"))
+        self.assertIn("That is the one-shot form. `lead-wait --follow` refuses on a host that sets `CLAUDECODE`",
+                      self.words(skills / "orchestrate-work/SKILL.md"))
+        config = self.words(skills / "run-delivery/references/config.md")
+        self.assertIn('"unreadWakeSeconds": 1800', config)
+        self.assertIn("On Claude Code, use the one-shot form", config)
 
     def test_no_skill_offers_follow_to_a_host_by_its_running_lines(self) -> None:
         withdrawn = ("add --follow", "suits a host that passes", "passes a running background command's lines to the session",

@@ -970,6 +970,18 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 - **What doctor reports.** Besides refusing a bad `hooks`, it reports as `warn`, without refusing, a host settings file
   that lacks an entry the receipt records, and a `python3` on `PATH` below 3.11, which the installed command runs.
 
+### Which `lead-wait` a host uses
+
+The lead commands print the one-shot `lead-wait`, which every host can use. `--follow` keeps one process across wakes
+and helps only where the host passes a running command's lines to its session. It is refused on a host that sets
+`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, since nothing there tells the command how it was started.
+
+```text example
+On Claude Code, use the one-shot form: run the printed lead-wait as a background Bash command, read its wake with
+lead-wake, then start the lead-wait that names. A background Bash command reports only its end. Monitor passes each line
+on, but ends its command after at most 30 minutes.
+```
+
 ### The repository's git hooks
 
 These are not the host hooks above. run-delivery's own commits run none of the repository's git hooks: `lead-plan

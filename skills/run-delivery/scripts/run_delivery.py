@@ -21422,28 +21422,28 @@ def parent_gone(lease: dict) -> bool:
     return process_started(parent["pid"]) != started
 
 
-# The host whose session hears of a background command only as it ends, or can't be told to hear more: a `--follow`
-# listener's lines there may reach nobody.
-CLAUDE_CODE = "claude-code"
-CLAUDE_CODE_REPORTS = ("Claude Code reports a background `Bash` command only when it ends, and nothing says whether one "
-                       "was started that way")
+# The host, by its id in hooks.json, whose session may hear of a background command only as it ends, with nothing in the
+# command's own environment to say so: a `--follow` listener's lines there may reach nobody. It sets these variables.
+END_ONLY_HOST = "claude-code"
+END_ONLY_VARIABLES = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID")
+END_ONLY_REPORTS = "reports a background command only when it ends, and nothing tells lead-wait it was started another way"
 
 
 def running_host() -> str | None:
-    """The host that runs this command, by the variables Claude Code sets in every command it starts; None for any
-    other. A listener's lease keeps what this said as it started, since its readers may run elsewhere."""
-    return CLAUDE_CODE if any(os.environ.get(name, "").strip() for name in ("CLAUDECODE", SESSION_VARIABLE)) else None
+    """The host that runs this command, by the variables `END_ONLY_HOST` sets in every command it starts; None for
+    any other. A listener's lease keeps what this said as it started, since its readers may run elsewhere."""
+    return END_ONLY_HOST if any(os.environ.get(name, "").strip() for name in END_ONLY_VARIABLES) else None
 
 
 def unheard(lease: dict) -> bool:
-    """Whether a lease's listener prints wakes nobody may hear: a `--follow` one Claude Code started. One from an
+    """Whether a lease's listener prints wakes nobody may hear: a `--follow` one `END_ONLY_HOST` started. One from an
     earlier release, whose lease names no host, is read as that too: read as heard, it could hide a deaf lead."""
-    return bool(lease.get("follow")) and lease.get("host", CLAUDE_CODE) == CLAUDE_CODE
+    return bool(lease.get("follow")) and lease.get("host", END_ONLY_HOST) == END_ONLY_HOST
 
 
 def unheard_words(lease: dict) -> str:
     """What such a listener is, and why its wakes may reach nobody."""
-    why = CLAUDE_CODE_REPORTS if "host" in lease else "its lease doesn't say which host started it"
+    why = f"its host {END_ONLY_REPORTS}" if "host" in lease else "its lease doesn't say which host started it"
     return f"lead-wait --follow (pid {lease['pid']}) runs, but its wakes may reach nobody: {why}"
 
 
@@ -21932,7 +21932,7 @@ def lead_wait(args) -> None:
     # A refused lead-wait changes nothing: it is refused, over another listener or its own arguments, before it stops
     # another session's listener or records its session or a settle window.
     follow = bool(getattr(args, "follow", False))
-    if follow and running_host() == CLAUDE_CODE:
+    if follow and running_host() == END_ONLY_HOST:
         raise Stop(follow_refused(c))
     deaf = unheard_listener(c.state)
     if deaf is not None and not provable(deaf):
@@ -22029,8 +22029,8 @@ def starter_gone(parent: int, starter: bool = False) -> str:
 
 
 def follow_refused(c) -> str:
-    """Why Claude Code runs no `lead-wait --follow`, the one-shot to run there, and what becomes of one that runs."""
-    said = (f"lead-wait --follow is refused here: {CLAUDE_CODE_REPORTS}, so its wakes may reach nobody. Run the one-shot "
+    """Why `END_ONLY_HOST` runs no `lead-wait --follow`, the one-shot to run there, and what becomes of one that runs."""
+    said = (f"lead-wait --follow is refused here: this host {END_ONLY_REPORTS}, so its wakes may reach nobody. Run the one-shot "
             "form instead, as a background command, and after each wake lead-wake, which names the next: "
             f"{lead_wait_command(c, load_state())}")
     deaf = unheard_listener(c.state)
@@ -31654,7 +31654,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--once", action="store_true", help="run one pass in the foreground, then stop")
     p.set_defaults(fn=lead_run)
     p = command(sub, "lead-wait", help="the state tool's wait, with a lease in the record while it runs; takes the "
-                "wait's own arguments, and --follow to keep listening across wakes, which Claude Code refuses")
+                "wait's own arguments, and --follow to keep listening across wakes, refused where the host may not pass its lines on")
     p.set_defaults(fn=lead_wait, wait_args=[], follow=False)
     p = command(sub, "lead-wake", help="each wake of lead-wait not yet read, oldest first, then marks them read")
     p.add_argument("--json", action="store_true", help="print the wakes as their documents")
