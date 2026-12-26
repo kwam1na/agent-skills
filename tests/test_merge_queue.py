@@ -14097,6 +14097,60 @@ class OwnLaneWaitingOnAnotherStoryTests(MergeQueueTestCase):
         self.assertEqual(state_tool.state_errors(state_tool.read_state(self.record.state)), [])
 
 
+class RunReadsTests(MergeQueueTestCase):
+    """What one candidate's queue run reads: its git calls, its loads with the git calls each made, its full workRoot
+    guards, and its schema loads."""
+
+    keep_adopters = True
+
+    def counted(self, adopter: Adopter, *subjects: str, **options: object) -> tuple[list, dict, list[int]]:
+        counts = {"git": 0, "load": 0, "guard": 0, "schema": 0}
+        per_load: list[int] = []
+        loading: list[bool] = []
+        real_git, real_load, real_guard = queue.Runner.git, queue.Runner.load, queue.Runner.guard_work_root
+        real_schema = state_tool.load_schema
+
+        def git(runner, *args, **kwargs):
+            counts["git"] += 1
+            if loading:
+                per_load[-1] += 1
+            return real_git(runner, *args, **kwargs)
+
+        def load(runner):
+            counts["load"] += 1
+            per_load.append(0)
+            loading.append(True)
+            try:
+                return real_load(runner)
+            finally:
+                loading.pop()
+
+        def guard(runner):
+            counts["guard"] += 1
+            return real_guard(runner)
+
+        def schema(name):
+            # Each load reads and checks the schema file.
+            counts["schema"] += 1
+            return real_schema(name)
+
+        with mock.patch.object(queue.Runner, "git", git), mock.patch.object(queue.Runner, "load", load), \
+                mock.patch.object(queue.Runner, "guard_work_root", guard), \
+                mock.patch.object(state_tool, "load_schema", schema), mock.patch.object(queue, "load_schema", schema):
+            results = self.run_queue(adopter, *subjects, **options)
+        return results, counts, per_load
+
+    def test_one_candidates_run_as_the_base_reads_it(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        results, counts, per_load = self.counted(adopter, "feature")
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+        # Characterization: every load fetches, reads the binding and guards workRoot in full, prepared's and its
+        # step's alike, and every state or journal read loads the schema file again.
+        self.assertEqual(counts, {"git": 144, "load": 6, "guard": 6, "schema": 195})
+        self.assertEqual(per_load, [9] * 6)
+
+
 class ConditionalIntegrationTests(unittest.TestCase):
     """Installed writer and local atomic forge. Only the forthcoming wait and approval producers are simulated."""
     run_quietly = True
