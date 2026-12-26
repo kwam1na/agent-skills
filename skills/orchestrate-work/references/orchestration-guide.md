@@ -2472,6 +2472,33 @@ other stop omits the field. The queue deletes the ref once the story merges.
 So a stopped candidate's branch is at its handed head: the lane's fix, or its
 authorized merge of the base, pushes as a fast-forward, with no forced push.
 
+### What a queue run reads once
+
+A run is one runner: one command, or one turn of `serve`. It reads once what
+can't change within it: that `--repo` is a checkout's top level, each branch
+name's validity, and the binding at each base commit, with its refusal. The
+record's schemas are read again only when the schema file's inode,
+modification time or size changes, and each reader gets its own copy.
+
+It runs the full `workRoot` guard once, at its first load, and again only when
+a binding read at a new base names another `workRoot`. Just before each
+delete under `workRoot`, of `workRoot/checkouts` at a step's start and of the
+leftovers in `workRoot/empty-hooks`, it checks again the two things another
+process can change since: no checkout of the repository is under `workRoot`
+but its own or a live `lead-suite` run's, and no link stands in place of a
+folder it empties. Either is refused as the guard refuses it,
+`binding_invalid`, before anything is deleted.
+
+Each `sync`, `check` and `merge` loads once before its step, and the step
+takes that load while the record is unchanged: nothing between them but the
+step's start, which writes only under `workRoot`. A base that moves meanwhile
+is caught where a move during the step is: the next step refuses the stale
+base, or the merge does, and the candidate syncs again. A write to the record
+between the two makes the step load again. A release loads again rather than
+take its start's load, since it pushes nothing that would catch a move. The
+base head and the record a step is about to change are still read where they
+were, after every wait, child process and write.
+
 ### A forge that answers 75, and a base that moves beside a merge
 
 A forge step that exits 75 (`EX_TEMPFAIL`) reached no verdict for a transient

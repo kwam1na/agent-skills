@@ -626,7 +626,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "dc86d7b95913e3339fff08fae43210d29fa790071abe331e831819ef4d4f0c56"
+          "sha256": "1c35c8a1a7cca85b57f35515c1853b57b5b8243748d53f4b8e62473b3ac35c5a"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -650,7 +650,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "8731530322c9cd832bb865f639f46461b6aba263d85bc3537c5d177a74bd3f13"
+          "sha256": "3201dd7524ac456ed229d7316de20a933f548c552f7b3aaee4f7dbc650ef28da"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
@@ -666,7 +666,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "f8d1010a99a7fe72cf4b9df4e3cac460680d0f96c3c873fbee4188342fe94751"
+          "sha256": "1eedcabeaf085dce54efa994500e2b72a62f061b312bc2139c6f2241e5f433d2"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
