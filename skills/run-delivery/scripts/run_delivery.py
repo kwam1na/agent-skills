@@ -1804,6 +1804,15 @@ STATE_READER_NAMES = ("show", "publication", "emitted", "StateError")
 STATE_READERS: dict[str, object] = {}
 
 
+def same_module_file(module: object, path: Path) -> bool:
+    """Whether a loaded module was loaded from the file at `path`."""
+    loaded = getattr(module, "__file__", None)
+    try:
+        return loaded is not None and Path(loaded).resolve() == Path(path).resolve()
+    except OSError:
+        return False
+
+
 def state_reader(script: Path):
     """The state tool at `script` as a module of this process, loaded once, or None when it can't be read with here.
 
@@ -1811,6 +1820,9 @@ def state_reader(script: Path):
     read. A tool that doesn't load, or lacks what a read takes, as another release's may, is run as a command instead,
     which says what is wrong with it."""
     key = str(script)
+    if key not in STATE_READERS and same_module_file(sys.modules.get("delivery_state"), script):
+        # The validator already loaded this very file: one load serves both, as it is compiled from source each time.
+        STATE_READERS[key] = sys.modules["delivery_state"]
     if key not in STATE_READERS:
         name = f"delivery_state_reader_{hashlib.sha256(key.encode()).hexdigest()[:12]}"
         tool = None
@@ -3332,6 +3344,12 @@ def _validator(release: Path | None = None):
     if path not in sys.path:
         sys.path.insert(0, path)
     sys.dont_write_bytecode = True  # the release's modules leave no bytecode in the installed generation
+    if "delivery_state" not in sys.modules:
+        # A read already loaded this very file as the state tool: one load serves both.
+        wanted = Path(path) / "delivery_state.py"
+        loaded = next((tool for tool in STATE_READERS.values() if same_module_file(tool, wanted)), None)
+        if loaded is not None:
+            sys.modules["delivery_state"] = loaded
     import delivery_state  # noqa: E402  (the installed release's own validator)
     return delivery_state
 

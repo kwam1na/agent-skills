@@ -5679,6 +5679,28 @@ class PassReadsKeptTests(unittest.TestCase):
             self.reads.step()
             self.assertEqual(self.reads.base_head(), first)
 
+    def test_the_state_tool_a_read_loads_is_the_validator_and_another_file_is_not(self) -> None:
+        scripts = ROOT / "skills/orchestrate-work/scripts"
+        self.addCleanup(setattr, sys, "path", list(sys.path))
+        saved = sys.modules.pop("delivery_state", None)
+        self.addCleanup(lambda: sys.modules.__setitem__("delivery_state", saved) if saved is not None
+                        else sys.modules.pop("delivery_state", None))
+        # A read first, then the validator: one load.
+        reader = self.rd.state_reader(scripts / "delivery_state.py")
+        self.assertIsNotNone(reader)
+        self.assertIs(self.rd._validator(ROOT), reader)
+        # The validator first, then a read, in a tool loaded afresh: one load.
+        sys.modules.pop("delivery_state")
+        again = loaded_run_delivery(self, "run_delivery_pass_reads_again")
+        validator = again._validator(ROOT)
+        self.assertIsNot(validator, reader)
+        self.assertIs(again.state_reader(scripts / "delivery_state.py"), validator)
+        # A read of another file is its own load.
+        other = self.tmp / "release/delivery_state.py"
+        other.parent.mkdir()
+        shutil.copy(scripts / "delivery_state.py", other)
+        self.assertIsNot(again.state_reader(other), validator)
+
     def test_a_launched_full_health_run_has_its_log_and_the_base_head_read_again(self) -> None:
         log = self.c.flow_log / "FX-1.full-health.jsonl"
         self.c.flow_log.mkdir()
