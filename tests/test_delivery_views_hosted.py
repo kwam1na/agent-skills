@@ -1,7 +1,9 @@
 """Portable publisher boundaries using a local receiver, never Cloudflare proof."""
 from __future__ import annotations
+import collections
 import copy
 import contextlib
+import io
 import signal
 import hashlib
 import importlib.util
@@ -758,6 +760,44 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             hosted.watch(arguments,self.inputs)
         self.assertLessEqual(published[0],10.25);self.assertLessEqual(published[1]-published[0],10.25)
+
+    def idle_reads(self):
+        """What each idle pass of the watcher opens of the record: its main loop's reads and one check of its monitor
+        thread, counted by file, over twenty seconds after its first cut, in which nothing changes."""
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];passes=[];opened=[];window=[];first=[None];mark=[0,0]
+        self.journal('review.recorded',{'digest':'a'*64,'candidateRef':'b'*40})
+        main=threading.current_thread();real_os=os.open;real_io=io.open;real_monitor=hosted.monitor_liveness
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if threading.current_thread() is main and isinstance(path,(str,os.PathLike)) and Path(path).name in ('state.json','journal.jsonl'):
+                    opened.append(Path(path).name)
+                return real(path,*args,**kwargs)
+            return opening
+        def monitor(alive,stop):
+            window.append(alive);return real_monitor(alive,stop)
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=clock[0];mark[:]=[len(opened),len(api.calls)]
+            elif first[0] is not None and clock[0]<=first[0]+20:
+                window[0]()
+                if len(api.calls)==mark[1]:passes.append(collections.Counter(opened[mark[0]:]))
+                mark[:]=[len(opened),len(api.calls)]
+            elif first[0] is not None:(self.state/'state.json').unlink()
+            if clock[0]>60:self.fail('the watcher never published')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted,'monitor_liveness',side_effect=monitor), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        self.assertGreaterEqual(len(passes),60)
+        return passes
+
+    def test_an_idle_pass_reads_neither_the_state_nor_the_journal(self):
+        """Characterization at the base: each idle pass opens the state and the journal three times each, twice in
+        its main loop (the final-cut request's record check, then `selected_files`) and once in its monitor's check."""
+        self.assertEqual({tuple(sorted(counts.items())) for counts in self.idle_reads()},{(('journal.jsonl',3),('state.json',3))})
 
     def watched(self,arguments,api,step,collect=None):
         """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
