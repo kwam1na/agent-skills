@@ -898,8 +898,8 @@ finish-line list, so the meters appear there and not in this chapter. At
 phone width each unit becomes a card, with its proofs as labelled pills.
 
 Between the approval and what needs the engineer, the chapter says what changed
-since the plan was approved. It reads the `decision.recorded` entries that name a
-plan decision in `decides` or a heading in `supersedes`, and never attaches a call
+since the plan was approved. It reads the journal's decisions that name a plan
+decision in `decides` or a heading in `supersedes`, and never attaches a call
 by its words. A tool's routine decision names neither, so it stays in the story.
 
 - **A call that was the operator's and the lead made**, `by` `lead` on a decision
