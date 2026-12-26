@@ -1,4 +1,7 @@
-"""Settings for a fixture's own repositories, so each writes fewer files without changing what it holds."""
+"""Settings for a fixture's own repositories, so each writes fewer files without changing what it holds.
+
+The slow checks that list their files in `.agents/orchestration.json` list this one, so a change here runs each again.
+"""
 
 from __future__ import annotations
 

@@ -1003,10 +1003,10 @@ three steps, with the supervisor or without it:
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
-   <the target's new head>`. `lead-integrate requested` refuses while a check that passed
-   sealed is owed a whole run (see "Sealed runs"), and without the
+   <the target's new head>`. `lead-integrate requested` refuses without the
    compound-learning decision, or without the note on its head, and names the
-   round that reviews a note no integration round has.
+   round that reviews a note no integration round has. It also refuses while a
+   check that passed sealed is owed a whole run (see "Sealed runs").
 
 Where the lead closes by hand, take these steps before journaling
 `delivery.closed`, so the review's rounds reach the archived record. Under the
