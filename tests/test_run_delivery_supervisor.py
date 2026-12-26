@@ -39,6 +39,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      node_environment, plan_delivery, setup_delivery, sh, stop_supervisors,
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
+from tests.test_run_delivery import lock_record  # (whether a process holds a lock, what it records)
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.quiet_git import quieten
@@ -462,12 +463,164 @@ def settled_lock(fx: Fixture, seconds: float = 10) -> dict:
         time.sleep(0.02)
 
 
+def lock_address(fx: Fixture, seconds: float = 30) -> str:
+    """The live view's address, once the supervisor's lock records one. Guards against reading the lock too early:
+    `write_lock` truncates and then writes on every change, and a supervisor writes its lock before it has a view, so
+    a read can find the file empty or the address still null. Retries within the bound, and past it fails naming what
+    the lock held, so a supervisor that never records an address still fails."""
+    deadline = time.monotonic() + seconds
+    while True:
+        lock = lock_of(fx)
+        if lock.get("address"):
+            return lock["address"]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{fx.tmp / 'flow-log/FX-1.supervisor.lock'} recorded no address within {seconds}s: "
+                                 f"{lock}")
+        time.sleep(0.02)
+
+
+class LockAddressTests(unittest.TestCase):
+    """`lock_address` against lock files the case writes: an empty lock, or one whose address is still null, is waited
+    on, returns the address once one is written, and fails past the bound naming what it held."""
+
+    def test_it_waits_for_a_recorded_address_and_fails_naming_the_lock_without_one(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="lock-address-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        held = {"empty": ("", {}), "null": (json.dumps({"pid": 1, "address": None}), {"pid": 1, "address": None})}
+        for case, (text, parsed) in held.items():
+            with self.subTest(lock=case):
+                lock.write_text(text)
+                with self.assertRaises(AssertionError) as caught:
+                    lock_address(fx, 0.1)
+                self.assertEqual(str(caught.exception), f"{lock} recorded no address within 0.1s: {parsed}")
+            with self.subTest(lock=case, then="an address"):
+                lock.write_text(text)
+                timer = threading.Timer(0.3, lock.write_text, [json.dumps({"pid": 1, "address": "http://127.0.0.1:1/"})])
+                timer.start()
+                self.addCleanup(timer.cancel)
+                self.assertEqual(lock_address(fx, 10), "http://127.0.0.1:1/")
+                timer.join()
+
+
+def supervisor_log_with(fx: Fixture, line: str, seconds: float = 30) -> str:
+    """The supervisor's log, once it holds this line. Guards against reading the log too early: the supervisor holds
+    every line it says before its address and prints them after it, and `lead-run` returns once it has read the address,
+    so a read right after it can find only the address. Retries within the bound, and past it fails naming the line and
+    what the log held, so a supervisor that never writes the line, or writes another, still fails."""
+    log = fx.tmp / "flow-log/FX-1.supervisor.log"
+    deadline = time.monotonic() + seconds
+    while True:
+        text = log.read_text() if log.exists() else ""
+        if line in text:
+            return text
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{log} didn't say {line!r} within {seconds}s; it held:\n{text}")
+        time.sleep(0.05)
+
+
+class SupervisorLogWithTests(unittest.TestCase):
+    """`supervisor_log_with` against logs the case writes: no log, or a log without the line, fails past the bound naming
+    both; a line written later, after the first, is waited for and the log returned."""
+
+    def test_it_waits_for_the_line_and_fails_naming_the_log_without_it(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-log-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        log = folder / "flow-log/FX-1.supervisor.log"
+        log.parent.mkdir()
+        wanted = "the live view serves on http://127.0.0.1:2/: it wanted port 1, held by pid 7"
+        for case, text in (("no log", None), ("another holder", "http://127.0.0.1:2/\n" + wanted.replace("pid 7", "pid 8"))):
+            with self.subTest(case):
+                log.unlink(missing_ok=True)
+                if text is not None:
+                    log.write_text(text)
+                started = time.monotonic()
+                with self.assertRaises(AssertionError) as caught:
+                    supervisor_log_with(fx, wanted, 0.1)
+                self.assertLess(time.monotonic() - started, 5, "it didn't keep to its bound")
+                self.assertEqual(str(caught.exception),
+                                 f"{log} didn't say {wanted!r} within 0.1s; it held:\n{text or ''}")
+        log.write_text("http://127.0.0.1:2/\n")
+        later = f"http://127.0.0.1:2/\n{wanted}\n"
+        timer = threading.Timer(0.3, log.write_text, [later])
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(supervisor_log_with(fx, wanted, 10), later)
+        timer.join()
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     return True
+
+
+def stop_and_wait(fx: Fixture, seconds: float = 60) -> None:
+    """Stop the case's supervisor, then wait until it is gone and its lock is free, before anything starts another.
+    Guards against a start that runs beside the stopped supervisor: `stop_supervisors` reads the lock once, and
+    `write_lock` truncates and then writes it whenever the children change, so a read between the two finds no pid
+    and stops nothing; and a killed supervisor holds the lock until it has exited. So it stops again while the lock is
+    held, and fails naming the holder past the bound."""
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    def free() -> bool:
+        stop_supervisors(fx.tmp)
+        read = lock_record(lock)
+        return read is None or not read[0]
+    try:
+        wait_for(free, "the stopped supervisor gone and its lock free", seconds)
+    except AssertionError as error:
+        raise AssertionError(f"{error}: {lock} still held, recording {lock_record(lock)}") from None
+
+
+def supervisor_gone(fx: Fixture, pid: int) -> bool:
+    """Whether the supervisor with this pid has exited and no process holds the supervisor's lock. A killed supervisor
+    holds the lock until it has exited, and a start beside it is refused, so a case that kills one waits for both."""
+    if alive(pid):
+        return False
+    lock = fx.tmp / "flow-log/FX-1.supervisor.lock"
+    if not lock.exists():
+        return True
+    with open(lock, "rb") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(probe, fcntl.LOCK_UN)
+    return True
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorGoneTests(unittest.TestCase):
+    """`supervisor_gone` against processes the case starts: neither a live pid with no lock held, nor a dead pid with
+    the lock still held, reads as gone; a dead pid with no lock file, or with the lock free, does."""
+    HOLD = "import fcntl, sys, time; f = open(sys.argv[1], 'a+'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(600)"
+
+    def test_gone_needs_both_the_pid_exited_and_the_lock_free(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="supervisor-gone-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, sleeper)
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "a live pid read as gone while no lock was held")
+        sleeper.kill()
+        sleeper.wait(timeout=30)
+        self.assertFalse(lock.exists())
+        self.assertTrue(supervisor_gone(fx, sleeper.pid), "an exited pid with no lock file read as still there")
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(lock)], stdout=subprocess.PIPE, text=True,
+                                  start_new_session=True)
+        self.addCleanup(stop_and_reap, holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        self.assertFalse(supervisor_gone(fx, sleeper.pid), "an exited pid read as gone while its lock was held")
+        holder.kill()
+        holder.wait(timeout=30)
+        self.assertTrue(supervisor_gone(fx, sleeper.pid))
 
 
 class PrivateQuestionRecovery(unittest.TestCase):
@@ -631,11 +784,19 @@ class QueueHandoverTests(unittest.TestCase):
             # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
             giving = threading.Thread(target=give, daemon=True)
             giving.start()
+            # A give waiting on the run doesn't hold its lock, so it is no give yet: the run is what holds it, for as
+            # long as the give waits.
+            deadline = time.monotonic() + 10
+            while giving.is_alive() and time.monotonic() < deadline:
+                self.assertIsNone(tool.full_health_giving(None), "a give waiting on the run was taken for one holding it")
+                time.sleep(0.02)
             giving.join(10)
             self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
             self.assertEqual(moved, [], "the give moved something while the run held its lock")
         self.assertEqual(len(raised), 1, "the give wasn't refused")
         self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if "give" in p.name), [],
+                         "a give refused before it held the lock left its record")
         tool.give_queue(None, self.tmp, "seat-b", 0.3)
         self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
         self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
@@ -658,6 +819,241 @@ class QueueHandoverTests(unittest.TestCase):
                       "nothing", out.buffer.getvalue().decode())
         seats.holds.assert_called_once_with("doc", "seat-a", "queue")
         self.assertFalse(tool.read_lock(self.lock)[0], "the start kept the run's lock")
+
+
+GIVE_IN_A_PROCESS = """\
+import importlib.util, json, sys, time
+from pathlib import Path
+script, lock, ending = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+spec = importlib.util.spec_from_file_location("run_delivery_for_a_give", script)
+tool = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = tool
+spec.loader.exec_module(tool)
+tool.full_health_lock_path = lambda c: lock
+tool.inputs_step = lambda c: None
+def hand_over(c, folder, *argv):
+    if ending == "refused":
+        raise tool.Stop("scope.refused: the seat taking it isn't admitted")
+    if ending == "killed":
+        print("giving", flush=True)
+        time.sleep(600)
+    return {}
+tool.state_tool_at = hand_over
+try:
+    tool.give_queue(None, lock.parent, "seat-b", 30)
+    print("given", flush=True)
+except tool.Stop as stopped:
+    print(f"refused: {stopped}", flush=True)
+"""
+
+
+def give_in_a_process(case: unittest.TestCase, lock: Path, ending: str) -> tuple[subprocess.Popen, str]:
+    """A queue give in a process of its own, run_delivery.py's own `give_queue` with the state tool stood in for,
+    holding fullHealth's lock at `lock`: it hands over ("given"), is refused by the state tool ("refused"), or is held
+    mid-way ("killed", which the case then kills). Returns the process and the first line it printed."""
+    script = Path(__file__).resolve().parents[1] / "skills/run-delivery/scripts/run_delivery.py"
+    proc = subprocess.Popen([sys.executable, "-B", "-c", GIVE_IN_A_PROCESS, str(script), str(lock), ending],
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    case.addCleanup(proc.stdout.close)
+    case.addCleanup(stop_and_reap, proc)
+    return proc, proc.stdout.readline().strip()
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class QueueGiveHoldsTheLockTests(unittest.TestCase):
+    """A queue give holds fullHealth's lock without writing it, so the lock still records the last run. Guards against
+    taking the give for that run: a pass naming it as running, and a stop that waits on it, then refuses or signals
+    it. The give is recorded beside the run's record, never over it, and only while it holds the lock."""
+
+    # Takes the lock within 30s or says it couldn't, so a lock something else keeps fails the case, never hangs it.
+    HOLD = ("import fcntl, sys, time\nf = open(sys.argv[1], 'a+')\nend = time.monotonic() + 30\nwhile True:\n"
+            "    try:\n        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        break\n"
+            "    except BlockingIOError:\n        if time.monotonic() > end:\n            print('not held', flush=True)\n"
+            "            sys.exit(1)\n        time.sleep(0.05)\nprint('held', flush=True)\ntime.sleep(600)")
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_for_a_give_holding_the_lock")
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.tmp / "FX-1.full-health.lock"
+        self.enterContext(mock.patch.object(self.tool, "full_health_lock_path", lambda c: self.lock))
+        self.enterContext(mock.patch.object(self.tool, "inputs_step", lambda c: None))
+
+    def last_run(self) -> tuple[subprocess.Popen, dict]:
+        """A last run's record naming a live process that leads its group, so a stop that took the give for it would
+        signal it."""
+        run = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        self.addCleanup(stop_and_reap, run)
+        record = {"pid": run.pid, "pidStarted": wait_for(lambda: self.tool.process_started(run.pid), "its start", 10),
+                  "head": "a" * 40, "startedAt": "2026-12-19T00:00:00Z", "command": run.pid,
+                  "commandStarted": self.tool.process_started(run.pid), "checkout": "/nowhere/base"}
+        self.lock.write_text(json.dumps(record))
+        return run, record
+
+    def test_during_a_give_a_pass_names_the_hand_over_and_a_stop_signals_nothing_and_says_so_at_once(self) -> None:
+        tool = self.tool
+        run, record = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        self.assertIsNone(tool.full_health_running(None), "the give was taken for the last run")
+        busy = tool.full_health_busy(None)
+        self.assertRegex(busy, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), busy)
+        signalled = []
+        started = time.monotonic()
+        with mock.patch.object(tool.os, "killpg", lambda *a: signalled.append(a)):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.stop_full_health_run(None)
+        self.assertLess(time.monotonic() - started, 1, "the stop waited on the give")
+        self.assertEqual(signalled, [])
+        self.assertIsNone(run.poll(), "the last run's process was stopped")
+        self.assertIn(f"{self.lock} is held by no fullHealth run: the queue is being handed over to seat seat-b",
+                      str(caught.exception))
+        self.assertIn("so nothing was stopped; run this again once it ends", str(caught.exception))
+        release.set()
+        giving.join(10)
+        self.assertEqual(json.loads(self.lock.read_text()), record, "the give wrote over the last run's record")
+        self.assertFalse((self.tmp / "FX-1.full-health.give").exists(), "the give left its record behind")
+        self.assertEqual(tool.full_health_busy(None), None)
+
+    def test_during_a_give_both_pass_steps_say_the_hand_over_and_name_no_run(self) -> None:
+        tool = self.tool
+        run, _ = self.last_run()
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        c = types.SimpleNamespace(shelf=types.SimpleNamespace(json=lambda name: {"fullHealth": ["true"]}),
+                                  remote="origin", base_branch="main", delivery="FX-1")
+        # Past the busy check, a pass fetches and launches: either means it took the give for no run at all.
+        with mock.patch.object(tool, "load_state", lambda: {"journal": [{"kind": "candidate.merged"}]}), \
+                mock.patch.object(tool, "delivery_posture", lambda c: {"posture": "gate"}), \
+                mock.patch.object(tool, "plan_lock", lambda c: contextlib.nullcontext()), \
+                mock.patch.object(tool, "note_posture", lambda c, posture: None), \
+                mock.patch.object(tool, "declared_words", lambda posture: ""), \
+                mock.patch.object(tool, "reap_full_health_starts", lambda: None), \
+                mock.patch.object(tool, "git", side_effect=AssertionError("fetched")), \
+                mock.patch.object(tool, "launch_full_health", side_effect=AssertionError("launched")):
+            said = tool.post_merge_step(c)
+            stepped = tool.full_health_step(c)
+        self.assertRegex(said, r"^fullHealth: the queue is being handed over to seat seat-b since \S+ \(pid \d+\); "
+                               r"no run starts until it ends$")
+        self.assertNotIn(str(run.pid), said)
+        self.assertEqual(stepped, (False, said))
+
+    def test_during_a_give_a_close_and_a_records_replacement_refuse_naming_it(self) -> None:
+        tool = self.tool
+        self.lock.write_text(json.dumps({"pid": 4242, "pidStarted": "x", "head": "a" * 40}))
+        inside, release = threading.Event(), threading.Event()
+
+        def hand_over(c, folder, *argv):
+            inside.set()
+            release.wait(60)
+
+        self.enterContext(mock.patch.object(tool, "state_tool_at", hand_over))
+        giving = threading.Thread(target=tool.give_queue, args=(None, self.tmp, "seat-b", 30), daemon=True)
+        giving.start()
+        self.addCleanup(giving.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(inside.wait(10), "the give never reached the hand-over")
+        record, flow = self.tmp / "record", self.tmp / "flow-log"
+        record.mkdir()
+        c = types.SimpleNamespace(state=record, flow_log=flow, delivery="FX-1", root=self.tmp,
+                                  binding_path=self.tmp / ".agents/orchestration.json")
+        said = "is held by no fullHealth run: the queue is being handed over to seat seat-b"
+        with mock.patch.object(tool, "supervisor_lock_path", lambda c: self.tmp / "supervisor.lock"), \
+                mock.patch.object(tool, "stop_supervisor", lambda c: None), \
+                mock.patch.object(tool, "stop_view", lambda state: None), \
+                mock.patch.object(tool, "archive_root", lambda c: self.tmp / "archive"):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.replace_record(c)
+        self.assertIn(said, str(caught.exception))
+        self.assertTrue(record.exists(), "the record was archived past the refusal")
+        self.assertFalse((self.tmp / "archive").exists())
+        # A close stops the run while its supervisor finishes its pass: the refusal there comes through too.
+        doc = {"journal": [], "state": {"queue": [], "meta": {}}}
+        with mock.patch.object(tool, "cfg", lambda: c), mock.patch.object(tool, "git", lambda *a, **k: ""), \
+                mock.patch.object(tool, "load_state", lambda: doc), \
+                mock.patch.object(tool, "latest_close", lambda journal: {"id": 1}), \
+                mock.patch.object(tool, "decision_owed", lambda c, doc: False), \
+                mock.patch.object(tool, "ask_supervisor_to_stop",
+                                  lambda c, meanwhile=None, why="held": meanwhile() if meanwhile else None):
+            with self.assertRaises(tool.Stop) as caught:
+                tool.lead_close(types.SimpleNamespace(without_compounding=None))
+        self.assertIn(said, str(caught.exception))
+
+    def test_the_last_runs_record_survives_a_give_that_hands_over_is_refused_or_is_killed(self) -> None:
+        tool = self.tool
+        record = {"pid": 4242, "pidStarted": "Thu Jan  1 00:00:00 2026", "head": "a" * 40,
+                  "startedAt": "2026-12-19T00:00:00Z", "command": 4243, "commandStarted": "x",
+                  "checkout": "/nowhere/base"}
+        text = json.dumps(record)
+        self.lock.write_text(text)
+        give = self.tmp / "FX-1.full-health.give"
+        for ending, said in (("given", "given"), ("refused", "refused: scope.refused: the seat taking it isn't admitted")):
+            with self.subTest(ending):
+                proc, line = give_in_a_process(self, self.lock, ending)
+                self.assertEqual(line, said)
+                self.assertEqual(proc.wait(30), 0)
+                self.assertEqual(self.lock.read_text(), text)
+                self.assertFalse(give.exists(), "the give left its record behind")
+        with self.subTest("killed"):
+            proc, line = give_in_a_process(self, self.lock, "killed")
+            try:
+                self.assertEqual(line, "giving")
+                self.assertEqual(tool.full_health_giving(None)["pid"], proc.pid)
+            finally:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+            self.assertEqual(self.lock.read_text(), text)
+            self.assertTrue(give.exists(), "a killed give can't take its record away")
+            left = give.read_text()
+            # Its lock free, a killed give isn't reported.
+            self.assertFalse(tool.read_lock(self.lock)[0])
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertIsNone(tool.full_health_busy(None))
+        with self.subTest("a record with its lock free"):
+            # Even one naming a process that runs as it started: only a give holding the lock is one.
+            give.write_text(json.dumps({"pid": os.getpid(), "pidStarted": tool.process_started(os.getpid()),
+                                        "to": "seat-b", "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            give.unlink()
+        with self.subTest("a run after it"):
+            # A real run that takes the lock after the killed give is named by a pass, and can still be stopped.
+            holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(self.lock)], stdout=subprocess.PIPE,
+                                      text=True, start_new_session=True)
+            self.addCleanup(holder.stdout.close)
+            self.addCleanup(stop_and_reap, holder)
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            # The killed give's record is still there, naming a process that no longer runs, while another holds the lock.
+            give.write_text(left)
+            self.lock.write_text(json.dumps({"pid": holder.pid, "pidStarted": tool.process_started(holder.pid),
+                                             "head": "b" * 40, "startedAt": "2026-12-20T00:00:00Z"}))
+            self.assertIsNone(tool.full_health_giving(None))
+            self.assertEqual(tool.full_health_busy(None),
+                             f"fullHealth running at bbbbbbbbbb since 2026-12-20T00:00:00Z (pid {holder.pid})")
+            with mock.patch.object(tool, "read_log", lambda *a, **k: []):
+                said = tool.stop_full_health_run(types.SimpleNamespace(delivery="FX-1"))
+            self.assertEqual(said, f"stopped the fullHealth run at bbbbbbbbbb (pid {holder.pid}); it recorded no result")
+            self.assertIsNotNone(holder.poll(), "the run wasn't stopped")
 
 
 class DeferredFindingTests(unittest.TestCase):
@@ -1849,6 +2245,7 @@ class SupervisorNodeTests(unittest.TestCase):
         good = node_environment(fx, running(fx), "22.6.0")
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=good)
         self.assertEqual(code, 0, out)
+        lock_address(fx)
         first = settled_lock(fx)
         stub = fx.tmp / "stubs/node-22.6.0-python-None/node"
         self.assertEqual(first["node"], {"path": str(stub), "version": "22.6.0"})
@@ -1875,7 +2272,8 @@ class SupervisorNodeTests(unittest.TestCase):
         for pid in children.values():
             wait_for(lambda: not alive(pid), f"orphan {pid} to stop", 30)
         self.assertEqual(live_of(fx)["pid"], view)
-        self.assertEqual(lock_of(fx)["address"], first["address"])
+        # The resumed supervisor rewrites its lock as it starts each child, so a single read can land on it empty.
+        self.assertEqual(lock_address(fx), first["address"])
 
     def test_it_keeps_the_machine_awake_and_starts_again_on_a_generation_applied_while_it_runs(self) -> None:
         fx = self.fixture()
@@ -2325,9 +2723,9 @@ class LiveViewAddressTests(unittest.TestCase):
         self.assertEqual([item["pid"] for item in moved["fallback"]["heldBy"]], [holder.pid])
         words = f"the live view it wanted port {recorded}, held by pid {holder.pid} ("
         self.assertIn(f"supervisor: running; live view {moved['address']}; {words}", out)
-        log = (fx.tmp / "flow-log/FX-1.supervisor.log").read_text()
-        self.assertIn(f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid {holder.pid}",
-                      log)
+        # The supervisor prints this line after its address, which `lead-run` returns on, so it can come later.
+        supervisor_log_with(fx, f"the live view serves on {moved['address']}: it wanted port {recorded}, held by pid "
+                                f"{holder.pid}")
         code, out = fx.flow("lead-reconcile", cwd=m)
         self.assertIn(f"live view {moved['address']}; {words}", out)
         # Because the new port is recorded, the next restart keeps it.
@@ -2399,6 +2797,51 @@ class SettledLockTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "stayed empty for 0.2s"):
             settled_lock(fx, seconds=0.2)
         self.assertLess(time.monotonic() - started, 5)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class StopAndWaitTests(unittest.TestCase):
+    """`stop_and_wait` against a lock its holder rewrites: held, its record empty at the first stop, as `write_lock`'s
+    truncate leaves it, and naming the holder only after. A single stop finds no pid and stops nothing; the helper
+    stops again until the holder is gone and the lock is free."""
+
+    # A holder of the case's own, in a session of its own as a supervisor runs: it takes the lock with an empty record,
+    # waits for the gate, then records its pid and stays.
+    HOLDER = ("import fcntl, json, os, pathlib, sys, time\n"
+              "lock, gate = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\n"
+              "handle = open(lock, 'a+')\n"
+              "fcntl.flock(handle, fcntl.LOCK_EX)\n"
+              "handle.seek(0); handle.truncate(); handle.flush()\n"
+              "print('held', flush=True)\n"
+              "while not gate.exists(): time.sleep(0.01)\n"
+              "handle.write(json.dumps({'pid': os.getpid(), 'children': []})); handle.flush()\n"
+              "time.sleep(600)\n")
+
+    def test_a_lock_read_between_truncate_and_write_is_stopped_on_a_later_read(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        fx = types.SimpleNamespace(tmp=Path(folder.name))
+        lock, gate = fx.tmp / "flow-log/FX-1.supervisor.lock", fx.tmp / "gate"
+        lock.parent.mkdir()
+        holder = subprocess.Popen([sys.executable, "-B", "-c", self.HOLDER, str(lock), str(gate)],
+                                  stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(stop_and_reap, holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        holder.stdout.close()
+        stops = []
+        real = stop_supervisors
+
+        def stop(root: Path) -> None:
+            # The gate opens only after the first stop has read the empty record, so that read always finds no pid.
+            real(root)
+            stops.append(lock.read_text())
+            gate.touch()
+        with mock.patch(f"{__name__}.stop_supervisors", stop):
+            stop_and_wait(fx, seconds=30)
+        self.assertEqual(stops[0], "", "the first stop didn't read the empty record")
+        self.assertGreater(len(stops), 1, stops)
+        self.assertEqual(holder.wait(timeout=30), -signal.SIGKILL)
+        self.assertFalse(lock_record(lock)[0])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -5735,7 +6178,10 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("lead-wait", out)
         self.assertNotIn("listening", out)
-        stop_supervisors(fx.tmp)
+        # Stopped, and gone with its lock free before the next start: a resume beside it is refused, exit 2.
+        first = settled_lock(fx)["pid"]
+        stop_and_wait(fx)
+        wait_for(lambda: not alive(first), f"the first supervisor (pid {first}) reaped", 10)
         # Assigned, a lane needs the lead to listen: the exact command, after the journal's last entry.
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
@@ -5773,6 +6219,8 @@ class LeadListenerTests(unittest.TestCase):
                                                                            f"--output={output}"]}))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        # The supervisor it started is a new one: the first is gone, never resumed beside.
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         assert_wakes_on(self, out, "FX-2")
         words = self.printed(out)
         after = int(words[words.index("--after") + 1])
@@ -8601,21 +9049,29 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts(self) -> None:
         fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
-        os.killpg(settled_lock(fx)["pid"], signal.SIGKILL)
+        first = settled_lock(fx)["pid"]
+        os.killpg(first, signal.SIGKILL)
+        # The killed supervisor is gone, and its lock free, before the next starts: a resume beside it is refused.
+        wait_for(lambda: supervisor_gone(fx, first), f"the killed supervisor (pid {first}) gone and its lock free", 30)
         self.assertTrue(alive(run["pid"]), "the run died with its supervisor")
         before = len(passes(fx))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        self.assertNotEqual(settled_lock(fx)["pid"], first)
         # The resumed supervisor finds the run still going, and only then does it end.
         wait_for(lambda: len(passes(fx)) > before and passes(fx)[-1]["fullHealth"].startswith("fullHealth running at "),
                  "a resumed pass to report the run", 30)
         self.assertEqual(self.run_lock(fx).get("pid"), run["pid"], "the resumed supervisor started its own run")
         (fx.tmp / "health.release").touch()
-        wait_for(lambda: self.results(fx), "the adopted run's result", 60)
+        # The run logs its result before it journals it, and lets its lock go only after: wait for the lock, not passes.
+        wait_for(lambda: not self.run_lock(fx)["held"], f"the adopted run (pid {run['pid']}) to record and end", 60)
+        self.assertEqual(len(self.results(fx)), 1, self.results(fx))
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 1, "the resumed supervisor started a second run")
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.verified"],
+                         [(e["id"], e["kind"], e["at"], e["data"].get("head")) for e in events])
 
     def test_a_run_killed_with_its_supervisor_is_started_again_once(self) -> None:
         fx = self.slow_run_under_a_supervisor("300")
@@ -8627,6 +9083,28 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not self.run_lock(fx)["held"], "the killed run to let its lock go", 15)
         # Its command, in a group of its own, outlived it; the restarted run stops it before running its own.
         self.assertTrue(alive(run["command"]))
+        # A queue give after it, handed over, refused or killed mid-way, keeps the killed run's record, all that names
+        # its command and checkout; a start during a give runs nothing and names the give, not the killed run.
+        lock = fx.tmp / "flow-log/FX-1.full-health.lock"
+        text = lock.read_text()
+        for ending in ("given", "refused", "killed"):
+            with self.subTest(give=ending):
+                proc, line = give_in_a_process(self, lock, ending)
+                if ending == "killed":
+                    try:
+                        self.assertEqual(line, "giving")
+                        code, out = fx.flow("full-health-run", "--head", run["head"], "--record", self.identity(fx),
+                                            cwd=fx.main)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn("the queue is being handed over to seat seat-b since ", out)
+                        self.assertIn(f"(pid {proc.pid}); this start runs nothing", out)
+                        self.assertNotIn(f"pid {run['pid']}", out)
+                    finally:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(30)
+                self.assertEqual(lock.read_text(), text, f"a give {ending} wrote over the killed run's record")
+        give = fx.tmp / "flow-log/FX-1.full-health.give"
+        self.assertTrue(give.exists(), "the killed give left no record to clear")
         fx.env["FX_HEALTH_SECONDS"] = "2"
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -8635,6 +9113,7 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         wait_for(lambda: not Path(run["checkout"]).exists(), "the killed run's checkout to be removed", 30)
         wait_for(lambda: self.results(fx), "the restarted run's result", 60)
         self.assertNotIn(run["checkout"], sh("git", "worktree", "list", cwd=fx.main).stdout)
+        self.assertFalse(give.exists(), "the restarted run left the killed give's record")
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
         self.assertEqual(health_runs(fx), 2)
@@ -9134,6 +9613,134 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
         # A supervisor that stops serving writes no record back: not even the word that it isn't running.
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
+
+    # Imported once in the supervisor, by a pass's last step (the card), so it raises in the middle of the first
+    # pass: having removed what REMOVES names first, the install it runs from or its record's state file. lead-init
+    # imports it too, before it starts the supervisor, and is left alone; there it stands in for nothing.
+    PASS_RAISES = """\
+import os, shutil, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    if REMOVES == "install":
+        shutil.rmtree(Path(__file__).resolve().parents[3])
+    elif REMOVES:
+        os.unlink(REMOVES)
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def raising_pass(self, removes: str | None) -> tuple[Fixture, dict, Path, Path, str]:
+        """A supervisor of its own install whose first pass raises in its last step, having first removed that
+        install ("install"), its record's state file ("record") or nothing (None): the case, its lock as recorded,
+        the install, the planted module and what it replaced."""
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        original = planted.read_text()
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        target = str(fx.tmp / "record/state.json") if removes == "record" else removes
+        planted.write_text(f"REMOVES = {target!r}\n" + self.PASS_RAISES)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertIn("the pass raised mid-way", self.supervisor_log(fx))
+        return fx, recorded, generation, planted, original
+
+    def test_a_pass_that_raises_once_its_install_is_removed_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against a supervisor whose pass raised because its install went under it, before lose() saw the
+        # loss: its view, which no supervisor can adopt from a removed install, outlived it.
+        fx, recorded, generation, _, _ = self.raising_pass("install")
+        self.assertFalse(generation.exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        # Stopped and reaped before the supervisor exits, so it is gone at once.
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
+        # Guards against stopping a view on any raised pass: with its record and install still there, the next
+        # supervisor adopts it, as after any crash.
+        fx, recorded, generation, planted, original = self.raising_pass(None)
+        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
+        self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
+        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
+        planted.write_text(original)
+        code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
+        self.assertEqual(code, 0, out)
+        resumed = lock_of(fx)
+        self.addCleanup(stop_pids, [f"{resumed['pid']} recorded"])
+        self.addCleanup(stop_and_wait, fx)
+        self.assertNotEqual(resumed["pid"], recorded["pid"])
+        supervisor_log_with(fx, f"adopted the live view (pid {view})")
+
+    def test_a_pass_that_raises_once_its_record_is_removed_still_stops_the_view(self) -> None:
+        # Guards against the same orphan when the record goes under a raising pass: no supervisor can adopt a view
+        # whose record is gone, so it is stopped too.
+        fx, recorded, generation, _, _ = self.raising_pass("record")
+        self.assertTrue(generation.exists())
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+
+    # Read by a pass's card step, which takes a ValueError as no program here, so the pass returns as it should,
+    # having asked the supervisor to stop. A release is applied under it once that pass is over, as its stop begins:
+    # `.agent-skills/current` moved to another generation and the receipt naming that one, as the lifecycle does.
+    STOP_AND_MOVE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def applied_as_it_stops(self):
+        for path in RECEIPTS:
+            Path(path).write_text(MOVED)
+        swap = Path(POINTER + ".next")
+        swap.symlink_to(APPLIED)
+        os.replace(swap, POINTER)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = applied_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
+        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
+        # a release applied as it stopped and start again on it, undoing the stop.
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        name = "f" * 64
+        applied = install / "generations" / name
+        shutil.copytree(self.generation, applied, symlinks=True)
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        receipt = json.loads((fx.main / ".agent-skills/active.json").read_text())
+        moved = {**receipt, "generation": name, "previous": {key: receipt[key] for key in ("files", "generation",
+                                                                                          "release")}}
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        planted.write_text(f"STOP = {str(fx.tmp / 'flow-log/FX-1.supervisor.stop')!r}\n"
+                           f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
+                           f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
+                           f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
+                           f"APPLIED = {str(applied)!r}\n" + self.STOP_AND_MOVE)
+        recorded = self.started(fx)
+        # A supervisor started again on the applied generation keeps its pid: it execs.
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertNotIn("now resolves to", log)
+        self.assertNotIn("supervisor: stopping:", log)
+        # Stopped as asked, and no supervisor took the lock after it.
+        status = json.loads((fx.tmp / "record/supervisor.json").read_text())
+        self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
+        self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
