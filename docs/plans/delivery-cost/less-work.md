@@ -82,7 +82,9 @@ On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed genera
    parse it keeps. It is read again when any of them differs. The state and the sidecars are replaced on every write, and
    the journal and the lane changes are appended to, which always changes the size, so every write changes the key. A
    kept parse is handed out as a copy, so no caller sees another's changes. A git answer that is kept is kept under the
-   commit it names, never under a ref. Each lane that adds a cache tests these three properties for it.
+   commit it names, never under a ref. Each lane that adds a cache tests these three properties for it: a replace with
+   the same size and time but a new inode is read again, a replace between taking the key and the read's return is read
+   again next time, and a caller that changes what it was handed leaves the next caller's copy untouched.
 2. **Two reads are never kept across a wait or a write: the base head and the state about to change.** The base head is
    read again after any wait, any child process that may move it, and any write. Within a step with neither, one read
    serves. The state a step is about to change is read under the same rule as today, at the step that changes it.
@@ -112,15 +114,25 @@ On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed genera
    - the full-health log, read again after `start_full_health` returns.
    The step names and their order stay the same.
 6. **A story already cleaned isn't cleaned again.** `clean_story` skips a story the journal shows as `cleanup.done`
-   whose branch is still gone: its checkout and local branch, read from files, and its remote branch, read for every
-   cleaned story through one `git ls-remote` per pass. The stories it does clean share one base fetch. A story whose
+   whose branch is still gone: its checkout, read from the file system, its local branch, read for every cleaned story
+   through one `git for-each-ref refs/heads` per pass, so a packed ref counts, and its remote branch, read through one
+   `git ls-remote` per pass. The stories it does clean share one base fetch. A story whose
    checkout, local branch or remote branch came back is cleaned again, and reported as today.
 7. **A pass draws its views only when an input changed.** The render step's key is what the live view's
    `record_key`, `paced_key` and `store_key` in `render_state.py` return, which it already redraws on, plus the
    binding's `state` member and the generation. The step calls the same code, moved out of the live server's class where
-   it has to be, rather than keeping a second list, so a file the renderers come to read is keyed with it. The step skips the child when the key matches the last draw, and its log line says it
-   skipped. The publish step runs whenever its inputs changed, the last publisher run did not exit 0, or a publisher left
-   its retry file, such as `tracker-publisher.json`, so a retry waits one pass, as today. A forced draw stays: `lead-run`
+   it has to be, rather than keeping a second list, so a file the renderers come to read is keyed with it.
+   - Three files the pass itself rewrites on every pass, `peer-waits.json`, `lane-changes.json` and `needs-you.json`,
+     are keyed by their content without `at`, `pass` and `staleAfter`. `needs-you.json` joins the key, because the line
+     map draws its "Needs you" list from it.
+   - A draw is forced when the `staleAfter` of the "Needs you" list last drawn falls before the next pass is due, so a
+     drawn page never shows a running supervisor as out of date.
+   - The render key otherwise keys files by size and time, as the live view does, without decision 1's inode; the forced
+     draws bound what that can miss.
+   - The step skips the child when the key matches the last draw and no draw is forced, and its log line says it skipped.
+   - The publish step's inputs are `state.json`, `journal.jsonl` and each publisher's retry file. It runs whenever they
+     changed, the last publisher run did not exit 0, or a publisher left its retry file, such as `tracker-publisher.json`,
+     so a retry waits one pass, as today. A forced draw stays: `lead-run`
    before a close, `view` and any command that renders today on purpose. A pass draws at least once every ten minutes
    whatever the key says, which bounds what a page can lag if the key misses a change by mistake.
 8. **A queue run guards once and checks again before each delete.** A run is one serve turn's `Runner`.
@@ -133,7 +145,7 @@ On Olorin on 2026-12-26, at `a39e022d` for the reads and on the installed genera
    `start()`, then the step. `start()` writes only under `workRoot`, not the base or the state, so it counts as neither a
    wait nor a write, and the step's own `load` reuses the one `prepared` just did. A base that moves after that load is
    caught where a move during the step is caught today: the push is refused unless it fast-forwards, and the candidate
-   syncs again. Any other wait, or a write to the state, between the two loads makes the step load again. A base fetch
+   syncs again. `release` pushes nothing, so it loads again rather than reuse. Any other wait, or a write to the state, between the two loads makes the step load again. A base fetch
    with no wait or write since the last one, in the same step, isn't repeated.
 10. **A closed tracker answer is kept until the delivery reopens.** When the tracker says a delivery is completed or
     cancelled, run-delivery keeps that in the repository's common git directory, at `run-delivery/tracker-closed/<key>.json`,
@@ -191,7 +203,8 @@ counts as pending. Each story carries its own part.
 2. `hosted-retry --pending` over archives of which some owe a final cut starts a watcher only for those. Each one exits
    when its cut publishes or its window ends, including one whose request can't be read, and none runs longer than its
    window.
-3. A supervisor pass over a record that hasn't changed starts no render child, and a pass after a change draws it. The
+3. A supervisor pass over a record that hasn't changed starts no publish child, and starts a render child only when the
+   drawn "Needs you" list would go stale before the next pass. A pass after a change draws. The
    pass's `git` and child-process counts at the base and the head are recorded, and the head's are lower.
 4. `tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take fewer unit-seconds at the head than at the
    base, with `--workers 4` and `run-tests.py --timings`, and the change records both numbers.
@@ -200,8 +213,8 @@ counts as pending. Each story carries its own part.
 6. In the pass and in the queue, each read that decision 2 and the paragraph after the table keep fresh has a test where it
    changes between two reads and the second sees it: the base head across the full-health wait and across a queue
    merge, the state after an earlier step's write, the seat roles after a hand-over, the posture after a base move, the
-   full-health log after a launch, the base between `prepared` and its step when a wait lies between, and a lane's
-   hand-off during serve's wait.
+   full-health log after a launch, the state between `prepared` and its step when a write lies between, the base at
+   `release`, and a lane's hand-off during serve's wait.
 7. From the main checkout, the command that took 61.6 s asks the tracker about no delivery it has seen closed. Its second
    run makes no tracker call for one, and a reopened delivery is asked about again.
 8. Every existing test passes, with only the pins each story lists re-derived, and no assertion is lost: each story's
@@ -236,6 +249,8 @@ Done when:
   a close reaches the watcher as fast as before, each in its own test;
 - finish line 2 holds, with an unreadable request among the archives, and an archive closed without a final request,
   whose receipt predates the close, is still retried;
+- an archive with a finished entry, no `hosted-terminal.json` and an identity `receipt` holding a cut of the finished
+  record, taken after its finished entry, is not pending, and `hosted-retry --pending` starts no watcher for it;
 - a live delivery's watcher whose request can't be read keeps running while its record is open;
 - a canonical file swapped for a link to itself mid-watch is refused with `source_path` on the next pass;
 - the existing schedule, collection, process and survival tests pass unchanged.
@@ -244,6 +259,7 @@ Scenarios:
 
 - a file replaced with the same size and time but a new inode is read again;
 - a caller that changes the parse it was handed leaves the next caller's untouched;
+- a file replaced after its bytes are read but before the read returns is read again on the next pass;
 - a journal append is published within the debounce, and an idle minute publishes only confirmations.
 
 ### V26-4281. Read each fact once in a supervisor pass, and draw only on a change
@@ -264,14 +280,17 @@ Done when:
   later one, and a seat handed over mid-pass stops the step it governs;
 - a pass that launches fullHealth reports the log that launch wrote, and a base head moved mid-pass gives the posture at
   the new head, in a fixture where the two heads' postures differ;
-- a story already cleaned costs no `git` call beyond the pass's one shared `ls-remote`, and one whose checkout, local
-  branch or remote branch came back is cleaned again;
+- a story already cleaned costs no `git` call beyond the pass's one shared `for-each-ref` and `ls-remote`, and one whose
+  checkout, local branch or remote branch came back is cleaned again, a local branch that came back packed by
+  `git pack-refs --all` included;
 - each input the render key covers, changed alone, `plan.json` and `suite-progress.json` among them, draws on the next
   pass; a test that records every file the render child opens under the state folder finds each in the key; an
   unchanged pass doesn't draw and logs that it skipped; and ten minutes without a draw forces one;
+- on an idle delivery whose passes rewrite `peer-waits.json`, `lane-changes.json` and `needs-you.json` with only new
+  times, the drawn line map never shows "Last update … ago" while the supervisor runs, and a pass whose needs items
+  change draws;
 - a publisher that failed, or left its retry file, runs again on the next pass;
-- each cache the story adds reads again after a same-size, same-time replace with a new inode, and a caller that changes
-  what it was handed leaves the next caller's copy untouched;
+- each cache the story adds under decision 1 has decision 1's three tests;
 - the step table, the render halves and the lane-changes reuse tests pass unchanged.
 
 ### V26-4258. Keep a closed tracker answer until the delivery reopens
@@ -288,6 +307,7 @@ Done when:
 - a changed delivery file, a reopening in the record and a command naming the delivery each ask again;
 - a cancelled answer is kept as a completed one is;
 - a kept answer for a delivery with no record here creates no folder under the lanes folder;
+- an answer kept from one checkout is read from a lane worktree of the same repository;
 - finish line 7 holds from the main checkout;
 - `RunDeliveryDefaultDeliveryTests` passes unchanged.
 
@@ -313,8 +333,7 @@ Done when:
   caught when the push is refused, and the candidate syncs again; and a state write between them makes the step load
   again;
 - a lane's hand-off during serve's wait is seen by the next read;
-- each cache the story adds reads again after a same-size, same-time replace with a new inode, and a caller that changes
-  what it was handed leaves the next caller's copy untouched;
+- each cache the story adds has decision 1's three tests, and `release` after a base move sees the new base;
 - a schema file replaced mid-run is read again, and a binding at a commit is read once;
 - every existing queue test passes unchanged.
 
