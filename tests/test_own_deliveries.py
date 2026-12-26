@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -1030,6 +1031,15 @@ class ListedChecks(unittest.TestCase):
         for name, entry in listed.items():
             self.assertEqual(entry["files"], sorted(set(entry["files"])), f"{name}'s list is sorted, each pattern once")
         self.assertEqual(self.queue.binding_errors(self.binding), [])
+
+    def test_each_list_holds_what_the_preparation_reads(self) -> None:
+        # prepare runs with the listed files too. A missing licence file only warns in the install today, and a later
+        # setuptools refuses it, which no run would show until then.
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        reads = [self.binding["prepare"][0][-1], ".python-version", "pyproject.toml", "package.json", "package-lock.json",
+                 "agent_skills/__init__.py", *project["license-files"]]
+        for name, entry in _listed(self.binding).items():
+            self.assertEqual([path for path in reads if not self.queue.matches_any(path, entry["files"])], [], name)
 
     def test_a_base_move_reruns_the_slowest_check_only_when_it_touches_what_the_check_reads(self) -> None:
         files = _listed(self.binding)["tests.test_run_delivery"]["files"]
