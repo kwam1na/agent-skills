@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/less-work.md",
+  "planSha256": "b3ed5e202367fa5dc9f72588ad9ff5840d7beab74ec3cc372232999c1e640407",
+  "planCommit": "a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "0da2751823efb249db6a500e4960da37e32a9536",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-26T12:12:41.847072Z",
+      "finishedAt": "2026-12-26T12:19:55.942495Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "046b228ab1eaec6940567e247bb3de399e416505",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-26T12:21:32.598952Z",
+      "finishedAt": "2026-12-26T12:25:22.270776Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "8aa507b7179d5a4787283a3e0fbab6cba9d32341",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-26T12:26:11.899502Z",
+      "finishedAt": "2026-12-26T12:30:54.696709Z",
+      "open": [
+        "outcome-correctness-r3-1",
+        "adversarial-testing-r3-1",
+        "adversarial-testing-r3-2",
+        "adversarial-testing-r3-3"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a",
+      "outcome": "aligned",
+      "startedAt": "2026-12-26T12:31:23.127529Z",
+      "finishedAt": "2026-12-26T12:32:51.718215Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-less-work.plan",
+        "candidateRef": "a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted in a different form, and it meets the approval condition. Decision 7 now says the render and publish steps run their children on every pass, as today, and explains why: the \"Needs you\" list is the supervisor's heartbeat, and the publishers read more than the record (docs/plans/delivery-cost/less-work.md:121-130). The render-key bullets, the forced draw, the ten-minute draw and the table's render row are gone. The Goal's second bullet no longer claims a draw skip (docs/plans/delivery-cost/less-work.md:19). Finish line 3 now asks for fewer `git` calls, child processes and record reads, with draws and publishes on every pass (docs/plans/delivery-cost/less-work.md:198-200). V26-4281's done-when replaces the skip items with 'a pass draws and publishes on every pass, as at the base' (docs/plans/delivery-cost/less-work.md:278). The program plan's epic 2 row says the same (docs/plans/delivery-cost/plan.md:67). It differs from the proposal by also dropping the publish skip. That narrows the claim and puts no outcome at risk, since today's publish timing is kept. The plan now claims only what it can deliver, and its checks test real behaviour."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree b884c087e2e770a9591113db07f3e90705afac96 at candidateRef a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a, in the private checkout. Start identity check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End identity check: both again matched and empty. No probes or mutants were applied. The only write was this result file, outside the checkout.",
+          "Delta reviewed: `git diff 8aa507b7179d5a4787283a3e0fbab6cba9d32341..a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a`. It changes docs/plans/delivery-cost/less-work.md (the Goal's second bullet, decision 7, the table's render row, the docs response, finish line 3, V26-4281's title and done-when, V26-4480's `release` done-when, 'Record shape and release', and the risk's ten-minute sentence) and docs/plans/delivery-cost/plan.md (the epic 2 row).",
+          "Carried finding re-checked: outcome-correctness-r3-1 is fixed, adopted in a different form that meets the approval condition. A grep of both plan files for skip, ten-minute, draw, render, `record_key` and `staleAfter` finds no remaining claim of a render or publish skip in the epic's plan.",
+          "Rest of the delta checked against the code. V26-4480's new done-when item, that a base moved during `start()` is seen by `release`, matches decision 9 and the code: `release` calls `self.load()` itself and checks the ref against that base head (skills/orchestrate-work/scripts/merge_queue.py:5603-5612). The round-3 late P2 note is resolved: 'Record shape and release' now puts the kept tracker answer in the common git directory, as decision 10 does (docs/plans/delivery-cost/less-work.md:339-340). Finish line 3's lower child-process count can still be reached without a render skip, because decisions 5 and 6 and the other kept reads remove `git` children from the pass (77 of its 164 children, plan line 68).",
+          "P3 (not filed): finish line 3 says twice that the counts at the base and the head are recorded (docs/plans/delivery-cost/less-work.md:198-200). It is redundant, not contradictory.",
+          "P3 (not filed): the program plan's Order table still says epic 2 'cuts the watcher, the pass and the renders' (docs/plans/delivery-cost/plan.md:242). The epic 2 row and decision 7 now say the renders still run on every pass. No story or check reads that cell, so a lane is not misled. Remedy: say 'the watcher and the pass'. This line is unchanged since round 1, but it only became stale in this delta.",
+          "P2 notes from earlier rounds: the `delivery-history` lag and the render key's missing `st_ino` no longer apply, because the render step now draws on every pass.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens. Run ID: none; activityId review-delivery-cost-less-work.plan, attemptId 1, roundId delivery-cost-less-work.plan-r4.",
+          "Realization basis: host-convention.",
+          "Checks run: none, because the round brief scopes no sensor or test file for a plan review. No mutation or fault injection. The evidence is reading the delta, the plan's decisions 7 to 10 and its finish line, docs/plans/delivery-cost/plan.md, and `release` in skills/orchestrate-work/scripts/merge_queue.py.",
+          "Approval conditions: this round raises no findings, so it has no approval conditions to state."
+        ]
+      },
+      "resultSha256": "7c635a1a7b7c71fa30810f5f3446dc537ca02f1f2fc911d3f73c3b86be4e4a83"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-less-work.plan",
+        "candidateRef": "a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "evidence": [
+          "Reviewed tree b884c087e2e770a9591113db07f3e90705afac96 at candidateRef a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a. The start identity check passed (`git rev-parse HEAD^{tree}` matched, `git status --porcelain` was empty), and so did the end check (tree matched, 0 porcelain lines).",
+          "Delta derived with `git diff 8aa507b7179d5a4787283a3e0fbab6cba9d32341..a2592c871722c3cdd414f3d4b0f7aaa0ddd95d9a`. It touches docs/plans/delivery-cost/less-work.md (22 insertions and 35 deletions across both files) and the epic 2 row of docs/plans/delivery-cost/plan.md.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent, which exposes no progress or permission signals; recorded as a limitation.",
+          "No checks or mutants run: the brief names no scoped sensors or test files for a plan review. The mutations below are thought experiments against the plan's changed rows only. Nothing was planted, and the checkout is unchanged.",
+          "Re-check adversarial-testing-r3-1: fixed by the second cadence choice in the approval condition. Decision 7 now states that a pass draws on every pass, because the needs list is the supervisor's heartbeat (docs/plans/delivery-cost/less-work.md:121-130). Finish line 3 drops the skipped-draw claim (docs/plans/delivery-cost/less-work.md:198-200), and the program plan's epic 2 row is narrowed to match (docs/plans/delivery-cost/plan.md:67). With no skip there is no skipped pass whose `staleAfter` could lapse, so the real-cadence test was only needed to guard a skip that no longer exists. The new presence row (docs/plans/delivery-cost/less-work.md:278) kills the mutation that skips a draw or a publish on an unchanged pass.",
+          "Re-check adversarial-testing-r3-2: fixed. The hand-written publish key is withdrawn. The publish step runs on every pass, and the plan names the reason, that publishers read the seat, the carried and recovery files, their settings and their retry files (docs/plans/delivery-cost/less-work.md:125-127). The every-pass row (docs/plans/delivery-cost/less-work.md:278) kills a mutation that skips publishing, so the handover taken with no state write is published on that pass as today.",
+          "Re-check adversarial-testing-r3-3: fixed as written. The V26-4480 row now moves the base after `prepared`'s load and before `release`'s, during `start()`, and requires that `release` sees it and doesn't refuse the landed ref (docs/plans/delivery-cost/less-work.md:323-324). A `release` that reuses `prepared`'s load fails that row.",
+          "Delta reviewed for new surviving mutations. The removed rows (per-input draws, file-open trace, skip log, ten-minute forced draw, idle 'Last update' row, publisher retry row) guarded a mechanism the plan no longer builds. They are not weakened coverage of a kept behaviour. The every-pass row replaces them, and existing render and publish tests are kept by 'the step table, the render halves and the lane-changes reuse tests pass unchanged' (docs/plans/delivery-cost/less-work.md:280). The reads-removed table drops its render-children row and the risk section drops its ten-minute bound, consistently. The record-shape paragraph now matches decision 10's common-git-directory location (docs/plans/delivery-cost/less-work.md:144-146, 339-340), and the existing cross-checkout row (docs/plans/delivery-cost/less-work.md:297) still pins it.",
+          "Mutations considered on the delta and killed by named rows. (a) Skip `render_views` when nothing changed: killed by the every-pass row. (b) Keep a cached record parse across a step and pass it into a render or publish child: not possible, since the children read the record from disk. (c) `release` reusing `prepared`'s load: killed by the reworded V26-4480 row.",
+          "P3 notes, outside findings because a plan review has no deferral path. (P3) Finish line 3 says twice that the base and head counts are recorded (docs/plans/delivery-cost/less-work.md:198-200). Drop one sentence. Its assertion is not weakened. (P3) Still open from round 1: decision 6's 'share one base fetch' is guarded only by finish line 3's lower total. (P3) V26-4281 still lists decision 7 among its decisions (docs/plans/delivery-cost/less-work.md:263). That is correct now that decision 7 is a 'keep drawing' decision, and its row is line 278. The round 3 P2 note on `peer-waits.json` `staleAfter` drift is moot, because nothing keys the draw any more.",
+          "Late marks: none. No finding is raised this round.",
+          "Declined: none.",
+          "Approval conditions: none outstanding. This round raises no finding, and every carried finding is fixed."
+        ],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "Decision 7 now draws on every pass because the needs list is the supervisor's heartbeat (docs/plans/delivery-cost/less-work.md:121-130). Finish line 3 drops the skipped-draw claim (docs/plans/delivery-cost/less-work.md:198-200), and the every-pass row pins it (docs/plans/delivery-cost/less-work.md:278). With no skip, the stale-heartbeat mutation has nothing to act on."
+          },
+          {
+            "id": "adversarial-testing-r3-2",
+            "state": "fixed",
+            "resolution": "The publish key is withdrawn. Publishing runs on every pass, for the reason the plan names (docs/plans/delivery-cost/less-work.md:125-127), and the every-pass row pins it (docs/plans/delivery-cost/less-work.md:278)."
+          },
+          {
+            "id": "adversarial-testing-r3-3",
+            "state": "fixed",
+            "resolution": "The V26-4480 row now moves the base during `start()`, after `prepared`'s load, and requires that `release` sees it and doesn't refuse the landed ref (docs/plans/delivery-cost/less-work.md:323-324)."
+          }
+        ]
+      },
+      "resultSha256": "5c16812bd93a42cbb13699b5aa7f62fbd95d2c6310ed4e69bdec50498273c117"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 10, 4, 4, 0."
+  ]
+}
