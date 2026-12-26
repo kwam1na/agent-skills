@@ -14198,7 +14198,7 @@ class RunReadsTests(MergeQueueTestCase):
         self.assertIn(rule, document["stop"]["detail"])
 
     def test_a_checkout_or_link_planted_after_the_guard_is_refused_before_start_deletes(self) -> None:
-        for planted in ("checkout", "link"):
+        for planted in ("checkout", "link", "dangling link"):
             with self.subTest(planted):
                 adopter = self.adopter()
                 self.candidate(adopter)
@@ -14215,7 +14215,9 @@ class RunReadsTests(MergeQueueTestCase):
                         self.foreign_checkout(adopter)
                     else:
                         shutil.rmtree(adopter.work / "checkouts")
-                        (adopter.work / "checkouts").symlink_to(precious, target_is_directory=True)
+                        # A link to nothing is no folder, yet start() would make one through it.
+                        target = precious if planted == "link" else adopter.root / "missing"
+                        (adopter.work / "checkouts").symlink_to(target, target_is_directory=True)
 
                 with mock.patch.object(queue.Runner, "guard_work_root", guard):
                     results = self.run_queue(adopter, "feature")
@@ -14294,6 +14296,53 @@ class RunReadsTests(MergeQueueTestCase):
         self.assertGreater(per_load[1], 0, per_load)
         self.assertEqual(per_load[3::2], [0, 0], per_load)
 
+    def test_a_record_replaced_at_the_same_size_and_time_but_a_new_inode_makes_the_step_load_again(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        state = adopter.state / state_tool.STATE_FILE
+
+        def replace() -> None:
+            before = state.stat()
+            copied = adopter.state / "state.copy"
+            shutil.copyfile(state, copied)
+            os.utime(copied, ns=(before.st_atime_ns, before.st_mtime_ns))
+            os.replace(copied, state)
+            after = state.stat()
+            self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+            self.assertNotEqual(after.st_ino, before.st_ino)
+
+        results, _, per_load = self.counted(adopter, "feature", seams={"after_start": self.once(replace)})
+        self.assertMerged(results)
+        self.assertGreater(per_load[1], 0, per_load)
+
+    def test_a_record_written_while_prepareds_load_reads_it_makes_the_step_load_again(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        real_load, real_catalogue = queue.Runner.load, queue.Runner.catalogue
+        loading: list[bool] = []
+        written: list[bool] = []
+
+        def load(runner):
+            loading.append(True)
+            try:
+                return real_load(runner)
+            finally:
+                loading.pop()
+
+        def catalogue(runner):
+            if loading and not written:
+                # Written after the load took the record's key, while it works out what it reads from the record.
+                written.append(True)
+                adopter.lead_set("feature", title="Retitled during the load")
+            return real_catalogue(runner)
+
+        with mock.patch.object(queue.Runner, "load", load), mock.patch.object(queue.Runner, "catalogue", catalogue):
+            results, _, per_load = self.counted(adopter, "feature")
+        self.assertMerged(results)
+        self.assertTrue(written)
+        # The key names the record from before the write, so sync's own load reads again.
+        self.assertGreater(per_load[1], 0, per_load)
+
     def test_a_release_sees_a_base_moved_during_start_and_releases_the_landed_commit(self) -> None:
         adopter = self.adopter()
         # The commit that lands during start(), made first so the release can name it.
@@ -14346,6 +14395,16 @@ class RunReadsTests(MergeQueueTestCase):
         self.assertEqual(len(shows), 1, shows)
         self.assertEqual(second["workRoot"], str(adopter.work))
         self.assertEqual(second["prepare"], [])
+        # A refused binding is kept with its refusal.
+        adopter.lane_commit("broken", {queue.BINDING_PATH: "{}\n"})
+        broken = runner.fetch("broken", "broken")
+        shows.clear()
+        with mock.patch.object(queue.Runner, "git", git):
+            for _ in range(2):
+                with self.assertRaises(queue.Stop) as refused:
+                    runner.read_binding(broken)
+                self.assertEqual(refused.exception.reason, "binding_invalid")
+        self.assertEqual(len(shows), 1, shows)
 
     def test_a_schema_file_replaced_mid_run_is_read_again(self) -> None:
         adopter = self.adopter()

@@ -477,6 +477,17 @@ class SchemaReadTests(unittest.TestCase):
             self.assertEqual(state_tool.load_schema("delivery-state/1")["description"].strip(), "8")
         self.assertEqual(self.reads, 2)
 
+    def test_a_schema_that_fails_its_check_is_refused_on_every_call(self) -> None:
+        schemas = json.loads(self.path.read_text(encoding="utf-8"))
+        schemas["delivery-state/1"]["unsupportedKeyword"] = True
+        written = self.directory / "schemas-unsupported.json"
+        written.write_text(json.dumps(schemas, indent=2) + "\n", encoding="utf-8")
+        os.replace(written, self.path)
+        for _ in range(2):
+            with self.assertRaisesRegex(state_tool.SchemaError, "unsupported keyword"):
+                state_tool.load_schema("delivery-state/1")
+        self.assertEqual(self.reads, 1)
+
     def test_a_caller_that_changes_its_copy_leaves_the_next_callers_untouched(self) -> None:
         first = state_tool.load_schema("delivery-state/1")
         description = first["description"]

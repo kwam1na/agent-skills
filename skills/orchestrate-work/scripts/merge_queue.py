@@ -2922,7 +2922,7 @@ class Runner:
 
         A step's load right after prepared's takes that load as it is, with no git call, while the record is as it was
         then: start() between them writes only under workRoot, and a base that moved meanwhile is caught where a move
-        during the step is, when the push is refused. Any write to the record between them loads again. The full guard
+        during the step is, when the next step or the merge refuses the stale base. Any write to the record between them loads again. The full guard
         runs once a run, and again only for a binding naming another workRoot."""
         prepared, self._prepared_load = self._prepared_load, None
         if prepared is not None and prepared[1] == self.record_key():
