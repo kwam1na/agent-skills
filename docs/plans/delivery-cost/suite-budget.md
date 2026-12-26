@@ -21,8 +21,9 @@ The operator confirmed both numbers on 2026-12-26.
 ## Where it stands
 
 The baseline is epic 1's idle run on Olorin at `66059cfc` (`baseline/README.md`): 4,021s for 6,307 tests, 15,858
-unit-seconds at four workers. A 3,000s wall needs about 12,000, so about 3,900 have to go, plus whatever the tests added
-since then cost. The suite held 6,592 tests at `50b5984c`.
+unit-seconds at four workers. Epic 2 is on main since (`691e9385`). Its delivery reports the full suite at `b9c43825`,
+the same content, at 3,901s for 6,669 tests; its unit-seconds and what else ran then aren't recorded here yet. At four
+workers that is about 15,600 unit-seconds. A 3,000s wall needs about 12,000, so about 3,600 have to go.
 
 Everything below was measured on 2026-12-26 on the program's other machine, 16 cores with other work running, at
 `2fe43773`: main's epics plus three of epic 2's four stories. It shows where time goes. It isn't comparable with the
@@ -60,9 +61,8 @@ Three facts behind them:
 | S6, state calls inside the tool | 400 to 700 | the 14% above, less what must stay a process |
 | Total | 1,800 to 2,900 | |
 
-**That doesn't reach the 3,900 needed.** Epic 2's effect on the suite isn't in it, since only its own finish line
-measures that. S1 measures again on Olorin once epic 2 is on main, and S7 is the checkpoint: if the stories' measured
-savings don't reach the target, the lead brings the operator the gap and the choices before anything else is cut. The
+**That doesn't reach the 3,600 needed.** S1 measures again on Olorin at a main that holds epic 2, and S7 is the
+checkpoint: if the stories' measured savings don't reach the target, the lead brings the operator the gap and the choices before anything else is cut. The
 target isn't met by dropping assertions or by raising a limit.
 
 ## Decisions recorded here
@@ -234,8 +234,6 @@ Done when:
 
 - **Olorin, idle.** S1 and S7 need it with nothing else running, each for about an hour. Finish line 3 needs it once
   more. No lane runs a timed suite there on its own.
-- **Epic 2** owns `merge_queue.py` and `run_delivery.py` until it is on main. S5 and S6 start after that. S1's
-  measurement does too.
 - **`tests/test_run_delivery.py`** is S3's until it merges, then S6's.
 
 ## Record shape and release
@@ -263,7 +261,7 @@ changes a record, binding or journal shape.
 
 ## Risks
 
-- **The target may be out of reach.** The estimates fall short by 1,000 to 2,100 unit-seconds before epic 2 is counted.
+- **The target may be out of reach.** The estimates fall short by 700 to 1,800 unit-seconds.
   S1 and S7 exist so that is known early and decided by the operator.
 - **A shared set-up can hide a fault.** A case could pass on what another left behind. Restoring the folder for each case
   and running shuffled are the guards.
