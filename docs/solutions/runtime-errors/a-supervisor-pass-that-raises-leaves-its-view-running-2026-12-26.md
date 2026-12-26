@@ -37,8 +37,9 @@ from the removed tree (`ModuleNotFoundError: No module named 'program_state'`, t
 - Re-checking only that the install file still exists. With the install present, `lose()` already changes nothing, so
   that check could not be told apart from no check. It also left a view running over a removed record, which nothing
   can adopt either.
-- Calling `lose()` on every raised pass. A stop that was asked for, followed by a release applied meanwhile, then saw
-  `moved()` and was started again on the new generation, which undid the stop.
+- Calling `lose()` on every exit that wasn't a close or an already recorded loss. That includes a loop that ended on a
+  stop that was asked for. If a release was applied meanwhile, `moved()` saw it, and the supervisor was started again
+  on the new generation, which undid the stop.
 
 ## Solution
 
@@ -52,14 +53,15 @@ if self.lost is None and not closed and stopped_by is None:
 
 A pass that raised now lets `lose()` decide. The view is stopped when the install or the record is gone, or a release
 was applied. It is left for the next supervisor to adopt when all of them are still there, as after any other crash.
-A stop that was asked for is never re-checked.
+`stopped_by` is set only when the loop ends normally, so the check runs on every pass that raised. It never runs
+after a loop that ended on a stop that was asked for.
 
-Forced rows in `tests/test_run_delivery_supervisor.py` raise the pass in each case:
+Forced rows in `tests/test_run_delivery_supervisor.py`:
 
-- install removed: the view is stopped and nothing is written back;
-- record removed: the view is stopped;
-- everything present: the view is adopted by the next supervisor;
-- a stop asked while a release is applied: the view is not started again.
+- the pass raises after the install is removed: the view is stopped and nothing is written back;
+- the pass raises after the record is removed: the view is stopped;
+- the pass raises with everything present: the view is adopted by the next supervisor;
+- a stop is asked during a pass that returns, while a release is applied: the supervisor is not started again.
 
 The `no-lose-call` and `no-stopped-by-guard` mutants are killed. The row then passed 20 counted runs in a row under the
 same load.
@@ -67,8 +69,8 @@ same load.
 ## Why This Works
 
 The loss check is the one place that knows which endings leave a view nobody can adopt, and it already holds the right
-bound. The bug was never in that check: a raised pass simply never reached it. Running it from the `finally`, and only
-when no stop was asked, puts every exit path through the same decision.
+bound. The bug was never in that check: a raised pass simply never reached it. Running it from the `finally`, except
+after a loop that ended on an asked stop, puts every exit path through the same decision.
 
 ## Prevention
 
