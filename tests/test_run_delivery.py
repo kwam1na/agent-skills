@@ -11014,6 +11014,9 @@ class RunDeliveryPlanTests(unittest.TestCase):
                               ("- **A.** a\n- **B.** b\n", [1, 2]), ("1. **A.** a\n- **B.** b\n", [1, 2]), ("None yet.\n", [])):
             with self.subTest(body=body):
                 self.assertEqual(list(tool.numbered_decisions("## Decisions\n\n" + body)), numbers)
+        # Two of one title are two decisions, each matched once.
+        twin = {"head": "A."}
+        self.assertEqual(tool.same_decisions({1: twin, 2: twin}, {1: twin, 5: twin, 6: twin}), {1: 1, 5: 2})
 
     def test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild(self) -> None:
         fx = self.fixture()

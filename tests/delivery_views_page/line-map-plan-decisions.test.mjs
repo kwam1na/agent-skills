@@ -195,6 +195,14 @@ test("a call the lead made on a decision kept for the operator starts open, mark
   expect(one.app.querySelector("#plan .plan-kept").textContent).toBe("One of your calls was made for you: Accepted at 38 checks, not 30. Review it");
 });
 
+test("one call on two decisions marks only the one kept for the operator, and two of one title are told apart by number", async () => {
+  const twins = [DECISIONS[2], DECISIONS[3], { n: 8, head: "The replay.", body: ["Again."] }];
+  const both = call(1, { text: "Both moved.", why: "Asked.", decides: [8, 7], titles: ["The replay.", "The halving"], outcome: "settled", by: "lead" });
+  const [{ app }] = await shown(delivery([both], { decisions: twins }));
+  expect(openOnes(app)).toEqual(["7"]);
+  expect([6, 7, 8].map((n) => { const row = app.querySelector(`#plan-decision-${n}`); return [row.querySelectorAll(".pd-call").length, row.querySelectorAll(".dc-kept-dot").length]; })).toEqual([[0, 0], [1, 1], [1, 0]]);
+});
+
 test("a call the operator made, or one naming nobody, on a kept decision marks nothing and leaves everything shut", async () => {
   for (const by of ["operator", undefined]) {
     const { by: _, ...data } = HALVING.data;
