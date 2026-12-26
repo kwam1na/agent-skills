@@ -779,13 +779,19 @@ class CollectionTests(unittest.TestCase):
         def move(done):hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'total':500,'done':done})
         self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1');move(1)
         arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];cuts=[];moved=[0]
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
         def sleep(seconds):
             clock[0]+=seconds
             snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
             if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
             # The file moves every second, and nothing else does until the entry at 130 seconds.
             if clock[0]<150 and int(clock[0])>moved[0]:moved[0]=int(clock[0]);move(moved[0])
-            if clock[0]==130:self.journal('review.started',{'round':1,'head':file['head'],'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
+            if at(130):self.journal('review.started',{'round':1,'head':file['head'],'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
             if clock[0]>150:(self.state/'state.json').unlink()
         with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
              mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
@@ -793,7 +799,7 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             hosted.watch(arguments,self.inputs)
         times=[at for at,_ in cuts];alone=[at for at in times if at<=130]
-        gaps=[later-earlier for earlier,later in zip(alone,alone[1:])]
+        gaps=[round(later-earlier,6) for earlier,later in zip(alone,alone[1:])]
         self.assertGreaterEqual(len(gaps),3);self.assertTrue(all(30<=gap<=60 for gap in gaps),times)
         self.assertTrue(any(130<at<=135 for at in times),times)
         self.assertEqual(len({value['sourceFingerprint'] for _,value in cuts}),len(cuts))
@@ -806,6 +812,12 @@ class CollectionTests(unittest.TestCase):
         ledger=views._machine_module().Ledger(folder);ledger.set_capacity(10,'a test')
         arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];cuts=[];held=[];moved=[0]
         self.addCleanup(lambda:[claim.release() for claim in held])
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
         def sleep(seconds):
             clock[0]+=seconds
             snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
@@ -815,7 +827,7 @@ class CollectionTests(unittest.TestCase):
                 moved[0]=int(clock[0])
                 if held:held.pop().release()
                 held.append(ledger.request('run','x',label='x',slots=1+moved[0]%9))
-            if clock[0]==100.25:self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
+            if at(100.25):self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1')
             if clock[0]>110:load[0]=1.3
             if clock[0]>220:(self.state/'state.json').unlink()
         with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
@@ -824,7 +836,7 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             hosted.watch(arguments,self.inputs)
         times=[at for at,_ in cuts];alone=[at for at in times if at<=100]
-        gaps=[later-earlier for earlier,later in zip(alone,alone[1:])]
+        gaps=[round(later-earlier,6) for earlier,later in zip(alone,alone[1:])]
         self.assertGreaterEqual(len(gaps),2);self.assertTrue(all(30<=gap<=60 for gap in gaps),times)
         self.assertTrue(any(100<at<=105 for at in times),times)
         prints=[value['sourceFingerprint'] for _,value in cuts];self.assertTrue(all(one!=other for one,other in zip(prints,prints[1:])))
@@ -858,13 +870,19 @@ class CollectionTests(unittest.TestCase):
         arguments=self.prepare_hub(hub);api=FakeAPI();clock=[0.0];cuts=[];held=[];passes=[]
         self.addCleanup(lambda:[claim.release() for claim in held])
         def collect(a,i):passes.append(clock[0]);return flow.hub_cut(c,'docs/plans/p/plan.md')
+        # subprocess waits for a slow child by this same sleep, so a busy machine puts the clock between quarter seconds.
+        done=set()
+        def at(when):
+            due=clock[0]>=when and when not in done
+            if due:done.add(when)
+            return due
         def sleep(seconds):
             clock[0]+=seconds
             snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
             if len(snapshots)>len(cuts):cuts.append((clock[0],snapshots[-1]))
             load[0]=26.1 if load[0]==26.4 else 26.4
-            if clock[0]==100.25:held.append(ledger.request('run','planted',label='planted-late',slots=4,**foreign))
-            if clock[0]==200.25:self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1');self.document['planned'][0]['stage']='review';self.document['planned'].append({'subject':'APP-2','title':'More','lane':None,'stage':'building'});self.write_state()
+            if at(100.25):held.append(ledger.request('run','planted',label='planted-late',slots=4,**foreign))
+            if at(200.25):self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False},lane='lane-1');self.document['planned'][0]['stage']='review';self.document['planned'].append({'subject':'APP-2','title':'More','lane':None,'stage':'building'});self.write_state()
             if clock[0]>240:(hub/'program.json').unlink()
         inputs=views_common.Inputs(self.root,self.config,self.inputs.binding,hub)
         with mock.patch.object(hosted,'load_inputs',return_value=inputs),mock.patch.object(hosted,'Transport'), \
@@ -878,7 +896,7 @@ class CollectionTests(unittest.TestCase):
         # It read the machine every thirty seconds, and a load that only wobbled was no other cut.
         self.assertGreaterEqual(len([at for at in passes if 5<at<=100]),3)
         self.assertTrue(times[0]<5 and 100<times[1]<=160 and 200<times[2]<=205,times)
-        self.assertGreaterEqual(times[1],max(at for at in passes if at<=100.25)+30,'the change waited for the next confirmation')
+        self.assertGreaterEqual(round(times[1]-max(at for at in passes if at<=100.25),6),30,'the change waited for the next confirmation')
         self.assertEqual([[claim['slots'] for claim in value['machine']['running']] for _,value in cuts],[[3,2],[3,2,4],[3,2,4]])
         self.assertEqual(cuts[0][1]['machine']['running'][1]['stories'],['APP-1'])
         said=json.dumps([value for _,value in cuts]).lower()
