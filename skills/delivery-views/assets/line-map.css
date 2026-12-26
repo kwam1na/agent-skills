@@ -1281,6 +1281,7 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
 .dc-then .took { font-weight: 500; }
 .dc-then .dc-kept-dot { margin-left: 4px; vertical-align: 1px; }
 .dc-reason { color: var(--soft); }
+.dc-note { margin: 0; padding: 8px 0; font-size: 13px; color: var(--faint); }
 .dc-by { margin: 0; font-size: 13px; color: var(--faint); }
 /* The plan's decisions: a numbered headline each, read at a glance; one with reasons opens to its paragraphs and bullets. */
 .plan-decided { display: grid; gap: 4px; }

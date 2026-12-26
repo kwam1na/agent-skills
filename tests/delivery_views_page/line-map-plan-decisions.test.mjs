@@ -68,6 +68,24 @@ test("a changed part opens to what the plan said, why, the calls that followed, 
     "You · Oct 30, then Oct 31 · in the story"]);
 });
 
+test("a change says what the approved plan said, not a later edit, and says so when that couldn't be read", async () => {
+  const edited = [{ ...DECISIONS[2], body: ["Only this machine's."], said: ["At least ten merged stories.", { items: ["From both."] }] }, DECISIONS[3]];
+  const [{ app }] = await shown(delivery([REPLAY], { decisions: edited }));
+  expect(texts(app, "#plan .dc-fact")).toEqual(["Plan saidAt least ten merged stories.From both.", "WhyThe other was offline."]);
+  expect(app.querySelector("#plan-decision-6 .pd-body p").textContent).toBe("Only this machine's.");
+  expect(app.querySelector("#plan .dc-note")).toBeNull();
+  // A decision the approved plan didn't have said nothing then.
+  const [added] = await shown(delivery([REPLAY], { decisions: [{ ...edited[0], said: [] }] }));
+  expect(texts(added.app, "#plan .dc-label")).toEqual(["Why"]);
+  const note = "The plan as approved couldn't be read, so this goes by the plan's current words.";
+  const [now] = await shown(delivery([REPLAY], { decisions: DECISIONS, wordsFrom: "current" }));
+  expect(texts(now.app, "#plan .dc-label")).toEqual(["Plan says now", "Why"]);
+  expect([texts(now.app, "#plan .plan-changed .dc-note"), texts(now.app, `${FOLD} .dc-note`)]).toEqual([[note], [note]]);
+  // With nothing kept and nothing changed, nothing rests on the approved words.
+  const [none] = await shown(delivery([], { decisions: DECISIONS.slice(0, 1), wordsFrom: "current" }));
+  expect(none.app.querySelector("#plan .dc-note")).toBeNull();
+});
+
 test("a part changed twice shows the latest, with the change before it when opened", async () => {
   const again = call(7, { text: "The suite runs on both.", why: "One was too slow.", supersedes: ["Sensors"], by: "lead" });
   const undone = call(8, { text: "Both archives were read.", why: "It came back.", decides: [6, 6], outcome: "changed" });

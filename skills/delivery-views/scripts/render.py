@@ -1398,7 +1398,7 @@ def plan_block(plan: dict, share: int = PLAN_SHARE_BYTES) -> dict:
         clipped["changes"] += 1
     # Then text outside the snapshot, the least needed first: a decision keeps its number and headline.
     holders = [*((part, "text") for part in plan.get("superseded", [])),
-               *((decision, "body") for decision in plan.get("decisions", [])),
+               *((decision, key) for key in ("said", "body") for decision in plan.get("decisions", [])),
                *((entry, "reason") for kinds in plan["evidence"].values() for entry in kinds.values()),
                *((approval, "text") for approval in plan.get("approvals", [])),
                *((line, "text") for line in plan["finish"]),

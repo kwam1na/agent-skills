@@ -218,7 +218,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "2fa42849caef0ad44b06373dcab9363f0338809f98cff1bfa12437f659a7cb21"
+          "sha256": "ed16d1619765e032db560c72e5c797af7fa89000f8b5619cf0a9b05fe67d91c6"
         },
         {
           "path": "skills/delivery-views/assets/decisions.css",
@@ -242,11 +242,11 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.css",
-          "sha256": "469a09214e290004988d66e99e3c92fbbe25f78591d98fe40707aa5cc5eddb66"
+          "sha256": "7af2490e61beee35abc88453f3b8f472d34ec855407178f588c49700e551f0e0"
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "6dd3a27d2530a207631cf0f38a1f339e2651f760360d54a0250afd935de626b4"
+          "sha256": "256a3842c035a9c924d659306c62c4fc39f4bd9f42e8a29dbd87ceec2397f99b"
         },
         {
           "path": "skills/delivery-views/assets/machine.js",
@@ -306,7 +306,7 @@
         },
         {
           "path": "skills/delivery-views/references/delivery-plan.schema.json",
-          "sha256": "bd6ff80b939eac657ff9ad09a080a3c61cbb7242387edfabaffe2ae4b7a83556"
+          "sha256": "334b6c4da0f39261e64091408a67bd199fc2eaffe90f7751d60c945e6dc301e4"
         },
         {
           "path": "skills/delivery-views/references/hosted-program-snapshot.schema.json",
@@ -350,7 +350,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "1ead51fd5b40b9864728fb188ec10b2c935744ad87a2f7bb5ec8bcb92ca18a62"
+          "sha256": "68499b166da735163b8e2985aa0b008c64876fc1bf7863a06104faf068860fee"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
@@ -362,7 +362,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
-          "sha256": "a80965233d3a5f0130f7ad00ffbe581f473113d3da224171fa1fa72d77e8bef9"
+          "sha256": "852acbece6e378aaa7a7fda14063ed7684afddfa7e65505971f59dd26d0c0446"
         }
       ],
       "owner": "delivery-agent/user-delegated",

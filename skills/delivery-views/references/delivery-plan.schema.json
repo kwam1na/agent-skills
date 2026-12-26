@@ -203,6 +203,14 @@
           },
           "kept": {
             "type": "boolean"
+          },
+          "said": {
+            "description": "What the approved plan said for this decision where its words have changed since, or nothing when the approved plan had no such decision.",
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/decisionBlock"
+            }
           }
         }
       }
@@ -239,6 +247,12 @@
           }
         }
       }
+    },
+    "wordsFrom": {
+      "description": "Present only when the plan as approved couldn't be read: what the plan said, and what it kept for the operator, are its current words.",
+      "enum": [
+        "current"
+      ]
     },
     "planReview": {
       "type": "object",
@@ -963,33 +977,36 @@
       "minItems": 1,
       "maxItems": 20,
       "items": {
-        "oneOf": [
-          {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 600
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "items"
-            ],
-            "properties": {
+        "$ref": "#/$defs/decisionBlock"
+      }
+    },
+    "decisionBlock": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
               "items": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 20,
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 600
-                }
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
               }
             }
           }
-        ]
-      }
+        }
+      ]
     }
   }
 }

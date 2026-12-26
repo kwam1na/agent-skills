@@ -303,9 +303,10 @@ class PlanContractTests(unittest.TestCase):
 
         validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
         decisions = [{"n": 1, "head": "What counts as code"},
-                     {"n": 7, "head": "The halving", "body": ["At least halved.", {"items": ["Or you accept it."]}], "kept": True}]
+                     {"n": 7, "head": "The halving", "body": ["At least halved.", {"items": ["Or you accept it."]}], "kept": True,
+                      "said": ["Halved.", {"items": ["No other way."]}]}, {"n": 8, "head": "Added since", "said": []}]
         superseded = [{"heading": "Sensors"}, {"heading": "Approval handoffs", "text": "You decide these.", "decisions": [7]}]
-        held = {**plan(), "decisions": decisions, "superseded": superseded}
+        held = {**plan(), "decisions": decisions, "superseded": superseded, "wordsFrom": "current"}
         full = {**plan(), "decisions": [{"n": n, "head": "h" * 600} for n in range(1, 101)],
                 "superseded": [{"heading": f"H{n}", "text": "t" * 600} for n in range(100)]}
         for document in (held, full, {**plan(), "decisions": [], "superseded": []}):
@@ -324,6 +325,10 @@ class PlanContractTests(unittest.TestCase):
             "decisions[0].body: must hold at least one block": ({"decisions": [{**one, "body": []}]}, True),
             "decisions: holds 101 entries, over the cap of 100": (
                 {"decisions": [{"n": n, "head": "h"} for n in range(1, 102)]}, True),
+            "decisions[0].said[1].items: must hold at least one item": (
+                {"decisions": [{**one, "said": ["Halved.", {"items": []}]}]}, True),
+            "decisions[0].said: holds 21 entries, over the cap of 20": ({"decisions": [{**one, "said": ["p"] * 21}]}, True),
+            "wordsFrom: must be current": ({"wordsFrom": "approved"}, True),
             "superseded[0].heading: is required": ({"superseded": [{"text": "t"}]}, True),
             "superseded[1].heading: repeats a heading": ({"superseded": [part, {"heading": part["heading"]}]}, False),
             "superseded[0].text: holds 601 characters, over the cap of 600": ({"superseded": [{**part, "text": "t" * 601}]}, True),
@@ -907,8 +912,10 @@ class PlanPreviewContractTests(unittest.TestCase):
         self.assertEqual(headed["properties"]["head"]["maxLength"], views.PLAN_TEXT)
         self.assertEqual(headed["properties"]["body"], {"$ref": "#/$defs/decisionBody"})
         body = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["decisionBody"]
+        self.assertEqual(body["items"], {"$ref": "#/$defs/decisionBlock"})
+        block = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["decisionBlock"]
         self.assertEqual((body["minItems"], body["maxItems"]), (1, views.PLAN_DECISION_BLOCKS))
-        paragraph, bullets = body["items"]["oneOf"]
+        paragraph, bullets = block["oneOf"]
         self.assertEqual(paragraph["maxLength"], views.PLAN_TEXT)
         items = bullets["properties"]["items"]
         self.assertEqual((items["minItems"], items["maxItems"], items["items"]["maxLength"]),

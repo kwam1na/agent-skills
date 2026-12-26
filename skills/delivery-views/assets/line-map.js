@@ -5217,7 +5217,8 @@
     var decisions = list(plan.decisions).filter(function (entry) { return isObject(entry) && typeof entry.n === "number" && text(entry.head); })
       .map(function (entry) {
         var shape = decisionOf(entry);
-        return { n: entry.n, head: shape.head, body: shape.body, kept: entry.kept === true,
+        var before = Array.isArray(entry.said) ? decisionOf({ head: shape.head, body: entry.said }).body : null;
+        return { n: entry.n, head: shape.head, body: shape.body, kept: entry.kept === true, said: before || (shape.body.length ? shape.body : [shape.head]),
           calls: calls.filter(function (call) { return call.decides.indexOf(entry.n) >= 0; }) };
       });
     var byNumber = Object.create(null), rows = [], sections = Object.create(null);
@@ -5239,7 +5240,7 @@
       var decision = byNumber[n];
       rows.push(row("d" + n, "Decision " + n + (decision ? " · " + decision.head.replace(/\.$/, "") : ""),
         acting.filter(function (call) { return call.outcome === "changed"; }),
-        decision ? (decision.body.length ? decision.body : [decision.head]) : [], acting, false));
+        decision ? decision.said : [], acting, false));
     });
     list(plan.superseded).filter(isObject).forEach(function (part) { sections[text(part.heading)] = part; });
     var headings = [];
@@ -5350,7 +5351,7 @@
         });
         return ul;
       }
-      if (row.said.length) { fact("Plan said", planWords(el("div", "dc-plan"), row.said, linked)); }
+      if (row.said.length) { fact(plan.wordsFrom === "current" ? "Plan says now" : "Plan said", planWords(el("div", "dc-plan"), row.said, linked)); }
       if (row.earlier.length) { fact("Before", listed(row.earlier)); }
       fact("Why", worded("p", null, row.now.why));
       if (row.then.length) { fact("Then", listed(row.then)); }
@@ -5360,7 +5361,11 @@
       fold.id = "plan-changed-" + row.id;
       box.appendChild(page.fold(fold, { key: "changed:" + row.id }));
     });
-    return box;
+    return add(box, wordsNote());
+  }
+  /** That the approved plan couldn't be read, so its current words stand in for what it said and what it kept. */
+  function wordsNote() {
+    return plan.wordsFrom === "current" ? el("p", "dc-note", "The plan as approved couldn't be read, so this goes by the plan's current words.") : null;
   }
   /** Where a superseded part stands, it says so and when, with the way to what changed. */
   function supersededMark(row, className, from) {
@@ -5733,7 +5738,7 @@
       sayAll();
       box.appendChild(add(el("div", "pd-tools"), all));
     }
-    return add(box, rows);
+    return add(box, decided && decided.decisions.some(function (decision) { return decision.kept; }) ? wordsNote() : null, rows);
   }
   /** A fold the reader opens, or one that starts open until they shut it; open folds are remembered for this page. */
   function fold(name, label, count, body, startsOpen) {
