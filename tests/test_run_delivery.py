@@ -10999,6 +10999,10 @@ class RunDeliveryPlanTests(unittest.TestCase):
         journal = [entry("record.started", base={"ref": "x", "head": draft}), *endorsed[:2], entry("story.approved"), endorsed[2]]
         self.assertTrue(tool.approved_plan(c, journal).endswith("Endorsed last.\n"))
         self.assertNotIn("Endorsed", tool.approved_plan(c, [journal[0], *journal[3:]]))
+        # A tracker with no refine move journals no story.approved: there the first assignment is where the work began.
+        assigned = entry("lane.assigned")
+        self.assertTrue(tool.approved_plan(c, [journal[0], *endorsed[:2], assigned, endorsed[2]]).endswith("Endorsed last.\n"))
+        self.assertNotIn("Endorsed", tool.approved_plan(c, [journal[0], assigned, *endorsed]))
         handoffs = "## Approval handoffs\n\n- You accept decision 4 or 6 (program decision 9), and decisions 2 to 5.\n- Decision 11.\n"
         self.assertEqual(tool.kept_decisions(handoffs), [4, 11])
 

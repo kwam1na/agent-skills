@@ -5760,7 +5760,7 @@
       }
       // A number in words the plan no longer holds may name another decision now, so it is no link.
       var body = planWords(el("div", "pd-body"), decision.reworded ? decision.said : decision.body, decision.reworded || decision.gone ? linked : words);
-      if (decision.reworded) { planWords(add(body, el("p", "dc-note", "The plan has been reworded since the delivery started. It now says:")), decision.own, words); }
+      if (decision.reworded) { planWords(add(body, el("p", "dc-note", "The plan has been reworded since the delivery started." + (decision.own.length ? " It now says:" : ""))), decision.own, words); }
       notes.forEach(function (note) { body.appendChild(worded("p", "dc-note", note)); });
       calls.forEach(function (call) { body.appendChild(callNode(doc, call, decision, decided.took)); });
       var fold = el("details", "pd-fold");

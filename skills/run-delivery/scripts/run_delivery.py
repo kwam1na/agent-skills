@@ -16265,7 +16265,7 @@ def approved_plan(c, journal: list[dict]) -> str | None:
             head = data["base"].get("head") if isinstance(data.get("base"), dict) else None
         elif entry.get("kind") == "plan.endorsed":
             head = data.get("commit")  # a record opened to plan starts at a draft, whose words nobody approved
-        elif entry.get("kind") == "story.approved":
+        elif entry.get("kind") in ("story.approved", "lane.assigned"):
             break  # the work has begun, so nothing after it is the plan as approved
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
         return None

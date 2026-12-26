@@ -189,6 +189,10 @@ test("a decision whose earlier words were left out of a large plan is still rewo
   const [{ app }] = await openPage(pageWithRuns(document, {}, { config: CONFIG, planBlock: { plan, clipped: { changes: 0, texts: 2 } } }), { now: NOW, store: false });
   expect(texts(app, "#plan .dc-label")).toEqual(["Plan says now", "Why", "Why"]);
   expect(app.querySelector("#plan-decision-6 .pd-mark").textContent).toBe("Reworded since the start");
+  // With today's words left out as well, it promises none.
+  const bare = { plan: { ...plan, decisions: [{ ...DECISIONS[2], said: [], body: [] }] }, clipped: { changes: 0, texts: 2 } };
+  const [both] = await openPage(pageWithRuns(document, {}, { config: CONFIG, planBlock: bare }), { now: NOW, store: false });
+  expect(texts(both.app, "#plan-decision-6 .pd-body > p")).toEqual(["The plan has been reworded since the delivery started."]);
 });
 
 test("a plan still under review shows no calls and nothing changed, since nobody approved it", async () => {
