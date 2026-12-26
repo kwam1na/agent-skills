@@ -12,7 +12,7 @@ status: draft
 
 ## Goal
 
-The full suite passes in 3,000s on Olorin with nothing else running, under a budget of 3,300s, and a story's hand-off
+The full suite passes in 3,000s on Olorin with nothing else running, under a budget of 3,300s, and a story's acceptance
 shows what it adds. No assertion is lost without a line saying where it went. This is epic 6 of the delivery-cost program
 (`docs/plans/delivery-cost/plan.md`) and answers epic V26-4302.
 
