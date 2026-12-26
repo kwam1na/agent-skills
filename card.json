@@ -4,12 +4,17 @@
   "plan": "docs/plans/delivery-cost/less-work.md",
   "program": "docs/plans/delivery-cost/plan.md",
   "slug": "delivery-cost-less-work",
-  "phase": "running",
+  "phase": "closed",
   "page": "https://deliveries.v26technologies.com/d/3c291ff4ff27b9b4e8db97d201004150584662fe23642380746f3f9ce2095606",
-  "at": "2026-12-26T14:21:54.580951Z",
+  "at": "2026-12-26T22:12:22.698924Z",
   "stops": [
-    0,
+    4,
     4
   ],
-  "integration": "integrate/less-work"
+  "integration": "integrate/less-work",
+  "closedAt": "2026-12-26T22:10:24.880373Z",
+  "finishMet": true,
+  "archive": {
+    "locator": "1b2fbc0917ba1eb5"
+  }
 }
