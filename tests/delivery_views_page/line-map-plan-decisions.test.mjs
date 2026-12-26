@@ -186,21 +186,12 @@ test("open all counts a decision that started open, and what the reader shuts st
   expect(openOnes(after.app)).toEqual(["4"]);
 });
 
-test("a call's link shows its entry in the story, past a depth or filter that hides it", async () => {
+test("a call's link shows its entry in the story, past a filter that hides it", async () => {
   const { document, plan } = delivery([...CALLS, { id: 7, at: minute(80), kind: "base.repaired", lane: null, subject: null, data: { source: "lead", head: "a".repeat(40) } }]);
   const [, , gone] = await shown({ document, plan }, [{ click: '#happened [data-tab="landed"]' }, { click: "#plan-decision-6 .dc-story" }]);
   const beat = gone.app.querySelector('#happened [data-beat][tabindex="-1"]');
   expect(beat.textContent).toContain("Only this machine's archives were read.");
   expect(gone.app.querySelector('#happened [data-tab="all"]').getAttribute("aria-pressed")).toBe("true");
-});
-
-test("a call told inside a setback is shown at the depth that tells it", async () => {
-  const blocked = { id: 1, at: minute(5), kind: "blocker.recorded", lane: "lane-1", subject: "A", data: { text: "The other machine is offline." } };
-  const inside = { ...REPLAY, id: 2, subject: "A", because: [1] };
-  const [, headlines, gone] = await shown(delivery([blocked, inside]), [{ click: '#happened [data-depth="headline"]' }, { click: "#plan-decision-6 .dc-story" }]);
-  expect(texts(headlines.app, "#happened [data-beat]").some((words) => words.includes("Only this machine's archives"))).toBe(false);
-  expect(gone.app.querySelector('#happened [data-beat][tabindex="-1"]').textContent).toContain("Only this machine's archives were read.");
-  expect(gone.app.querySelector('#happened [data-depth="story"]').getAttribute("aria-pressed")).toBe("true");
 });
 
 test("a superseded story and finish line say so where they stand, with the day and the way to what changed", async () => {

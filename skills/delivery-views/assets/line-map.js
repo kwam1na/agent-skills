@@ -5280,12 +5280,8 @@
     link.setAttribute("aria-label", "Show this call in the story");
     link.addEventListener("click", function (event) {
       event.preventDefault();
-      var story = storyOf(shown);
-      // A depth or a filter that hides the entry gives way to the nearest one that shows it.
-      if (!beatShown(beat, storyDepth(story), "all")) {
-        depthPick.set(DEPTHS.map(function (depth) { return depth[0]; }).filter(function (depth) { return beatShown(beat, depth, "all"); })[0]);
-      }
-      if (!beatShown(beat, storyDepth(story), storyFilterNow())) { filterPick.set("all"); }
+      // The story tells a decision at every depth, so only the reader's filter can hide it, and then it gives way.
+      if (!beatShown(beat, storyDepth(storyOf(shown)), storyFilterNow())) { filterPick.set("all"); }
       page.redraw(function () { drawHappened(shown); }, "reader");
       var rows = Array.prototype.slice.call(parts.happened.querySelectorAll("[data-beat]"));
       var target = rows.filter(function (row) { return row.getAttribute("data-beat") === text(beat.id); })[0];
