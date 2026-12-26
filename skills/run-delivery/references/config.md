@@ -242,8 +242,10 @@ checks may need no file at all.
                                               // quiet once no check has started or ended for this long, or for twice
                                               // the usual time of the check in hand when that is longer, and never
                                               // while it waits for machine slots. An ended run counts as a move
-    "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
+    "deafSeconds": 120,                       // a live lead-wait sitting behind an entry it should have woken for
                                               // longer is its `listenerDeaf` item
+    "unreadWakeSeconds": 1800                 // a wake unread longer, whatever listens, is overdue at the
+                                              // operator's level, until `lead-wake` reads it
   },
   "program": {                                // optional: the program session's wait (program-wait)
     "cards": true,                            // write member cards though no program plan here claims the plan: set
@@ -967,6 +969,18 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
   next lane command. It never repeats journal, hand-off or tracker text.
 - **What doctor reports.** Besides refusing a bad `hooks`, it reports as `warn`, without refusing, a host settings file
   that lacks an entry the receipt records, and a `python3` on `PATH` below 3.11, which the installed command runs.
+
+### Which `lead-wait` a host uses
+
+The lead commands print the one-shot `lead-wait`, which every host can use. `--follow` keeps one process across wakes
+and helps only where the host passes a running command's lines to its session. It is refused on a host that sets
+`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, since nothing there tells the command how it was started.
+
+```text example
+On Claude Code, use the one-shot form: run the printed lead-wait as a background Bash command, read its wake with
+lead-wake, then start the lead-wait that names. A background Bash command reports only its end. Monitor passes each line
+on, but ends its command after at most 30 minutes.
+```
 
 ### The repository's git hooks
 
