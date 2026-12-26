@@ -987,8 +987,11 @@ class ProjectionTests(unittest.TestCase):
         doc['journal'].append({'id': 9003, 'at': '2026-10-30T12:00:00Z', 'kind': 'delivery.closed', 'lane': None, 'subject': None, 'data': {}})
         self.assertNotIn('machine', cut())
         # Work after the close reopens it, as the page and the watcher read it.
-        doc['journal'].append({'id': 9004, 'at': '2026-10-30T13:00:00Z', 'kind': 'lane.assigned', 'lane': 'lane-1', 'subject': None, 'data': {}})
-        self.assertIn('machine', cut())
+        for kind in ('lane.assigned', 'candidate.handed', 'check.started'):
+            doc['journal'].append({'id': 9004, 'at': '2026-10-30T13:00:00Z', 'kind': kind, 'lane': 'lane-1', 'subject': None, 'data': {}})
+            with self.subTest(kind):
+                self.assertIn('machine', cut())
+            doc['journal'].pop()
         program = ProgramProjectionTests().doc()
         fingerprints = set()
         for machine in (None, busy, {**busy, 'load': 2.3}, {**busy, 'load': 7}):

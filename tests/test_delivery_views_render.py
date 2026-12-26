@@ -1607,13 +1607,16 @@ class MachineBlockTests(unittest.TestCase):
                      ["worktree", "add", "-q", str(tree)]):
             subprocess.run(["git", "-C", str(root), *argv], check=True, capture_output=True)
         (tree / "deep").mkdir()
+        subprocess.run(["git", "-C", str(root), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tree), "kept"],
+                       check=True, capture_output=True)
         (self.root / "broken").mkdir()
         (self.root / "broken" / ".git").write_text("not a gitdir line", encoding="utf-8")
         identity = self.views._machine_module().repository_identity
-        said = [identity(folder) for folder in (state, tree, tree / "deep", self.root, self.root / "broken")]
-        self.assertEqual(said, [repository, repository, repository, None, None])
+        folders = (state, tree, tree / "deep", root / "kept", self.root, self.root / "broken")
+        said = [identity(folder) for folder in folders]
+        self.assertEqual(said, [repository, repository, repository, str(Path(repository) / "modules" / "kept"), None, None])
         with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process was started")):
-            self.assertEqual([render._repository(folder) for folder in (state, tree, tree / "deep", self.root, self.root / "broken")], said)
+            self.assertEqual([render._repository(folder) for folder in folders], said)
 
     def test_the_hub_s_block_is_one_reading_for_all_its_members_with_the_nearest_limits_a_live_wait_reports(self) -> None:
         one, repository = self.owned("one")

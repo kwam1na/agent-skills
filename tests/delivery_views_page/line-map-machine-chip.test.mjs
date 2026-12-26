@@ -108,6 +108,8 @@ test("opened, it says what the step needs, what holds the room and for how long,
   const held = await why(alone);
   expect([held.needs, held.holds]).toEqual(["It needs 2 slots, and one run has the whole machine to itself. Nothing is ahead of it.", ["Merge APP-25the whole machinefor 40m · usually 1h"]]);
   expect((await why(alone, { now: later(3 * 86400) })).needs).toBe("It needed 2 slots, and one run had the whole machine to itself. Nothing was ahead of it.");
+  // So is one ahead that needs all of it.
+  expect((await why(machine((block) => { block.waiting[0].exclusive = true; Object.assign(block.waiting[1], { ours: true, story: "APP-21" }); }))).ahead).toEqual(["Checks for APP-21the whole machinewaiting 26m"]);
   const idle = await why(machine((block) => { block.running = []; block.waiting = [{ ...block.waiting[0], ours: true, story: "APP-21" }]; }));
   expect([idle.needs, idle.holds, idle.heads]).toEqual(["It needs 2 slots, and 10 of the 10 are free. Nothing is ahead of it.", [], []]);
 });
