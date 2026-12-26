@@ -1891,8 +1891,8 @@ class StandingTextTests(unittest.TestCase):
             "With run-delivery, the wait a lead starts is `lead-wait`, which wraps this `wait`",
             "run_delivery.py --delivery <key> lead-wait [<wait arguments>]",
             "keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`, "
-            "`checkout`, `follow`, `pidStarted`, `parent`, `session` and `host`, rewritten through a temporary file every 60 seconds and "
-            "removed when it ends or is stopped",
+            "`checkout`, `follow`, `pidStarted`, `parent`, `session` and `host`, rewritten through a temporary file every 60 "
+            "seconds and removed when it ends or is stopped",
             "A lease is live while its pid is alive and its `updatedAt` is under 180 seconds old",
             "A listener whose starting process is gone, its pid ended or naming a process that started at another time, has "
             "nobody to tell: either form ends itself at its next check, and until then its lease counts as no listener",
