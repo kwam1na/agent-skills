@@ -405,6 +405,89 @@ class WriterGenerationTests(unittest.TestCase):
         self.assertEqual(changes.count("base-move"), 1)
 
 
+class SchemaReadTests(unittest.TestCase):
+    """The schema file is read again whenever its inode, modification time or size differs, never kept past a newer
+    file, and each caller gets its own copy."""
+
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp(prefix="schema-read-")).resolve()
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.path = self.directory / "schemas.json"
+        shutil.copyfile(SCHEMA_FILE, self.path)
+        patched = mock.patch.object(state_tool, "SCHEMA_FILE", self.path)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.reads = 0
+        real = state_tool._parse_schemas
+
+        def parse(data: bytes) -> dict:
+            self.reads += 1
+            return real(data)
+
+        counted = mock.patch.object(state_tool, "_parse_schemas", parse)
+        counted.start()
+        self.addCleanup(counted.stop)
+
+    def replacement(self, maximum: int) -> Path:
+        """The file with delivery-state/1's description changed, at the same size, written beside it."""
+        schemas = json.loads(self.path.read_text(encoding="utf-8"))
+        schemas["delivery-state/1"]["description"] = str(maximum)
+        text = json.dumps(schemas, indent=2) + "\n"
+        original = self.path.read_bytes()
+        # Padded so the size is the original's, and only the inode tells the files apart.
+        padding = len(original) - len(text.encode("utf-8"))
+        self.assertGreaterEqual(padding, 0)
+        schemas["delivery-state/1"]["description"] = str(maximum) + " " * padding
+        written = self.directory / f"schemas-{maximum}.json"
+        written.write_text(json.dumps(schemas, indent=2) + "\n", encoding="utf-8")
+        self.assertEqual(written.stat().st_size, len(original))
+        return written
+
+    def test_a_file_replaced_at_the_same_size_and_time_but_a_new_inode_is_read_again(self) -> None:
+        self.assertNotEqual(state_tool.load_schema("delivery-state/1")["description"].strip(), "7")
+        before = self.path.stat()
+        written = self.replacement(7)
+        os.utime(written, ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(written, self.path)
+        after = self.path.stat()
+        self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+        self.assertNotEqual(after.st_ino, before.st_ino)
+        self.assertEqual(state_tool.load_schema("delivery-state/1")["description"].strip(), "7")
+        self.assertEqual(self.reads, 2)
+        # Unchanged since, it is not read again.
+        state_tool.load_schema("delivery-state/1")
+        state_tool.load_schema("delivery-journal/2")
+        self.assertEqual(self.reads, 2)
+
+    def test_a_file_replaced_while_it_is_read_is_read_again_next_time(self) -> None:
+        written = self.replacement(8)
+        # The counting parse setUp put in place.
+        real = state_tool._parse_schemas
+        replaced: list[bool] = []
+
+        def parse(data: bytes) -> dict:
+            if not replaced:
+                # Replaced after the key was taken and the bytes read, before the read returns.
+                replaced.append(True)
+                os.replace(written, self.path)
+            return real(data)
+
+        with mock.patch.object(state_tool, "_parse_schemas", parse):
+            self.assertNotEqual(state_tool.load_schema("delivery-state/1")["description"].strip(), "8")
+            self.assertEqual(state_tool.load_schema("delivery-state/1")["description"].strip(), "8")
+        self.assertEqual(self.reads, 2)
+
+    def test_a_caller_that_changes_its_copy_leaves_the_next_callers_untouched(self) -> None:
+        first = state_tool.load_schema("delivery-state/1")
+        description = first["description"]
+        first["description"] = "changed"
+        first["properties"]["meta"]["required"].append("changed")
+        second = state_tool.load_schema("delivery-state/1")
+        self.assertEqual(second["description"], description)
+        self.assertNotIn("changed", second["properties"]["meta"]["required"])
+        self.assertEqual(self.reads, 1)
+
+
 class StateToolTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

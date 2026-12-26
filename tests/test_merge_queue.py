@@ -14098,23 +14098,34 @@ class OwnLaneWaitingOnAnotherStoryTests(MergeQueueTestCase):
 
 
 class RunReadsTests(MergeQueueTestCase):
-    """What one candidate's queue run reads: its git calls, its loads with the git calls each made, its full workRoot
-    guards, and its schema loads."""
+    """A queue run reads what can't change within it once: the full workRoot guard, the top level, the binding at each
+    base commit, each branch name's validity and the schema file by its key. It checks the work folder again before
+    each delete, and a step's load reuses prepared's only while nothing lies between them."""
 
     keep_adopters = True
+    # One candidate's run at the base, as the characterization recorded it: git calls, loads (each of 9 git calls), full
+    # guards, and schema loads, each of which read and checked the schema file.
+    BASE = {"git": 144, "load": 6, "guard": 6, "schema": 195}
 
     def counted(self, adopter: Adopter, *subjects: str, **options: object) -> tuple[list, dict, list[int]]:
-        counts = {"git": 0, "load": 0, "guard": 0, "schema": 0}
+        """Run the queue, counting its git calls, its loads with the git calls each made, its full guards and the
+        schema file's reads."""
+        counts = {"git": 0, "load": 0, "guard": 0, "schema": 0, "bindingShows": 0}
         per_load: list[int] = []
-        loading: list[bool] = []
         real_git, real_load, real_guard = queue.Runner.git, queue.Runner.load, queue.Runner.guard_work_root
-        real_schema = state_tool.load_schema
+        real_parse = state_tool._parse_schemas
 
         def git(runner, *args, **kwargs):
             counts["git"] += 1
-            if loading:
+            if per_load and loading:
                 per_load[-1] += 1
+            # The binding read at a commit; the slot and the turn's claim read it by ref, before the base is fetched.
+            if args[:1] == ("show",) and any(re.fullmatch(rf"[0-9a-f]{{40}}:{re.escape(queue.BINDING_PATH)}", str(arg))
+                                              for arg in args):
+                counts["bindingShows"] += 1
             return real_git(runner, *args, **kwargs)
+
+        loading: list[bool] = []
 
         def load(runner):
             counts["load"] += 1
@@ -14129,26 +14140,230 @@ class RunReadsTests(MergeQueueTestCase):
             counts["guard"] += 1
             return real_guard(runner)
 
-        def schema(name):
-            # Each load reads and checks the schema file.
+        def parse(data):
             counts["schema"] += 1
-            return real_schema(name)
+            return real_parse(data)
 
+        # The schema file is read afresh for this run, as a new process would.
+        state_tool._SCHEMAS.clear()
         with mock.patch.object(queue.Runner, "git", git), mock.patch.object(queue.Runner, "load", load), \
                 mock.patch.object(queue.Runner, "guard_work_root", guard), \
-                mock.patch.object(state_tool, "load_schema", schema), mock.patch.object(queue, "load_schema", schema):
+                mock.patch.object(state_tool, "_parse_schemas", parse):
             results = self.run_queue(adopter, *subjects, **options)
         return results, counts, per_load
 
-    def test_one_candidates_run_as_the_base_reads_it(self) -> None:
+    def assertMerged(self, results: list) -> None:
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+
+    def test_one_candidates_run_guards_once_reads_the_schema_once_and_makes_fewer_git_calls(self) -> None:
         adopter = self.adopter()
         self.candidate(adopter)
         results, counts, per_load = self.counted(adopter, "feature")
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        # Characterization: every load fetches, reads the binding and guards workRoot in full, prepared's and its
-        # step's alike, and every state or journal read loads the schema file again.
-        self.assertEqual(counts, {"git": 144, "load": 6, "guard": 6, "schema": 195})
-        self.assertEqual(per_load, [9] * 6)
+        self.assertMerged(results)
+        # Recorded at the head: each falls below the base's, and the step's own loads make no git call.
+        self.assertEqual({key: counts[key] for key in self.BASE}, {"git": 97, "load": 6, "guard": 1, "schema": 1})
+        for key in ("git", "guard", "schema"):
+            self.assertLess(counts[key], self.BASE[key], key)
+        self.assertEqual(counts["bindingShows"], 1, "one base commit, so its binding is read once")
+        # prepared's load, then its step's: sync, check and merge each take prepared's with no git call.
+        self.assertEqual(len(per_load), 6)
+        self.assertEqual(per_load[1::2], [0, 0, 0], per_load)
+        self.assertTrue(all(calls > 0 for calls in per_load[0::2]), per_load)
+
+    def once(self, act: Callable[[], None]) -> Callable[[object, str], None]:
+        """A seam that acts the first time it runs and never again."""
+        done: list[bool] = []
+
+        def seam(runner, subject) -> None:
+            if not done:
+                done.append(True)
+                act()
+
+        return seam
+
+    def foreign_checkout(self, adopter: Adopter) -> Path:
+        path = adopter.work / "planted"
+        run("worktree", "add", "--quiet", "--detach", str(path), cwd=adopter.operator)
+        return path
+
+    def precious_folder(self, adopter: Adopter) -> Path:
+        folder = adopter.root / "precious"
+        folder.mkdir(exist_ok=True)
+        (folder / "keep.txt").write_text("the operator's own file\n")
+        return folder
+
+    def assertRefusedFor(self, results: list, rule: str) -> None:
+        document = self.assertStopped(results, "binding_invalid")
+        self.assertEqual(document["outcome"], "refused")
+        self.assertIn(rule, document["stop"]["detail"])
+
+    def test_a_checkout_or_link_planted_after_the_guard_is_refused_before_start_deletes(self) -> None:
+        for planted in ("checkout", "link"):
+            with self.subTest(planted):
+                adopter = self.adopter()
+                self.candidate(adopter)
+                # An earlier, killed run's folder, which start() would delete.
+                leftover = adopter.work / "checkouts" / "leftover.txt"
+                leftover.parent.mkdir(parents=True)
+                leftover.write_text("left by a killed run\n")
+                precious = self.precious_folder(adopter)
+                real_guard = queue.Runner.guard_work_root
+
+                def guard(runner) -> None:
+                    real_guard(runner)
+                    if planted == "checkout":
+                        self.foreign_checkout(adopter)
+                    else:
+                        shutil.rmtree(adopter.work / "checkouts")
+                        (adopter.work / "checkouts").symlink_to(precious, target_is_directory=True)
+
+                with mock.patch.object(queue.Runner, "guard_work_root", guard):
+                    results = self.run_queue(adopter, "feature")
+                self.assertRefusedFor(results, "checkout of the repository" if planted == "checkout" else "symlink")
+                self.assertTrue((precious / "keep.txt").exists())
+                if planted == "checkout":
+                    self.assertTrue(leftover.exists(), "start() deleted nothing")
+
+    def test_a_checkout_or_link_planted_after_the_guard_is_refused_before_the_hooks_folder_is_emptied(self) -> None:
+        for planted in ("checkout", "link"):
+            with self.subTest(planted):
+                adopter = self.adopter()
+                self.candidate(adopter)
+                precious = self.precious_folder(adopter)
+                hooks = adopter.work / "empty-hooks"
+                leftover = hooks / "pre-commit"
+
+                def plant() -> None:
+                    # After sync's start(): the check step's load is the next to empty the hooks folder.
+                    if planted == "checkout":
+                        leftover.write_text("a hook a killed run left\n")
+                        self.foreign_checkout(adopter)
+                    else:
+                        shutil.rmtree(hooks)
+                        hooks.symlink_to(precious, target_is_directory=True)
+
+                results = self.run_queue(adopter, "feature", seams={"after_start": self.once(plant)})
+                self.assertRefusedFor(results, "checkout of the repository" if planted == "checkout" else "symlink")
+                self.assertEqual(results[-1].document()["subcommand"], "check")
+                self.assertTrue((precious / "keep.txt").exists())
+                if planted == "checkout":
+                    self.assertTrue(leftover.exists(), "the hooks folder was not emptied")
+
+    def test_a_base_whose_binding_names_a_refused_work_root_is_refused_before_start_deletes(self) -> None:
+        for work_root, rule in (("tools", "tracked"), (".unignored", "must be ignored")):
+            with self.subTest(work_root):
+                adopter = self.adopter()
+                self.candidate(adopter)
+                kept = adopter.operator / work_root / "checkouts" / "precious.txt"
+
+                def move() -> None:
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    kept.write_text("the operator's own file\n")
+                    adopter.advance_base({queue.BINDING_PATH: json.dumps({**adopter.binding, "workRoot": work_root},
+                                                                         indent=2) + "\n"})
+
+                results, counts, _ = self.counted(adopter, "feature", seams={"after_start": self.once(move)})
+                self.assertRefusedFor(results, rule)
+                self.assertTrue(kept.exists())
+                self.assertEqual(counts["guard"], 2, "the new workRoot was guarded in full")
+
+    def test_a_base_moved_during_start_is_caught_by_the_next_step_and_synced_again_without_another_guard(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        moved: list[str] = []
+        move = self.once(lambda: moved.append(adopter.advance_base({"src/other.txt": "other\n"})))
+        results, counts, _ = self.counted(adopter, "feature", seams={"after_start": move})
+        self.assertMerged(results)
+        outcomes = [(result.document()["subcommand"], result.document()["outcome"]) for result in results]
+        # sync took prepared's load, from before the move, as a move during the step would leave it: the check refused
+        # the stale base, and the candidate synced again on the moved one.
+        self.assertEqual(outcomes, [("sync", "synced"), ("check", "stopped"),
+                                    ("sync", "synced"), ("check", "checked"), ("merge", "merged")])
+        self.assertEqual(results[1].document()["stop"]["reason"], "base_moved")
+        self.assertEqual(results[2].document()["baseHead"], moved[0])
+        self.assertEqual(counts["guard"], 1, "the same workRoot at a new base is not guarded again")
+        self.assertEqual(counts["bindingShows"], 2, "one read for each base commit")
+
+    def test_a_record_write_between_prepared_and_its_step_makes_the_step_load_again(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        write = self.once(lambda: adopter.lead_set("feature", title="Retitled while the queue ran"))
+        results, _, per_load = self.counted(adopter, "feature", seams={"after_start": write})
+        self.assertMerged(results)
+        # sync's own load fetched again; check's and merge's took prepared's.
+        self.assertGreater(per_load[1], 0, per_load)
+        self.assertEqual(per_load[3::2], [0, 0], per_load)
+
+    def test_a_release_sees_a_base_moved_during_start_and_releases_the_landed_commit(self) -> None:
+        adopter = self.adopter()
+        # The commit that lands during start(), made first so the release can name it.
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        run("checkout", "--quiet", "-B", "landing", "origin/main", cwd=adopter.lane)
+        adopter.write(adopter.lane, "src/other.txt", "other\n")
+        run("add", "--all", cwd=adopter.lane)
+        run("commit", "--quiet", "-m", "lands during start", cwd=adopter.lane)
+        landed = run("rev-parse", "HEAD", cwd=adopter.lane)
+        land = self.once(lambda: run("push", "--quiet", "origin", "landing:main", cwd=adopter.lane))
+        runner = adopter.runner(seams={"after_start": land})
+        document = runner.run_command("release", [landed], "operator")[0].document()
+        # A release taking prepared's load would hold the base from before the push, and refuse the landed commit.
+        self.assertEqual(document["outcome"], "released", document["stop"])
+        self.assertEqual(document["baseHead"], landed)
+
+    def test_a_lanes_hand_off_during_serves_wait_is_seen_by_the_next_read(self) -> None:
+        adopter = self.adopter()
+        polls: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            polls.append(seconds)
+            if len(polls) == 1:
+                self.candidate(adopter)
+            elif adopter.item("feature")["stage"] == "merged":
+                raise StopServing
+
+        with self.assertRaises(StopServing):
+            queue.serve(adopter.operator, adopter.state, remote="origin", base="main", poll=0, sleep=sleep)
+        self.assertEqual(adopter.item("feature")["stage"], "merged")
+
+    def test_a_binding_is_read_once_per_commit_and_each_caller_gets_its_own_copy(self) -> None:
+        adopter = self.adopter()
+        runner = adopter.runner()
+        self.addCleanup(shutil.rmtree, runner._bootstrap_hooks, True)
+        head = runner.fetch("main", "base")
+        shows: list[tuple] = []
+        real_git = queue.Runner.git
+
+        def git(this, *args, **kwargs):
+            if args[:1] == ("show",):
+                shows.append(args)
+            return real_git(this, *args, **kwargs)
+
+        with mock.patch.object(queue.Runner, "git", git):
+            first = runner.read_binding(head)
+            first["workRoot"] = "elsewhere"
+            first["prepare"].append(["changed"])
+            second = runner.read_binding(head)
+        self.assertEqual(len(shows), 1, shows)
+        self.assertEqual(second["workRoot"], str(adopter.work))
+        self.assertEqual(second["prepare"], [])
+
+    def test_a_schema_file_replaced_mid_run_is_read_again(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        schemas = self.directory / "schemas.json"
+        shutil.copyfile(queue.delivery_state.SCHEMA_FILE, schemas)
+
+        def replace() -> None:
+            text = json.loads(schemas.read_text(encoding="utf-8"))
+            text["unused/1"] = {"type": "object"}
+            replacement = self.directory / "schemas.new"
+            replacement.write_text(json.dumps(text, indent=2) + "\n", encoding="utf-8")
+            os.replace(replacement, schemas)
+
+        with mock.patch.object(state_tool, "SCHEMA_FILE", schemas):
+            results, counts, _ = self.counted(adopter, "feature", seams={"after_start": self.once(replace)})
+        self.assertMerged(results)
+        self.assertEqual(counts["schema"], 2, "read once, and once more after the replace")
 
 
 class ConditionalIntegrationTests(unittest.TestCase):
