@@ -298,6 +298,45 @@ class PlanContractTests(unittest.TestCase):
                     views.validate_plan(candidate)
                 self.assertTrue(list(validator.iter_errors(candidate)), name)
 
+    def test_the_plans_decisions_and_superseded_parts_are_optional_and_their_shape_is_held(self) -> None:
+        import jsonschema
+
+        validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
+        decisions = [{"n": 1, "head": "What counts as code"},
+                     {"n": 7, "head": "The halving", "body": ["At least halved.", {"items": ["Or you accept it."]}], "kept": True}]
+        superseded = [{"heading": "Sensors"}, {"heading": "Approval handoffs", "text": "You decide these.", "decisions": [7]}]
+        held = {**plan(), "decisions": decisions, "superseded": superseded}
+        full = {**plan(), "decisions": [{"n": n, "head": "h" * 600} for n in range(1, 101)],
+                "superseded": [{"heading": f"H{n}", "text": "t" * 600} for n in range(100)]}
+        for document in (held, full, {**plan(), "decisions": [], "superseded": []}):
+            self.assertEqual(views.validate_plan(copy.deepcopy(document)), document)
+            self.assertEqual(list(validator.iter_errors(document)), [])
+        one, part = decisions[0], superseded[1]
+        # Each refusal, and whether the schema can say it too: that a number or heading comes once is the validator's.
+        refused = {
+            "decisions[0].n: must be a whole number from 1": ({"decisions": [{**one, "n": 0}]}, True),
+            "decisions[0].n: must be a whole number from 1 ": ({"decisions": [{**one, "n": True}]}, True),
+            "decisions[0].n: is required": ({"decisions": [{"head": "h"}]}, True),
+            "decisions[0].head: is required": ({"decisions": [{"n": 1}]}, True),
+            "decisions[1].n: repeats a decision's number": ({"decisions": [one, one]}, False),
+            "decisions[0]: holds an unknown key": ({"decisions": [{**one, SECRET: 1}]}, True),
+            "decisions[0].kept: must be true or false": ({"decisions": [{**one, "kept": "yes"}]}, True),
+            "decisions[0].body: must hold at least one block": ({"decisions": [{**one, "body": []}]}, True),
+            "decisions: holds 101 entries, over the cap of 100": (
+                {"decisions": [{"n": n, "head": "h"} for n in range(1, 102)]}, True),
+            "superseded[0].heading: is required": ({"superseded": [{"text": "t"}]}, True),
+            "superseded[1].heading: repeats a heading": ({"superseded": [part, {"heading": part["heading"]}]}, False),
+            "superseded[0].text: holds 601 characters, over the cap of 600": ({"superseded": [{**part, "text": "t" * 601}]}, True),
+            "superseded[0].decisions[1]: repeats a decision's number": ({"superseded": [{**part, "decisions": [7, 7]}]}, True),
+            "superseded[0].decisions[0]: must be a whole number from 1": ({"superseded": [{**part, "decisions": ["7"]}]}, True),
+            "superseded[0]: holds an unknown key": ({"superseded": [{**part, SECRET: 1}]}, True),
+        }
+        for message, (members, said) in refused.items():
+            with self.subTest(message=message):
+                document = {**plan(), **members}
+                self.assertEqual(refusal(document), message.strip())
+                self.assertEqual(bool(list(validator.iter_errors(document))), said)
+
     def test_the_schema_names_the_validators_fields(self) -> None:
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
         self.assertEqual(schema["$id"], "https://agent-skills.dev/schemas/delivery-plan/1")
@@ -866,7 +905,8 @@ class PlanPreviewContractTests(unittest.TestCase):
         plain, headed = member["properties"]["decisions"]["items"]["oneOf"]
         self.assertEqual(plain["maxLength"], views.PLAN_TEXT)
         self.assertEqual(headed["properties"]["head"]["maxLength"], views.PLAN_TEXT)
-        body = headed["properties"]["body"]
+        self.assertEqual(headed["properties"]["body"], {"$ref": "#/$defs/decisionBody"})
+        body = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["decisionBody"]
         self.assertEqual((body["minItems"], body["maxItems"]), (1, views.PLAN_DECISION_BLOCKS))
         paragraph, bullets = body["items"]["oneOf"]
         self.assertEqual(paragraph["maxLength"], views.PLAN_TEXT)

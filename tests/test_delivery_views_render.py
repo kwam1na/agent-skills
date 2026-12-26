@@ -987,6 +987,16 @@ class PlanRenderTests(unittest.TestCase):
             self.assertEqual({k: change[k] for k in ("why", "title", "source", "ref", "before", "after")},
                              {"why": "", "title": "", "source": "", "ref": "", "before": "", "after": ""})
         self.assertEqual(embedded["clipped"], {"changes": len(clipped), "texts": 0})
+        # What a superseded part said goes before a decision's reasons, and a decision keeps its number and headline.
+        plan = plan_document(changes=1, text="t")
+        plan["decisions"] = [{"n": 1, "head": "The halving", "body": ["b" * 600, {"items": ["i" * 600]}], "kept": True}]
+        plan["superseded"] = [{"heading": "Sensors", "text": "s" * 600}]
+        whole = len(render.embed({"plan": plan}).encode("utf-8"))
+        first = render.plan_block(plan, share=whole - 500)["plan"]
+        self.assertEqual((first["superseded"], first["decisions"]), ([{"heading": "Sensors", "text": ""}], plan["decisions"]))
+        both = render.plan_block(plan, share=whole - 1000)
+        self.assertEqual(both["plan"]["decisions"], [{"n": 1, "head": "The halving", "body": [], "kept": True}])
+        self.assertEqual(both["clipped"], {"changes": 1, "texts": 2})
         # Whatever the text length, the block fits its share or says it doesn't.
         for length in (373, 401, 450, 520, 600):
             for changes in (300, 420, 500):

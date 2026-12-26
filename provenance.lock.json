@@ -218,7 +218,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "475bf1f5f8a55756f6993f7402a656597799fa7fb97efb2c39d5d34a23cdb025"
+          "sha256": "f7c07e6e4dea6287a632b68f91ed73348c641250be95d114ae27c1456bcda430"
         },
         {
           "path": "skills/delivery-views/assets/decisions.css",
@@ -306,7 +306,7 @@
         },
         {
           "path": "skills/delivery-views/references/delivery-plan.schema.json",
-          "sha256": "c1ce76fc0fbcebaa15f7177bc32a1134deaebfb7f519995146e8660fa78a1268"
+          "sha256": "bd6ff80b939eac657ff9ad09a080a3c61cbb7242387edfabaffe2ae4b7a83556"
         },
         {
           "path": "skills/delivery-views/references/hosted-program-snapshot.schema.json",
@@ -350,7 +350,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "4249538b9258fd177782c9eb07cb8b1a2d46415be2cb57063413bcd668c87e6d"
+          "sha256": "1ead51fd5b40b9864728fb188ec10b2c935744ad87a2f7bb5ec8bcb92ca18a62"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
@@ -362,7 +362,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
-          "sha256": "fc35da4a46a0f54d01fe71f71acbd6c859898474a1660cb47000c9cd937472a3"
+          "sha256": "a80965233d3a5f0130f7ad00ffbe581f473113d3da224171fa1fa72d77e8bef9"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -622,7 +622,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "71af90d0f4a2bf614931a5d0cf9f283861957eeea58db33a7dd96550e6a08397"
+          "sha256": "3d88a6f44380a6530719d065142c22e6481e94d7a90015ccbde56bd4a56ec283"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",

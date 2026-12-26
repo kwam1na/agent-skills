@@ -764,7 +764,8 @@ PLAN_DECISION_BLOCKS, PLAN_DECISION_ITEMS = 20, 20
 PLAN_RECORD_KINDS = ("handed", "merged", "review")
 PLAN_CHANGE_KINDS = ("added", "removed", "relaxed", "changed", "finish")
 PLAN_KEYS = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
-             "changes", "evidence", "approvals", "outOfScope", "planReview", "closeOut", "preview")
+             "changes", "evidence", "approvals", "outOfScope", "decisions", "superseded", "planReview", "closeOut",
+             "preview")
 PLAN_REQUIRED = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish", "approved",
                  "changes", "evidence")
 PLAN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -807,6 +808,11 @@ def _plan_decision(value: object, where: str) -> None:
     if not isinstance(value, dict):
         raise ConfigError(f"{where}: must be text or an object")
     _plan_object(value, where, {"head", "body"}, {"head"})
+    _plan_decision_words(value, where)
+
+
+def _plan_decision_words(value: dict, where: str) -> None:
+    """A headed decision's headline, and its paragraphs and lists when it has any."""
     _text(value["head"], f"{where}.head", PLAN_TEXT)
     if "body" not in value:
         return
@@ -824,6 +830,15 @@ def _plan_decision(value: object, where: str) -> None:
             raise ConfigError(f"{at}.items: must hold at least one item")
         for k, item in enumerate(items):
             _text(item, f"{at}.items[{k}]", PLAN_TEXT)
+
+
+def _plan_number(value: object, where: str, seen: set[int]) -> None:
+    """A plan decision's number, named once in its list."""
+    if type(value) is not int or value < 1:
+        raise ConfigError(f"{where}: must be a whole number from 1")
+    if value in seen:
+        raise ConfigError(f"{where}: repeats a decision's number")
+    seen.add(value)
 
 
 def _bounded(value: object, where: str, cap: int) -> list:
@@ -1146,6 +1161,26 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
                 named.add(story)
     for i, text in enumerate(_bounded(plan.get("outOfScope", []), "outOfScope", PLAN_LIST)):
         _text(text, f"outOfScope[{i}]", PLAN_TEXT)
+    numbers: set[int] = set()
+    for i, decision in enumerate(_bounded(plan.get("decisions", []), "decisions", PLAN_LIST)):
+        at = f"decisions[{i}]"
+        _plan_object(decision, at, {"n", "head", "body", "kept"}, {"n", "head"})
+        _plan_number(decision["n"], f"{at}.n", numbers)
+        _plan_decision_words(decision, at)
+        if "kept" in decision and not isinstance(decision["kept"], bool):
+            raise ConfigError(f"{at}.kept: must be true or false")
+    headings: set[str] = set()
+    for i, part in enumerate(_bounded(plan.get("superseded", []), "superseded", PLAN_LIST)):
+        at = f"superseded[{i}]"
+        _plan_object(part, at, {"heading", "text", "decisions"}, {"heading"})
+        if _text(part["heading"], f"{at}.heading", PLAN_TEXT) in headings:
+            raise ConfigError(f"{at}.heading: repeats a heading")
+        headings.add(part["heading"])
+        if "text" in part:
+            _text(part["text"], f"{at}.text", PLAN_TEXT)
+        held: set[int] = set()
+        for j, number in enumerate(_bounded(part.get("decisions", []), f"{at}.decisions", PLAN_LIST)):
+            _plan_number(number, f"{at}.decisions[{j}]", held)
     if "planReview" in plan:
         _plan_review(plan["planReview"])
     if "closeOut" in plan:
