@@ -9614,6 +9614,134 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         # A supervisor that stops serving writes no record back: not even the word that it isn't running.
         self.assertTrue(json.loads(needs.read_text()).get("running"), "it wrote its record back as it stopped")
 
+    # Imported once in the supervisor, by a pass's last step (the card), so it raises in the middle of the first
+    # pass: having removed what REMOVES names first, the install it runs from or its record's state file. lead-init
+    # imports it too, before it starts the supervisor, and is left alone; there it stands in for nothing.
+    PASS_RAISES = """\
+import os, shutil, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    if REMOVES == "install":
+        shutil.rmtree(Path(__file__).resolve().parents[3])
+    elif REMOVES:
+        os.unlink(REMOVES)
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def raising_pass(self, removes: str | None) -> tuple[Fixture, dict, Path, Path, str]:
+        """A supervisor of its own install whose first pass raises in its last step, having first removed that
+        install ("install"), its record's state file ("record") or nothing (None): the case, its lock as recorded,
+        the install, the planted module and what it replaced."""
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        original = planted.read_text()
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        target = str(fx.tmp / "record/state.json") if removes == "record" else removes
+        planted.write_text(f"REMOVES = {target!r}\n" + self.PASS_RAISES)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertIn("the pass raised mid-way", self.supervisor_log(fx))
+        return fx, recorded, generation, planted, original
+
+    def test_a_pass_that_raises_once_its_install_is_removed_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against a supervisor whose pass raised because its install went under it, before lose() saw the
+        # loss: its view, which no supervisor can adopt from a removed install, outlived it.
+        fx, recorded, generation, _, _ = self.raising_pass("install")
+        self.assertFalse(generation.exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        # Stopped and reaped before the supervisor exits, so it is gone at once.
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its install", self.supervisor_log(fx))
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    def test_a_pass_that_raises_with_its_install_present_leaves_the_view_for_the_next_supervisor(self) -> None:
+        # Guards against stopping a view on any raised pass: with its record and install still there, the next
+        # supervisor adopts it, as after any crash.
+        fx, recorded, generation, planted, original = self.raising_pass(None)
+        view = next(child["pid"] for child in recorded["children"] if child["name"] == "live")
+        self.assertTrue(alive(view), "a pass that raised with its install present stopped the view")
+        self.assertNotIn("supervisor: stopping:", self.supervisor_log(fx))
+        planted.write_text(original)
+        code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
+        self.assertEqual(code, 0, out)
+        resumed = lock_of(fx)
+        self.addCleanup(stop_pids, [f"{resumed['pid']} recorded"])
+        self.addCleanup(stop_and_wait, fx)
+        self.assertNotEqual(resumed["pid"], recorded["pid"])
+        supervisor_log_with(fx, f"adopted the live view (pid {view})")
+
+    def test_a_pass_that_raises_once_its_record_is_removed_still_stops_the_view(self) -> None:
+        # Guards against the same orphan when the record goes under a raising pass: no supervisor can adopt a view
+        # whose record is gone, so it is stopped too.
+        fx, recorded, generation, _, _ = self.raising_pass("record")
+        self.assertTrue(generation.exists())
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        view = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertEqual(len(view), 1, recorded)
+        self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+
+    # Read by a pass's card step, which takes a ValueError as no program here, so the pass returns as it should,
+    # having asked the supervisor to stop. A release is applied under it once that pass is over, as its stop begins:
+    # `.agent-skills/current` moved to another generation and the receipt naming that one, as the lifecycle does.
+    STOP_AND_MOVE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def applied_as_it_stops(self):
+        for path in RECEIPTS:
+            Path(path).write_text(MOVED)
+        swap = Path(POINTER + ".next")
+        swap.symlink_to(APPLIED)
+        os.replace(swap, POINTER)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = applied_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
+        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
+        # a release applied as it stopped and start again on it, undoing the stop.
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        name = "f" * 64
+        applied = install / "generations" / name
+        shutil.copytree(self.generation, applied, symlinks=True)
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        receipt = json.loads((fx.main / ".agent-skills/active.json").read_text())
+        moved = {**receipt, "generation": name, "previous": {key: receipt[key] for key in ("files", "generation",
+                                                                                          "release")}}
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        planted.write_text(f"STOP = {str(fx.tmp / 'flow-log/FX-1.supervisor.stop')!r}\n"
+                           f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
+                           f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
+                           f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
+                           f"APPLIED = {str(applied)!r}\n" + self.STOP_AND_MOVE)
+        recorded = self.started(fx)
+        # A supervisor started again on the applied generation keeps its pid: it execs.
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertNotIn("now resolves to", log)
+        self.assertNotIn("supervisor: stopping:", log)
+        # Stopped as asked, and no supervisor took the lock after it.
+        status = json.loads((fx.tmp / "record/supervisor.json").read_text())
+        self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
+        self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
+
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)

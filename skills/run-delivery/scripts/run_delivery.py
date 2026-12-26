@@ -26612,6 +26612,14 @@ class Supervisor:
                 self.awake.terminate()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.awake.wait(timeout=5)
+            # A pass that raised because its record or install went under it never reached lose(): its view, which
+            # no supervisor can adopt once either is gone, is stopped below, and nothing is written back. A pass that
+            # raised with both still there leaves the view for the next supervisor to adopt, as a crash does. Never
+            # on a stop that was asked, whose loop ended as it should: a release applied meanwhile mustn't start it
+            # again.
+            if self.lost is None and not closed and stopped_by is None:
+                with contextlib.suppress(Exception):
+                    self.lose()
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:
