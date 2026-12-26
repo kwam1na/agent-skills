@@ -1840,6 +1840,11 @@ def _claimants(directory: Path) -> tuple[set[str], str | None]:
         state = json.loads(text) if text is not None else None
     except (ValueError, RecursionError):
         state = None
+    return claimants_of(directory, state)
+
+
+def claimants_of(directory: Path, state: object) -> tuple[set[str], str | None]:
+    """`_claimants` of the record in `directory` whose state, already read, is `state`."""
     if not _is_object(state):
         return set(), None
     meta = state.get("meta") if _is_object(state.get("meta")) else {}
@@ -1877,11 +1882,12 @@ def program_machine(doc: dict) -> dict | None:
                                 if each.get("source") == "record" and isinstance(each.get("path"), str)])
 
 
-def read_machine_block(*directories: Path) -> dict | None:
+def read_machine_block(*directories: Path, owners: list | None = None) -> dict | None:
     """The machine as the page draws it, for the record or records in ``directories``: its name, slots, running claims,
     waiters in order, last overrides, load, swap, the nearest limits a lead's live wait reports for them, and when it was
     read. A claim of one of those deliveries, in its own repository, is ``ours``. ``{name, unavailable}`` when the ledger
-    can't be read, and None when it holds no claim, waiter or override."""
+    can't be read, and None when it holds no claim, waiter or override. ``owners``, each directory's ``claimants_of``,
+    is what a caller holding the records already read gives in place of reading each state again."""
     views = state_views()
     reading = views.machine_view(directories[0] if directories else None)
     if reading is None:
@@ -1891,7 +1897,10 @@ def read_machine_block(*directories: Path) -> dict | None:
     amount = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
     if "unavailable" in reading:
         return {"name": said(reading.get("name")), "unavailable": cut(str(reading["unavailable"]))}
-    owners = [_claimants(directory) for directory in directories] if reading["running"] or reading["waiting"] else []
+    if not (reading["running"] or reading["waiting"]):
+        owners = []
+    elif owners is None:
+        owners = [_claimants(directory) for directory in directories]
 
     def claim(record: dict) -> dict:
         estimate = record.get("estimate") if _is_object(record.get("estimate")) else {}

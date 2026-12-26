@@ -1763,6 +1763,47 @@ bodies enter archives. Live pending status retains the public URL and preceding
 receipt; active archive polling tolerates bounded unavailability before strict
 post-exit identity/status checks.
 
+An idle watcher reads nothing it has already read. Each pass, and each check its
+monitor makes, takes with `lstat` the key of each file it reads: the state, the
+journal, the final-cut request, its notice and the retry file. The key is the
+file's inode, modification time and size. A file is read again only when its key
+changed: the record's writers replace the state and the sidecars and append to the
+journal, so every write changes it. The key kept is the one taken on the open file
+before its bytes are read, so a file replaced while it is read is read again on the
+next pass. The link and containment checks read nothing and still run on every
+pass, so a canonical file swapped for a link is refused on the next pass. The
+timers and the 30-second confirmation are unchanged, so it notices a new entry, a
+stop or a retry no later than before, and a removed record within one 0.25-second
+pass. A request child, which sends one call, imports neither the page's renderer
+nor the projection unless it uploads a cut, which it checks against the projection
+first.
+
+A confirmation collects again only what moves without a record write. While every
+file the last cut read keeps its key, and the configuration and binding are
+unchanged, it reads the lanes' run files, the machine's ledger, naming this
+delivery's own claims from the record it holds, and the runs view the record
+names, and works out from the record it holds what moves with the clock
+alone: its status line, which an override's expiry changes, and its queue
+estimates. With the runs view and those unchanged, it sends the cut it holds, with
+the lanes' runs and the machine as it reads them now: the cut a collection would
+give. It holds that cut as it was made and as its bytes, so when the lanes' runs
+and the machine read as the cut carries them, it sends the same bytes without
+parsing or encoding them again. Whether the record has finished is worked out
+again only when its state or journal changed. Anything else is collected in full,
+as is any record write, so the page is as fresh as before.
+
+A watcher with nothing to send exits. An archive's watcher exits once its final
+cut has published, its window has ended, or its request can't be read for any
+reason, a missing request included. A live delivery's watcher runs while its
+record does, whether or not its request can be read, until a request it has read
+ends its window. `hosted-retry --pending` starts a watcher only for an archive
+that owes a final cut. That is an archive whose request says its final cut is
+owed and not published, or one closed with no request whose identity holds no
+receipt published after the record's last write. That last write is the record's
+last entry, its close's finish mark or its state's update, whichever came last. A
+receipt published before the close keeps the archive pending, and its retry makes
+the request, as before.
+
 ### How a hosted page loads and moves
 
 A hosted hub or delivery page is its own document, served with its current cut,

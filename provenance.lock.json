@@ -218,7 +218,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "efc507621d73b68b07923892400ff7a91d17aad944b54b41b5b2354d2136672b"
+          "sha256": "be86f3ea41ad6dd1ad01a0c9ffbf895ed23da05470fddf90d71a215ef2fbf2d2"
         },
         {
           "path": "skills/delivery-views/assets/decisions.css",
@@ -330,7 +330,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "42ffb79136aefb71d9b39a5225c81d492ff0ca36b8f9f38513ca5a0949337bd6"
+          "sha256": "2fdccf06521dcc449c678bce20b681e7947a3b568ad305af8947867ddc19d0a3"
         },
         {
           "path": "skills/delivery-views/scripts/private_history.py",
@@ -350,7 +350,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "dd1f16efc01656dc549579c2fd21464c4e8f9511a9dc7c624bcdfb26c055a361"
+          "sha256": "51de4d2199143a1efc586a9ef59e46d1bc762603dacfb639b3cb92f7634eddac"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",

@@ -34,9 +34,23 @@ from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import public_projection as public
-import render
+import importlib
 import views_common as views
+
+
+class Imported:
+    """A module imported when first used, so a child that never uses it never pays for it: a request child sends bytes
+    and reads an answer, and compiling the page's renderer for it cost each one more than all its other work. Setting
+    or deleting an attribute sets or deletes the module's own, as a patch of the module expects."""
+    def __init__(self,name):object.__setattr__(self,'_name',name)
+    def _module(self):return importlib.import_module(object.__getattribute__(self,'_name'))
+    def __getattr__(self,name):return getattr(self._module(),name)
+    def __setattr__(self,name,value):setattr(self._module(),name,value)
+    def __delattr__(self,name):delattr(self._module(),name)
+
+
+public=Imported('public_projection')
+render=Imported('render')
 
 PROTOCOL = 'hosted-delivery-api/1'
 RENDERER = 'delivery-line-map/3'
@@ -128,30 +142,98 @@ def integer(value, minimum=0):
     return type(value) is int and minimum <= value <= 2**53-1
 
 
-def regular(path: Path, limit=MAX_RESPONSE):
-    """A bounded fixed sidecar, with no symlink following."""
+def regular(path: Path, limit=MAX_RESPONSE, keyed=False):
+    """A bounded fixed sidecar, with no symlink following. `keyed` makes it `(key, data)`, the key taken with `fstat` on
+    the descriptor before the read (see `Kept`), and `(None, None)` for a file that isn't there."""
     if path.is_symlink(): raise PublishError('sidecar_unsafe')
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as stream:
+            taken = os.fstat(stream.fileno())
             data = stream.read(limit+1)
     except FileNotFoundError:
-        return None
+        return (None, None) if keyed else None
     except OSError:
         raise PublishError('sidecar_unreadable',transient=True) from None
     if len(data)>limit: raise PublishError('sidecar_oversize')
-    return data
+    return ((taken.st_ino, taken.st_mtime_ns, taken.st_size), data) if keyed else data
 
 
-def read_json(path, *, optional=False):
-    raw=regular(path)
-    if raw is None:
-        if optional:return None
-        raise PublishError('sidecar_missing')
+def read_json(path, *, optional=False, kept=None):
+    """A sidecar's object; with `kept`, read only when the file's key changed since `kept` last read it."""
+    value=json_object(regular(path)) if kept is None else kept.derive(('json',str(path)),[path],MAX_RESPONSE,lambda data:json_object(data[0]))
+    if value is None and not optional:raise PublishError('sidecar_missing')
+    return value
+
+
+def json_object(raw):
+    if raw is None:return None
     try:
         value=json.loads(raw)
         if not isinstance(value,dict):raise PublishError('sidecar_corrupt')
         return value
     except (ValueError, UnicodeError, RecursionError):raise PublishError('sidecar_corrupt') from None
+
+
+class Kept:
+    """The files a watcher reads on every pass, kept between passes and read again only when one changed.
+
+    A file's bytes are kept under its key, `(st_ino, st_mtime_ns, st_size)`, taken with `fstat` on the descriptor they
+    are read from, before the read, so a key never names a newer file than the bytes it keeps. Each pass takes the key
+    again with `lstat`, which reads nothing, and reads the file only when it differs: the record's writers replace the
+    state and the sidecars and append to the journal, so every write changes it. What is worked out from the files is
+    kept under their keys too, and handed out as a copy, so no caller sees what another changed. One watcher's monitor
+    thread shares it with the main loop."""
+    def __init__(self):self.files={};self.derived={};self.guard=threading.RLock()
+    def data(self,path,limit):
+        """`(key, bytes)` of the file at `path`, or `(None, None)` when there is none, refused as `regular` refuses it."""
+        path=Path(path)
+        with self.guard:
+            try:seen=os.lstat(path)
+            except FileNotFoundError:seen=None
+            except OSError:raise PublishError('sidecar_unreadable',transient=True) from None
+            held=self.files.get(path)
+            # An absent file is asked for each time, as `regular` asks: nothing is kept of it. A link never has the
+            # kept file's key, so `regular` refuses it, as it refuses any.
+            if held is not None and seen is not None and held[0]==(seen.st_ino,seen.st_mtime_ns,seen.st_size):return held
+            held=regular(path,limit,True)
+            if held[0] is None:self.files.pop(path,None)
+            else:self.files[path]=held
+            return held
+    def kept(self,name,paths,limit,make):
+        """`make(datas)` for the files at `paths`, worked out again only when any of their keys changed: the kept value
+        itself, for a caller that only reads it. A refusal is never kept: the next pass works it out again."""
+        with self.guard:
+            held=[self.data(path,limit) for path in paths]
+            keys=tuple(key for key,_ in held)
+            prior=self.derived.get(name)
+            if prior is None or prior[0]!=keys:
+                prior=(keys,make([data for _,data in held]));self.derived[name]=prior
+            return prior[1]
+    def derive(self,name,paths,limit,make):
+        """A copy of what `kept` keeps, which its caller may change."""
+        with self.guard:return copy.deepcopy(self.kept(name,paths,limit,make))
+    def record(self,directory):
+        """The record in `directory` as `record_document` reads it: the kept parse itself, for a caller that only reads it."""
+        return self.kept(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
+                         lambda data:parsed_record(*data))
+    def finished(self,directory):
+        """`finished_entry` of the record in `directory`, worked out from the kept parse and kept under the record's
+        keys: worked out again only when the state or the journal changed."""
+        return self.kept(('finished',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
+                         lambda data:finished_entry(self.record(directory)))
+
+
+# Each running watcher's Kept, by the record folder it watches: `selected_files` reads the state and the journal through
+# it when its folder is watched here.
+KEPT={}
+
+
+@contextlib.contextmanager
+def watching(directory,kept):
+    KEPT[str(directory)]=kept
+    try:yield kept
+    finally:
+        if KEPT.get(str(directory)) is kept:del KEPT[str(directory)]
 
 
 def atomic(path, value, *, exclusive=False):
@@ -286,11 +368,17 @@ class Publisher:
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         # Whether this delivery's lapsed lease is its own to resume: its watcher asks the record's seat.
         self.alive,self.may_resume=alive,may_resume
+        # The digest of the last cut `step` validated.
+        self.validated=None
+        # `(value, bytes)` of a cut whose bytes its caller already holds: handed back as that same value, it isn't
+        # encoded again.
+        self.encoded=None
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.kind=kind
         self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
-        self.validate=public.validate_program if kind=='program' else public.validate
+        # Found when first called: a request child, which never validates, never imports the projection.
+        self.validate=lambda value,**given:(public.validate_program if kind=='program' else public.validate)(value,**given)
         if not isinstance(key,str) or not KEY.fullmatch(key):raise PublishError('delivery_key_invalid')
         try:self.identity=read_json(state/IDENTITY,optional=True)
         except PublishError:raise PublishError('identity_corrupt') from None
@@ -398,11 +486,18 @@ class Publisher:
         # Reconciliation alone never confirms a source. Even a durable pending
         # body is re-collected before any snapshot/confirmation request.
         self.guard()
-        try:value=collect();self.validate(value,secret_values=self.secrets)
+        try:
+            value=collect()
+            data=self.encoded[1] if self.encoded is not None and self.encoded[0] is value else public.encode(value)
+            digest=hashlib.sha256(data).hexdigest()
+            # The same bytes validate as they did, under this publisher's secrets: a confirmation over a reused cut
+            # isn't validated again.
+            if self.validated!=digest:
+                self.validate(value,secret_values=self.secrets);self.validated=digest
         except (public.ProjectionError,views.ConfigError,views.RunUnavailable,OSError,ValueError) as error:
             raise refused(error) from None
         self.guard()
-        data=public.encode(value);digest=hashlib.sha256(data).hexdigest();d=self.identity
+        d=self.identity
         previous=d['receipt']
         headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':self.renderer}
         if previous and previous['epoch']==d['epoch'] and previous['digest']==digest:
@@ -440,8 +535,10 @@ def finished_entry(document):
 
 
 def record_document(directory):
-    state=regular(directory/'state.json',public.MAX_SOURCE_BYTES)
-    journal=regular(directory/'journal.jsonl',public.MAX_SOURCE_BYTES)
+    return parsed_record(regular(directory/'state.json',public.MAX_SOURCE_BYTES),regular(directory/'journal.jsonl',public.MAX_SOURCE_BYTES))
+
+
+def parsed_record(state,journal):
     if state is None or journal is None:raise PublishError('source_missing')
     try:return {'state':json.loads(state),'journal':[json.loads(line) for line in journal.splitlines() if line.strip()]}
     except (ValueError,UnicodeError,RecursionError):raise PublishError('source_invalid') from None
@@ -485,18 +582,19 @@ def notice_shape(value):
     return value
 
 
-def terminal_record(directory):
+def terminal_record(directory,kept=None):
     """Select one current cut; immutable notices never replace acknowledged state.
 
     The finished journal entry names its notice directly. No orphan inventory,
     arbitrary paths or older reopened deliveries participate in selection.
+    With `kept`, each file is read only when it changed since `kept` last read it.
     """
-    value=read_json(directory/TERMINAL,optional=True)
+    value=read_json(directory/TERMINAL,optional=True,kept=kept)
     if value is not None:terminal_shape(value)
     if (directory/'state.json').is_file() and (directory/'journal.jsonl').is_file():
-        entry=finished_entry(record_document(directory))
+        entry=finished_entry(record_document(directory)) if kept is None else kept.finished(directory)
         if entry is not None:
-            notice=read_json(directory/(TERMINAL_NOTICE_PREFIX+str(entry)+'.json'),optional=True)
+            notice=read_json(directory/(TERMINAL_NOTICE_PREFIX+str(entry)+'.json'),optional=True,kept=kept)
             if notice is not None:
                 notice_shape(notice)
                 if notice['entry']!=entry:raise PublishError('terminal_corrupt')
@@ -505,8 +603,8 @@ def terminal_record(directory):
     return value
 
 
-def read_terminal(directory,approved_root):
-    value=terminal_record(directory)
+def read_terminal(directory,approved_root,kept=None):
+    value=terminal_record(directory,kept)
     if value is None:return None
     terminal_source(value,approved_root)
     return value
@@ -633,15 +731,35 @@ def archive_status_once(directory):
     checked=views.validate_config({'spec':views.CONFIG_SPEC,'hosted':config})['hosted']
     publisher=Publisher(directory,checked,identity.get('deliveryKey'))
     value=status(directory,checked,identity['deliveryKey'])
+    accepted=publisher.identity['receipt']
     if terminal:
-        accepted=publisher.identity['receipt']
+        # Pending only while the request says its final cut is owed and not published. One it says was published is
+        # final where the viewer holds it, and otherwise owes nothing more: its status says where it stands.
         complete=(terminal['state']=='published' and accepted and accepted['digest']==terminal['digest']
                   and accepted['sourceFingerprint']==terminal['sourceFingerprint']
                   and finished_entry(record_document(directory))==terminal['entry'])
-        value['state']='final-published' if complete else 'final-publication-pending'
-    elif (directory/'state.json').exists() and (directory/'journal.jsonl').exists() and finished_entry(record_document(directory)) is not None:
-        value['state']='final-publication-pending'
+        if complete:value['state']='final-published'
+        elif terminal['state'] in OWED:value['state']='final-publication-pending'
+    elif (directory/'state.json').exists() and (directory/'journal.jsonl').exists():
+        document=record_document(directory)
+        if finished_entry(document) is not None:
+            # Closed with no request: final once the viewer holds a cut of the record as it finished, which a receipt
+            # published after the record's last write is. One published before that is still owed.
+            value['state']='final-published' if accepted and accepted['publishedAt']>=finished_at(document) else 'final-publication-pending'
     return value
+
+
+# A final cut a request owes and hasn't published.
+OWED=('capture-pending','publication-pending','final-publication-pending')
+
+
+def finished_at(document):
+    """When the finished record was last written, in epoch milliseconds: its last entry, its close's finish mark and its
+    state's own update, whichever came last. A record with none of them reads as never finished, so nothing is final."""
+    meta=document['state'].get('meta',{})
+    stamps=[(document['journal'] or [{}])[-1].get('at'),(meta.get('closing',{}).get('finished') or {}).get('at'),meta.get('updatedAt')]
+    times=[render._milliseconds(stamp) for stamp in stamps]
+    return max((at for at in times if at is not None),default=float('inf'))
 
 
 def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
@@ -722,20 +840,59 @@ def retry_delay(attempt,random_value=random.random):
 
 
 def selected_files(directory):
-    """Only canonical files and referenced native review artifacts, including absent optional inputs."""
+    """Only canonical files and referenced native review artifacts, including absent optional inputs. In a folder a
+    watcher here watches, the state and the journal are read only when either changed since its Kept last read them;
+    the link and containment checks, which read nothing, run every time."""
     names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE,PROGRAM_LINK]
     if any((directory/name).is_symlink() or not (directory/name).resolve().is_relative_to(directory)
            for name in [*names,'review-artifacts']):raise PublishError('source_path')
     # The files view's reads, which the local page leaves out when they can't be trusted, as the cut does.
     names+=[render.LANE_CHANGES_FILE]
-    state=render.review_state.read_state(directory)
-    journal=render.review_state.read_journal(directory)
+    kept=KEPT.get(str(directory))
+    if kept is None:
+        artifacts=review_artifacts(render.review_state.read_state(directory),render.review_state.read_journal(directory))
+    else:
+        artifacts=kept.derive(('artifacts',str(directory)),[directory/'state.json',directory/'journal.jsonl'],public.MAX_SOURCE_BYTES,
+                              lambda data:review_artifacts(validated_state(directory,data[0]),validated_journal(data[1])))
+    return names+artifacts
+
+
+def review_artifacts(state,journal):
+    """The review artifacts the record names for its queued and planned stories."""
     subjects={row['subject'] for name in ('queue','planned') for row in state.get(name,[])}
     refs={entry['subject']:entry['data']['digest'] for entry in journal if entry['kind']=='review.recorded' and entry['subject'] in subjects}
+    names=[]
     for digest in refs.values():
         if not HEX.fullmatch(digest):raise PublishError('source_invalid')
         names.append('review-artifacts/'+digest+'.json')
     return names
+
+
+def validated_state(directory,data):
+    """`delivery_state.read_state` of the state's bytes `data`, refusing as it does."""
+    store=render.review_state
+    if data is None:raise store.StateError('state_missing',f"no state at {directory/'state.json'}; run init first")
+    try:state=json.loads(data.decode('utf-8'))
+    except UnicodeDecodeError:raise store.StateError('state_invalid','state is not UTF-8') from None
+    except json.JSONDecodeError as error:raise store.StateError('state_invalid',f'state is not JSON: {error}') from None
+    errors=store.state_errors(state)
+    if errors:raise store.StateError('state_invalid','; '.join(errors))
+    return state
+
+
+def validated_journal(data):
+    """`delivery_state.read_journal` of the journal's bytes `data`: its complete lines, refused as it refuses them."""
+    store=render.review_state
+    data=data or b''
+    try:text=data[:data.rfind(b'\n')+1].decode('utf-8')
+    except UnicodeDecodeError:raise store.StateError('journal_invalid','journal is not UTF-8') from None
+    entries=[]
+    for number,line in enumerate(text.split('\n')[:-1],start=1):
+        try:entries.append(json.loads(line))
+        except json.JSONDecodeError:raise store.StateError('journal_invalid',f'journal line {number} is not JSON') from None
+    errors=store.journal_errors(entries)
+    if errors:raise store.StateError('journal_invalid','; '.join(errors))
+    return entries
 
 
 def program_link(directory,config):
@@ -833,18 +990,7 @@ def collect(inputs,arguments=None):
             if fresh.state_directory!=directory:raise PublishError('source_changed',transient=True)
             config=fresh.config;argv=views.runs_argv(config,root)
         doc=render.review_state.show(directory)
-        runs={}
-        named=render.named_runs(doc)
-        if named and argv:
-            listing=run('runs','list','--json')
-            if not isinstance(listing,dict) or not isinstance(listing.get('runs'),list):raise PublishError('source_invalid',transient=True)
-            rows={row['runId']:row for row in listing['runs'] if isinstance(row,dict) and isinstance(row.get('runId'),str)}
-            for run_id in named:
-                if run_id not in rows:runs[run_id]={'runId':run_id,'unavailable':True}
-                else:
-                    summary=render._read_run(run,run_id,rows[run_id],config['findings']['reportSpecs'])
-                    if summary is None:raise PublishError('source_invalid',transient=True)
-                    runs[run_id]=summary
+        runs=read_runs(doc,config,argv,run)
         # The same cut the local live view renders: its files view, read here as there.
         # The lanes' runs and the machine's ledger are read here once, each file whole by its rename, and aren't in the
         # inventory: one that moves while the cut is made never makes the cut start again.
@@ -870,18 +1016,92 @@ def collect(inputs,arguments=None):
                 names.append(str(resolved.relative_to(capture_root)))
         return names
     value=public.capture(capture_root,inventory,cut)
-    value['sourceFingerprint']=hashlib.sha256(public.encode([value['sourceFingerprint'],
-        [[list(args),answer] for args,answer in trace.items()],
-        # A cut with a run going is another cut each time the run gets further, and one with the machine each time what
-        # it says of the machine changes; one with neither keeps its fingerprint.
-        *(value[name] for name in ('laneRuns','machine') if name in value)])).hexdigest()
+    base=[value['sourceFingerprint'],[[list(args),answer] for args,answer in trace.items()]]
+    value['sourceFingerprint']=fingerprint(base,value)
+    BASES.clear();BASES[value['sourceFingerprint']]=base
     return value
+
+
+# The last cut's fingerprint of what it read but the lanes' runs and the machine, by its own fingerprint: what a cut
+# remade over the same record with other runs and machine (`remade`) needs to be fingerprinted as a collection is.
+BASES={}
+
+
+def fingerprint(base,value):
+    """A cut's fingerprint: its inventory's and runs' (`base`), then its lanes' runs and machine. A cut with a run going
+    is another cut each time the run gets further, and one with the machine each time what it says of the machine
+    changes; one with neither keeps its fingerprint."""
+    return hashlib.sha256(public.encode([*base,*(value[name] for name in ('laneRuns','machine') if name in value)])).hexdigest()
+
+
+def remade(value,base,moving):
+    """The cut `value`, collected with fingerprint base `base`, with the lanes' runs and machine of `moving`
+    (`moving_reads`) in place of its own: what a collection of the same record would give, without reading it."""
+    value={name:part for name,part in value.items() if name not in ('laneRuns','machine','sourceFingerprint')}
+    for name in ('laneRuns','machine'):
+        if moving[name] is not None:value[name]=public.bounded(copy.deepcopy(moving[name]))
+    value['sourceFingerprint']=fingerprint(base,value)
+    return value
+
+
+def read_runs(doc,config,argv,run):
+    """The summaries of the runs the record names, each read through `run(*args)`, the configured `runs` command."""
+    runs={}
+    named=render.named_runs(doc)
+    if named and argv:
+        listing=run('runs','list','--json')
+        if not isinstance(listing,dict) or not isinstance(listing.get('runs'),list):raise PublishError('source_invalid',transient=True)
+        rows={row['runId']:row for row in listing['runs'] if isinstance(row,dict) and isinstance(row.get('runId'),str)}
+        for run_id in named:
+            if run_id not in rows:runs[run_id]={'runId':run_id,'unavailable':True}
+            else:
+                summary=render._read_run(run,run_id,rows[run_id],config['findings']['reportSpecs'])
+                if summary is None:raise PublishError('source_invalid',transient=True)
+                runs[run_id]=summary
+    return runs
+
+
+def moving_reads(directory,inputs,document):
+    """What a cut reads that moves without a record write, as the cut would carry it: the lanes' run files, the
+    machine's ledger and the runs view the record names, and what the record's view works out against the clock, its
+    status line and queue estimates. `document` is the record as `record_document` reads it."""
+    config=inputs.config;argv=views.runs_argv(config,inputs.root);trace=[]
+    scrub=list(set(config['scrubEnv'])|{config['hosted']['tokenEnv']})
+    def run(*args):
+        # Stopped with the watcher, as a collection's child is.
+        if CANCELLED.is_set():raise PublishError('source_missing')
+        answer=views.run_json([*argv,*args],timeout=config['runs']['timeoutSeconds'],scrub=scrub,cwd=inputs.root,
+                              process_registry=CHILDREN,cancelled=CANCELLED)
+        trace.append([list(args),answer]);return answer
+    read_runs(document,config,argv,run)
+    state=document['state'] if isinstance(document.get('state'),dict) else {}
+    stories={item['subject'] for name in ('queue','planned') for item in state.get(name) or []
+             if isinstance(item,dict) and isinstance(item.get('subject'),str)}
+    # As the projection reads it: a closed delivery's cut carries no machine.
+    last=[entry['kind'] for entry in document.get('journal') or []
+          if isinstance(entry,dict) and entry.get('kind') in ('delivery.closed',*render.REOPENING)][-1:]
+    # The record held names this delivery's own claims: the machine's reading opens no state of its own.
+    machine=None if last==['delivery.closed'] else public._public_machine(
+        render.read_machine_block(directory,owners=[render.claimants_of(directory,document['state'])]),stories)
+    # An override that expires, or a check that runs past its median, moves these with the clock alone.
+    clock=[render.review_state.delivery_status(document['state'],document['journal']),render.review_state.queue_estimates(document['state'])]
+    return {'runs':trace,'clock':clock,'laneRuns':public._public_lane_runs(render.read_lane_runs_block(directory,document)),'machine':machine}
+
+
+def input_keys(paths,inputs):
+    """What a cut of the record reads that only a write changes: each inventory file's key, as `Kept` takes it, and the
+    configuration and binding it reads."""
+    keys=[]
+    for path in paths:
+        try:seen=os.lstat(path);keys.append([str(path),seen.st_ino,seen.st_mtime_ns,seen.st_size])
+        except FileNotFoundError:keys.append([str(path),None])
+    return [keys,json.dumps(inputs.config,sort_keys=True),json.dumps(inputs.binding,sort_keys=True)]
 
 
 def child_collect(arguments,inputs,source=None):
     if CANCELLED.is_set():raise PublishError('source_missing')
     argv=[sys.executable,'-B',str(Path(__file__).resolve()),'collect','--config',arguments.config,
-          '--binding',arguments.binding,'--state-dir',str(source or inputs.state_directory),'--key',arguments.key]
+          '--binding',arguments.binding,'--state-dir',str(source or inputs.state_directory),'--key',arguments.key,'--with-base']
     if getattr(arguments,'archive_root',None):argv.extend(['--archive-root',arguments.archive_root])
     if getattr(arguments,'record_root',None):argv.extend(['--record-root',arguments.record_root])
     scrub=set(inputs.config['scrubEnv'])|{inputs.config['hosted']['tokenEnv']}
@@ -890,7 +1110,10 @@ def child_collect(arguments,inputs,source=None):
     # The child answers a refused cut with the projection's code alone.
     if isinstance(answer,dict) and set(answer)=={'refused'}:
         raise refused(public.ProjectionError(answer['refused']) if isinstance(answer['refused'],str) else None)
-    return answer
+    if not isinstance(answer,dict) or set(answer)!={'cut','base'} or not isinstance(answer['cut'],dict):return answer
+    BASES.clear()
+    if isinstance(answer['cut'].get('sourceFingerprint'),str):BASES[answer['cut']['sourceFingerprint']]=answer['base']
+    return answer['cut']
 
 
 def child_transport(arguments,inputs):
@@ -1354,7 +1577,14 @@ def watch(arguments,inputs):
     approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
     schedule=Schedule(time.monotonic());previous=None;running=True
     program=getattr(arguments,'program_plan',None) is not None
+    # An archive's watcher publishes its final cut and nothing else; a live delivery's archive root is another folder.
+    archive=not program and getattr(arguments,'archive_root',None) is not None and directory.resolve()==approved
     kicked=None
+    # What each pass reads of the record and its sidecars, read again only where a file changed: the monitor thread's
+    # check and the main loop's share it.
+    kept=Kept()
+    # The last cut collected in full, as its bytes, under what it read: a confirmation over the same inputs sends it again.
+    held=None
     def alive():
         try:
             current=directory.stat()
@@ -1366,22 +1596,25 @@ def watch(arguments,inputs):
         except OSError:return False
     def requested():
         """The final cut asked for, or None: a reopened live record supersedes its old terminal request."""
-        intent=None if program else read_terminal(directory,approved)
-        if intent is not None and directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
+        intent=None if program else read_terminal(directory,approved,kept)
+        if intent is not None and directory!=approved and kept.finished(directory)!=intent['entry']:
             (directory/TERMINAL).unlink();return None
         return intent
     until=None
     def within_window():
-        # A read that fails once is no reason to stop: the last deadline read stands, and each pass reads the request
-        # itself, where a refusal is said.
+        """Whether the watcher goes on. An archive's has only its final cut to send: it ends once the request's window
+        has, or once the request can't be read, for any reason, absent included. A live delivery's goes on while its
+        record does, whether or not its request can be read: the last deadline it read stands through a read that
+        fails, and each pass reads the request itself, where a refusal is said."""
         nonlocal until
         if not alive():return False
         try:
-            intent=read_terminal(directory,approved)
+            intent=None if program else read_terminal(directory,approved,kept)
             until=None if intent is None else intent['retryUntil']
-        except PublishError as error:
-            if error.code in ('terminal_corrupt','sidecar_corrupt'):return False
-        except (OSError,ValueError):pass
+        except (PublishError,OSError,ValueError):
+            if archive:return False
+        else:
+            if archive and intent is None:return False
         return until is None or int(time.time()*1000)<until
     @contextlib.contextmanager
     def reason_left():
@@ -1400,7 +1633,7 @@ def watch(arguments,inputs):
         for process in list(CHILDREN):
             if process.poll() is None:views._stop(process)
     signal.signal(signal.SIGTERM,signal_stop);signal.signal(signal.SIGINT,signal_stop)
-    with lock(directory/LOCK,blocking=False):
+    with lock(directory/LOCK,blocking=False),watching(directory,kept):
         if not alive():raise PublishError('source_missing')
         token=os.environ.get(config['hosted']['tokenEnv'],'')
         try:secret_values=configured_secrets(config);unbounded=None
@@ -1426,7 +1659,7 @@ def watch(arguments,inputs):
         with reason_left(),monitor_liveness(within_window,signal_stop):
             while running and alive():
                 now=time.monotonic()
-                try:request=read_json(directory/RETRY,optional=True)
+                try:request=read_json(directory/RETRY,optional=True,kept=kept)
                 except PublishError as error:
                     if not error.transient:raise
                     request=None  # read again next pass
@@ -1466,7 +1699,30 @@ def watch(arguments,inputs):
                     if not halted and now>=retry_at and schedule.due(now):
                         drawn=[]
                         def cut():
-                            value=program_collect(arguments,fresh) if program else child_collect(arguments,fresh)
+                            nonlocal held
+                            if program:value=program_collect(arguments,fresh)
+                            else:
+                                # A record no write has changed since the last cut is not collected again: only what
+                                # moves without a write is read, and the same reads give the same cut. Anything that
+                                # can't be read here is left to the collection, which says why.
+                                try:keys,moving=input_keys(inventory,fresh),moving_reads(directory,fresh,kept.record(directory))
+                                except (PublishError,views.RunUnavailable,public.ProjectionError,OSError,ValueError,KeyError,TypeError):
+                                    keys=moving=None
+                                if (keys is not None and held is not None and held['keys']==keys
+                                        and [held['moving'][name] for name in ('runs','clock')]==[moving[name] for name in ('runs','clock')]):
+                                    # The same record's cut, remade with the lanes' runs and the machine read now: what the
+                                    # held cut carries of them may have been read later than `held['moving']`. Remade with
+                                    # the fingerprint it holds, it is the held cut, whose value and bytes are sent as held.
+                                    value,base=remade(held['value'],held['base'],moving),held['base']
+                                    if value['sourceFingerprint']==held['value']['sourceFingerprint']:value=held['value']
+                                else:
+                                    value=child_collect(arguments,fresh)
+                                    base=BASES.get(value.get('sourceFingerprint')) if isinstance(value,dict) else None
+                                if keys is None or base is None:held=publisher.encoded=None
+                                elif held is None or value is not held['value']:
+                                    held={'keys':keys,'moving':moving,'base':base,'value':value,'cut':public.encode(value)}
+                                    publisher.encoded=(value,held['cut'])
+                                else:held={**held,'keys':keys,'moving':moving}
                             drawn.append(value);return value
                         result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())
@@ -1601,6 +1857,7 @@ def main(argv=None):
     parser.add_argument('--generation-target')
     parser.add_argument('--archive-root')
     parser.add_argument('--record-root')
+    parser.add_argument('--with-base',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--program-plan',help="a program hub's plan: the watcher publishes its program cut")
     parser.add_argument('--hub-folder',help="a member's program hub folder: each pass publishes the hub when its watcher is down")
@@ -1622,7 +1879,10 @@ def main(argv=None):
         if not directory.is_dir():raise PublishError('source_path')
         if inputs.config['hosted'] is None:raise PublishError('not_configured')
         if arguments.operation=='collect':
-            try:answer=collect(inputs,arguments)
+            try:
+                answer=collect(inputs,arguments)
+                # A watcher's child gives its watcher the cut's fingerprint base too, to remake it later.
+                if arguments.with_base:answer={'cut':answer,'base':BASES[answer['sourceFingerprint']]}
             except public.ProjectionError as error:answer={'refused':str(error)}
         elif arguments.operation=='request':
             try:
@@ -1644,7 +1904,8 @@ def main(argv=None):
         else:
             with lock(directory/CONTROL):atomic(directory/RETRY,{'nonce':secrets.token_hex(32),'resume':arguments.resume})
             answer=start(arguments,inputs)
-        print(public.encode(answer).decode());return 0
+        # The projection's own encoding, where it is loaded; a request child's answer needs no sorted keys.
+        print(public.encode(answer).decode() if arguments.operation!='request' else json.dumps(answer));return 0
     except (PublishError,views.ConfigError,public.ProjectionError,render.review_state.StateError,OSError,ValueError,TypeError,KeyError):
         error=sys.exc_info()[1]
         code=error.code if isinstance(error,PublishError) else 'configuration_or_source_invalid'
