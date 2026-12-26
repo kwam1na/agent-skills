@@ -12119,12 +12119,15 @@ time.sleep(120)
 # A tracker command that is the snapshot producer itself, answered from a file rather than the network: the
 # file maps each parent to its state type, or to "fail" for a command that fails.
 FAKE_TRACKER = r'''
-import json, sys
+import json, os, sys
 from pathlib import Path
 sys.path.insert(0, ".agent-skills/current/skills/delivery-views/scripts")
 import snapshot
 
 parent = sys.argv[1]
+if os.environ.get("FX_TRACKER_CALLS"):  # each ask, one line, for a case that counts them
+    with open(os.environ["FX_TRACKER_CALLS"], "a") as calls:
+        calls.write(parent + "\n")
 kind = json.loads(Path("tools/tracker-states.json").read_text()).get(parent, "started")
 if kind.startswith("as:"):  # a command that ignores {parent} and answers for another issue
     _, parent, kind = kind.split(":")
@@ -12294,6 +12297,8 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         # A snapshot that answers for another issue says nothing of this delivery's parent.
         (fx.main / "tools/tracker-states.json").write_text(json.dumps({"FX-1": "as:FX-9:completed", "FX-5": "started"}))
         commit(fx.main, "a tracker command that ignores its parent")
+        # FX-1's kept closed answer stands until a command names FX-1, which asks again.
+        fx.flow("--delivery", "FX-1", "lead-hints", cwd=fx.main)
         code, out, _ = self.picked(fx)
         self.assertEqual(code, 2, out)
         self.assertIn("FX-1, FX-5 aren't known to be closed", out)
@@ -12406,9 +12411,125 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         # With none to choose, it names those not known to be closed.
         (fx.main / "tools/tracker-states.json").write_text(json.dumps({"FX-1": "started", "FX-5": "started"}))
         commit(fx.main, "both open")
+        # FX-1's kept closed answer stands until a command names FX-1, which asks again.
+        fx.flow("--delivery", "FX-1", "lead-hints", cwd=fx.main)
         code, out = fx.flow("--delivery", "FX-6", "lead-accept", "FX-6", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertIn("the deliveries not known to be closed are FX-1, FX-5", out)
+
+
+class TrackerClosedKeptTests(unittest.TestCase):
+    """A closed tracker answer, kept in the repository's git common directory until its delivery file changes, its
+    record reopens or a command names it: a command without --delivery asks the tracker again only about the rest."""
+
+    setUpClass = classmethod(RunDeliveryDefaultDeliveryTests.setUpClass.__func__)
+    fixture = RunDeliveryDefaultDeliveryTests.fixture
+    picked = RunDeliveryDefaultDeliveryTests.picked
+
+    def counted(self, fx: Fixture) -> Path:
+        calls = fx.tmp / "tracker-calls"
+        fx.env["FX_TRACKER_CALLS"] = str(calls)
+        return calls
+
+    def asked(self, calls: Path) -> list[str]:
+        """The parents asked about since the last look."""
+        found = calls.read_text().split() if calls.exists() else []
+        calls.unlink(missing_ok=True)
+        return sorted(found)
+
+    def kept(self, fx: Fixture, key: str = "FX-1") -> Path:
+        common = sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=fx.main).stdout.strip()
+        return Path(common) / "run-delivery" / "tracker-closed" / f"{key}.json"
+
+    def states(self, fx: Fixture, states: dict[str, str], message: str) -> None:
+        (fx.main / "tools/tracker-states.json").write_text(json.dumps(states))
+        commit(fx.main, message)
+
+    def test_a_closed_answer_is_kept_and_the_next_command_asks_only_about_the_rest(self) -> None:
+        for state in ("completed", "canceled"):
+            with self.subTest(state=state):
+                fx = self.fixture({"FX-1": state, "FX-5": "started"})
+                calls = self.counted(fx)
+                self.assertEqual(self.picked(fx)[::2], (0, ["FX-6"]))
+                self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+                kept = json.loads(self.kept(fx).read_text())
+                self.assertEqual(kept["answer"], state)
+                self.assertRegex(kept["askedAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                blob = sh("git", "hash-object", ".agents/deliveries/FX-1.json", cwd=fx.main).stdout.strip()
+                self.assertEqual(kept["blob"], blob)
+                self.assertFalse(self.kept(fx, "FX-5").exists(), "an open answer was kept")
+                # The next command asks about FX-5 only, and so does one after a commit that leaves FX-1's file alone,
+                # whatever the tracker would now say.
+                self.assertEqual(self.picked(fx)[::2], (0, ["FX-6"]))
+                self.assertEqual(self.asked(calls), ["FX-5"])
+                self.states(fx, {"FX-1": "started", "FX-5": "started"}, "the tracker reopens FX-1 alone")
+                self.assertEqual(self.picked(fx)[::2], (0, ["FX-6"]))
+                self.assertEqual(self.asked(calls), ["FX-5"])
+
+    def test_an_open_answer_and_a_failed_ask_are_not_kept(self) -> None:
+        fx = self.fixture({"FX-1": "started", "FX-5": "started"})
+        calls = self.counted(fx)
+        for states in ({"FX-1": "fail"}, {"FX-1": "printfail:completed"}, {"FX-1": "as:FX-9:completed"},
+                       {"FX-1": "started"}):
+            with self.subTest(states=states):
+                self.states(fx, {**states, "FX-5": "started"}, f"the tracker says {states}")
+                self.assertEqual(self.picked(fx)[0], 2)
+                self.assertFalse(self.kept(fx).exists())
+                self.assertEqual(self.picked(fx)[0], 2)
+                self.assertEqual(self.asked(calls), ["FX-1", "FX-1", "FX-5", "FX-5"])
+        self.assertFalse((fx.main / ".git/run-delivery/tracker-closed").exists())
+
+    def test_a_changed_delivery_file_a_reopened_record_and_a_command_naming_it_each_ask_again(self) -> None:
+        fx = self.fixture({"FX-1": "completed", "FX-5": "started"})
+        calls = self.counted(fx)
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        # Its delivery file changes: asked again, and kept again at the new file.
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "headline": "FX-1: renamed"}, indent=2))
+        commit(fx.main, "FX-1: a new headline")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(self.picked(fx)[::2], (0, ["FX-6"]))
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        blob = sh("git", "hash-object", ".agents/deliveries/FX-1.json", cwd=fx.main).stdout.strip()
+        self.assertEqual(json.loads(self.kept(fx).read_text())["blob"], blob)
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-5"])
+        # A command naming it: the next one asks again.
+        fx.flow("--delivery", "FX-1", "lead-hints", cwd=fx.main)
+        self.assertFalse(self.kept(fx).exists())
+        calls.unlink(missing_ok=True)
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        # Its record reopens after the answer: asked again. Work already in the record when it was asked isn't one.
+        record = fx.tmp / "record"
+        self.assertFalse(record.exists())
+        record.mkdir()
+        (record / "journal.jsonl").write_text(json.dumps({"id": 1, "kind": "lane.assigned", "subject": "FX-2"}) + "\n")
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-5"])
+        with (record / "journal.jsonl").open("a") as journal:
+            journal.write(json.dumps({"id": 2, "kind": "delivery.closed"}) + "\n")
+            journal.write(json.dumps({"id": 3, "kind": "check.started", "subject": "FX-2"}) + "\n")
+        self.picked(fx)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+
+    def test_a_kept_answer_makes_no_folder_and_is_read_from_a_lane_worktree(self) -> None:
+        fx = self.fixture({"FX-1": "completed", "FX-5": "started"})
+        calls = self.counted(fx)
+        before = sorted(str(p.relative_to(fx.tmp)) for p in fx.tmp.rglob("*") if p.is_dir() and ".git" not in p.parts)
+        self.picked(fx)
+        self.assertTrue(self.kept(fx).exists())
+        after = sorted(str(p.relative_to(fx.tmp)) for p in fx.tmp.rglob("*") if p.is_dir() and ".git" not in p.parts)
+        self.assertEqual(after, before)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        lane = fx.tmp / "lane-worktree"
+        sh("git", "worktree", "add", "-q", "--detach", lane, "HEAD", cwd=fx.main)
+        code, out, stories = self.picked(types.SimpleNamespace(flow=lambda *a, cwd: fx.flow(*a, cwd=lane), main=lane))
+        self.assertEqual((code, stories), (0, ["FX-6"]), out)
+        self.assertEqual(self.asked(calls), ["FX-5"])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
