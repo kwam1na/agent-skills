@@ -2251,7 +2251,9 @@ class PendingFinalTests(unittest.TestCase):
         owed={self.archived('APP-1',published='2026-11-15T00:00:05Z',terminal='capture-pending'):'final-publication-pending',
               self.archived('APP-2',published='2026-11-15T00:00:05Z',terminal='final-publication-pending'):'final-publication-pending',
               self.archived('APP-3',published='2026-11-14T00:00:00Z'):'final-publication-pending',
-              self.archived('APP-4'):'final-publication-pending'}
+              self.archived('APP-4'):'final-publication-pending',
+              # After the close's entry, before its finish mark: a cut of a record that hadn't finished.
+              self.archived('APP-10',published='2026-11-15T00:00:00.500Z'):'final-publication-pending'}
         settled={self.archived('APP-5',published='2026-11-15T00:00:05Z',terminal='published-held'):'final-published',
                  self.archived('APP-6',published='2026-11-15T00:00:05Z',terminal='published'):'pending',
                  self.archived('APP-7',published='2026-11-15T00:00:05Z'):'final-published',
