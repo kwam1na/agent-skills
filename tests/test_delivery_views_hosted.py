@@ -1,7 +1,9 @@
 """Portable publisher boundaries using a local receiver, never Cloudflare proof."""
 from __future__ import annotations
+import collections
 import copy
 import contextlib
+import io
 import signal
 import hashlib
 import importlib.util
@@ -469,6 +471,30 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(hosted.CHILDREN,set())
 
 
+    def test_a_request_child_imports_neither_the_renderer_nor_the_projection(self):
+        """A request child sends bytes and reads the answer. Only an upload, which checks the pending cut it sends against
+        the projection as before, imports the projection and the page's renderer: a status call, a session and a
+        confirmation, which an idle watcher sends, import neither, whose compiling cost each child more than its
+        request did. Its watcher's steps still publish and then confirm."""
+        (self.state/'.git').mkdir();(self.state/'views.json').write_text(json.dumps(CFG))
+        (self.state/'binding.json').write_text(json.dumps({'state':{'directory':'.'}}))
+        modules=self.state/'modules';modules.mkdir()
+        (self.state/'sitecustomize.py').write_text(
+            'import atexit,http.client,json,os,sys\nReal=http.client.HTTPConnection\n'
+            f'def fixture(host,port=None,timeout=None,context=None):\n assert host=="deliveries.example.com"\n return Real("127.0.0.1",{self.server.server_port},timeout=timeout)\n'
+            'http.client.HTTPSConnection=fixture\n'
+            f'atexit.register(lambda:open(os.path.join({str(modules)!r},str(os.getpid())),"w").write(json.dumps(sorted(sys.modules))))\n')
+        args=SimpleNamespace(config='views.json',binding='binding.json',key='APP-1')
+        inputs=views_common.Inputs(self.state,views_common.validate_config(CFG),{'state':{'directory':'.'}},self.state)
+        self.publisher.api=hosted.child_transport(args,inputs)
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'PYTHONPATH':str(self.state)}):
+            result=self.publisher.step(lambda:copy.deepcopy(VALID))
+            self.publisher.step(lambda:copy.deepcopy(VALID))
+        self.assertEqual(result['receipt']['digest'],hashlib.sha256(hosted.public.encode(VALID)).hexdigest())
+        self.assertEqual([call[0] for call in self.observed],['status','session','snapshots','status','confirm'])
+        imported=[sorted(set(json.loads(path.read_text()))&{'render','public_projection'}) for path in modules.iterdir()]
+        self.assertEqual(sorted(imported),[[]]*4+[['public_projection','render']])
+
 class CollectionTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -759,6 +785,408 @@ class CollectionTests(unittest.TestCase):
             hosted.watch(arguments,self.inputs)
         self.assertLessEqual(published[0],10.25);self.assertLessEqual(published[1]-published[0],10.25)
 
+    def idle_reads(self):
+        """What each idle pass of the watcher opens of the record: its main loop's reads and one check of its monitor
+        thread, counted by file, over twenty seconds after its first cut, in which nothing changes."""
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];passes=[];opened=[];window=[];first=[None];mark=[0,0]
+        self.journal('review.recorded',{'digest':'a'*64,'candidateRef':'b'*40})
+        main=threading.current_thread();real_os=os.open;real_io=io.open;real_monitor=hosted.monitor_liveness
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if threading.current_thread() is main and isinstance(path,(str,os.PathLike)) and Path(path).name in ('state.json','journal.jsonl'):
+                    opened.append(Path(path).name)
+                return real(path,*args,**kwargs)
+            return opening
+        def monitor(alive,stop):
+            window.append(alive);return real_monitor(alive,stop)
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=clock[0];mark[:]=[len(opened),len(api.calls)]
+            elif first[0] is not None and clock[0]<=first[0]+20:
+                window[0]()
+                if len(api.calls)==mark[1]:passes.append(collections.Counter(opened[mark[0]:]))
+                mark[:]=[len(opened),len(api.calls)]
+            elif first[0] is not None:(self.state/'state.json').unlink()
+            if clock[0]>60:self.fail('the watcher never published')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted,'monitor_liveness',side_effect=monitor), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        self.assertGreaterEqual(len(passes),60)
+        return passes
+
+    def test_an_idle_pass_reads_neither_the_state_nor_the_journal(self):
+        """An idle pass compares the record's keys and reads neither file, in its main loop or its monitor's check. At
+        the base each opened the state and the journal three times: the final-cut request's record check and
+        `selected_files` in the main loop, and the monitor's check."""
+        self.assertEqual({tuple(sorted(counts.items())) for counts in self.idle_reads()},{()})
+
+    def reaction(self,change,reacted=None):
+        """Seconds of the watcher's clock from `change(c)`, made on an idle pass five seconds after its first cut, to the
+        sleep after the first pass after which `reacted(api)` holds, or to the watcher's end when `reacted` is None: 0
+        is an end on the very next pass. Each test's number is the base's, measured with this harness on it."""
+        if not hasattr(self,'arguments'):self.arguments=self.prepare_watch()
+        arguments=self.arguments;api=FakeAPI();clock=[0.0];first=[None];changed=[None];seen=[None];inputs=[self.inputs]
+        (self.state/'journal.jsonl').write_text('');self.journal('review.recorded',{'digest':'a'*64,'candidateRef':'b'*40})
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None:
+                if any(call[1]=='snapshots' for call in api.calls):first[0]=clock[0]
+            elif changed[0] is None:
+                if clock[0]>=first[0]+5:
+                    changed[0]=clock[0];change(SimpleNamespace(arguments=arguments,api=api,inputs=inputs,calls=len(api.calls),
+                                                               stop=lambda:handlers.call_args_list[0].args[1](signal.SIGTERM,None)))
+            elif reacted is not None and seen[0] is None and reacted(api):
+                seen[0]=clock[0];(self.state/'state.json').unlink()
+            if clock[0]>60:self.fail('the watcher never saw the change')
+        with mock.patch.object(hosted,'load_inputs',side_effect=lambda a:inputs[0]),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal') as handlers,mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        self.assertIsNotNone(changed[0],'the watcher ended before the change')
+        return round((clock[0] if reacted is None else seen[0])-changed[0],6)
+
+    def published_since(self,change):
+        return lambda api:any(call[1]=='snapshots' for call in api.calls[change.calls:])
+
+    def test_a_new_entry_reaches_the_watcher_as_fast_as_before(self):
+        marks=[]
+        def change(c):marks.append(c);self.journal('review.started',{'round':1,'head':'b'*40,'lenses':['lens.outcome-correctness'],'restart':False})
+        self.assertEqual(self.reaction(change,lambda api:self.published_since(marks[0])(api)),hosted.DEBOUNCE+.25)
+
+    def test_a_review_artifact_reaches_the_watcher_as_fast_as_before(self):
+        marks=[]
+        def change(c):
+            marks.append(c);(self.state/'review-artifacts').mkdir();(self.state/'review-artifacts'/('a'*64+'.json')).write_text('artifact')
+        self.assertEqual(self.reaction(change,lambda api:self.published_since(marks[0])(api)),hosted.DEBOUNCE+.25)
+
+    def test_a_stop_reaches_the_watcher_as_fast_as_before(self):
+        self.assertEqual(self.reaction(lambda c:c.stop()),0)
+        self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'stopped')
+
+    def test_a_retry_reaches_the_watcher_as_fast_as_before(self):
+        marks=[]
+        def change(c):marks.append(c);hosted.atomic(self.state/hosted.RETRY,{'nonce':'c'*64,'resume':False})
+        self.assertEqual(self.reaction(change,lambda api:len(api.calls)>marks[0].calls),.25)
+
+    def test_a_removed_record_reaches_the_watcher_as_fast_as_before(self):
+        """Within one pass, as finish line 1 accepts: the watcher ends on the very pass after the removal, as at the base."""
+        self.assertEqual(self.reaction(lambda c:(self.state/'journal.jsonl').unlink()),0)
+
+    def test_a_removed_generation_reaches_the_watcher_as_fast_as_before(self):
+        self.assertEqual(self.reaction(lambda c:Path(c.arguments.generation).rmdir()),0)
+
+    def test_a_changed_config_reaches_the_watcher_as_fast_as_before(self):
+        def change(c):
+            config=copy.deepcopy(self.inputs.config);config['hosted']['repositoryId']='repo_B'
+            c.inputs[0]=SimpleNamespace(**{**vars(self.inputs),'config':config})
+        said=lambda api:(hosted.read_json(self.state/hosted.STATUS,optional=True) or {}).get('code')=='configuration_changed'
+        self.assertEqual(self.reaction(change,said),.25)
+
+    def test_a_close_reaches_the_watcher_as_fast_as_before(self):
+        at=int(time.time()*1000);taken=[]
+        def change(c):
+            hosted.atomic(self.state/hosted.TERMINAL,{'spec':'hosted-terminal/1','entry':1,'source':'.','recordDigest':'d'*64,'requestedAt':at,
+                                                      'retryUntil':at+hosted.FINAL_RETRY_SECONDS*1000,'state':'capture-pending','digest':None,'sourceFingerprint':None})
+        def final(*args,**kwargs):taken.append(True);return {'state':'final-published'}
+        with mock.patch.object(hosted,'terminal_step',side_effect=final):
+            self.assertEqual(self.reaction(change),0)
+        self.assertEqual(taken,[True])
+
+    def test_a_canonical_file_swapped_for_a_link_to_its_own_bytes_is_refused_on_the_next_pass(self):
+        """The link and containment checks read nothing, so they run on every pass, idle or not: a canonical file
+        swapped for a link to a copy of its own bytes, which changes nothing a parse would see, is refused at once, by
+        the same code as at the base."""
+        (self.state/'plan.json').write_text(json.dumps(json.loads((ROOT/'tests/fixtures/delivery-views/hosted/valid-plan-review.json').read_text())['plan']['plan']))
+        for name,code in (('plan.json','source_path'),('needs-you.json','source_path'),('state.json','sidecar_unsafe'),('journal.jsonl','sidecar_unsafe')):
+            with self.subTest(name):
+                if name=='needs-you.json':(self.state/name).write_text(json.dumps({'spec':'delivery-needs-you/1','running':False,'at':'2026-11-15T00:00:00Z','items':[]}))
+                said=[]
+                def change(c,name=name):
+                    copied=self.state/('.copy-'+name);copied.write_bytes((self.state/name).read_bytes())
+                    link=self.state/('.link-'+name);link.symlink_to(copied.name);os.replace(link,self.state/name)
+                def refused(api):
+                    status=hosted.read_json(self.state/hosted.STATUS,optional=True) or {}
+                    if status.get('state')=='failed':said.append(status['code']);return True
+                self.assertEqual(self.reaction(change,refused),.25)
+                self.assertEqual(said,[code])
+                for path in [self.state/name,*self.state.glob('.copy-*')]:path.unlink(missing_ok=True)
+                self.document=render.review_state.initial_state('Portable delivery')
+                self.document['planned']=[{'subject':'APP-1','title':'Work','lane':None,'stage':'building'}]
+                self.write_state();(self.state/'journal.jsonl').write_text('');(self.state/hosted.STATUS).unlink()
+                for leftover in self.state.glob('hosted-*'):leftover.unlink()
+
+    def test_an_idle_minute_publishes_only_confirmations(self):
+        """With nothing changed, the minute after the first cut sends a confirmation every CONFIRM_SECONDS and nothing
+        else: no snapshot."""
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];first=[None]
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=(clock[0],len(api.calls))
+            elif first[0] is not None and clock[0]>first[0][0]+61:(self.state/'state.json').unlink()
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        self.assertEqual([call[1] for call in api.calls[first[0][1]:]],['status','confirm']*2)
+
+    def test_an_idle_confirmation_reads_neither_record_file_and_a_record_write_is_collected_in_full_at_the_next(self):
+        """Over an unchanged record a confirmation reuses the last cut's record-derived parts, opening neither the state
+        nor the journal and collecting nothing, and still carries a lane's run file that moved since: the very cut a
+        collection then gives. A record written again, here with the same bytes, which changes nothing a parse sees, is
+        collected in full, as at the base, and the confirmation after it collects nothing again."""
+        file=json.loads((ROOT/'tests/delivery_views_page/lane-run-file.json').read_text());(self.state/'lane-runs').mkdir()
+        move=lambda done:hosted.atomic(self.state/'lane-runs'/'APP-1.json',{**file,'total':500,'done':done})
+        self.journal('lane.run.started',{'run':file['run'],'kind':'check','head':file['head'],'total':5},lane='lane-1');move(1)
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];first=[None];opened=[];collected=[];done=set();probe=[];probing=[False]
+        main=threading.current_thread();real_os=os.open;real_io=io.open
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if (threading.current_thread() is main and not probing[0] and isinstance(path,(str,os.PathLike))
+                        and Path(path).name in ('state.json','journal.jsonl')):
+                    opened.append((clock[0],Path(path).name))
+                return real(path,*args,**kwargs)
+            return opening
+        def collect(a,i):collected.append(clock[0]);return hosted.collect(i)
+        def collection():
+            # The test's own collection, to compare: its reads aren't the watcher's.
+            probing[0]=True;probe.append(hosted.collect(self.inputs));probing[0]=False
+        def at(when):
+            due=first[0] is not None and clock[0]>=first[0]+when and when not in done
+            if due:done.add(when)
+            return due
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=clock[0]
+            if at(15):move(2)
+            if at(31):collection()
+            if at(45):
+                same=self.state/'.same-state.json';same.write_bytes((self.state/'state.json').read_bytes());os.replace(same,self.state/'state.json')
+            if at(80):(self.state/'state.json').unlink()
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        start=first[0];after=[call for call in api.calls if call[1]!='status'][2:]
+        # The confirmation at 30 seconds sends the remade cut, the write at 45 is collected after its debounce, and the
+        # confirmation at 60 sends the cut it holds.
+        self.assertEqual([call[1] for call in after],['snapshots','snapshots','confirm'],[call[1] for call in after])
+        remade=json.loads(after[0][2])
+        self.assertEqual(remade['laneRuns']['APP-1']['done'],2)
+        self.assertEqual(hosted.public.encode(remade),hosted.public.encode(probe[0]))
+        self.assertEqual([round(when-start,2) for when in collected if start<when<start+80],[hosted.DEBOUNCE+45],collected)
+        self.assertEqual([name for when,name in opened if start<when<start+45],[])
+        self.assertIn('state.json',[name for when,name in opened if start+45<=when<start+60])
+        self.assertEqual([name for when,name in opened if start+60<=when<start+80],[])
+
+    def confirmations(self,changes,*patches):
+        """Run the watcher for 80 seconds after its first cut, calling each of `changes`, by its second after that cut,
+        on the first pass at or past it, under `patches`. What it sent after the first cut, but status calls, when it
+        collected, by seconds after the cut, and the first cut's bytes."""
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];first=[None];collected=[];done=set()
+        def collect(a,i):collected.append(clock[0]);return hosted.collect(i)
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=(clock[0],len(api.calls))
+            for when,change in changes.items():
+                if first[0] is not None and clock[0]>=first[0][0]+when and when not in done:done.add(when);change()
+            if first[0] is not None and clock[0]>=first[0][0]+80:(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>200:self.fail(f'the watcher never ended: {hosted.read_json(self.state/hosted.STATUS,optional=True)}')
+        with contextlib.ExitStack() as stack:
+            for patch in patches:stack.enter_context(patch)
+            with mock.patch.object(hosted,'load_inputs',side_effect=lambda a:self.inputs),mock.patch.object(hosted,'Transport'), \
+                 mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect), \
+                 mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+                 mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+                hosted.watch(arguments,self.inputs)
+        start,mark=first[0]
+        return ([(call[1],json.loads(call[2]) if call[1]=='snapshots' else None) for call in api.calls[mark:] if call[1]!='status'],
+                [round(when-start,2) for when in collected if start<when<start+80],
+                next(call[2] for call in reversed(api.calls[:mark]) if call[1]=='snapshots'))
+
+    def test_a_runs_view_that_moved_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """The runs view moves without a record write. A confirmation reads it, and one that moved is collected in
+        full: the held cut isn't sent again."""
+        moved=[0];config=copy.deepcopy(self.inputs.config);config['runs']={'argv':['runs-command'],'timeoutSeconds':10}
+        self.inputs=SimpleNamespace(**{**vars(self.inputs),'config':config})
+        def runs(doc,config,argv,run):run('runs','list','--json');return {}
+        real=hosted.views.run_json
+        answer=lambda argv,**kwargs:{'spec':'run-list/1','runs':[],'moved':moved[0]} if argv[-3:]==['runs','list','--json'] else real(argv,**kwargs)
+        sent,collected,_=self.confirmations({15:lambda:moved.__setitem__(0,1)},
+            mock.patch.object(hosted,'read_runs',side_effect=runs),mock.patch.object(hosted.views,'run_json',side_effect=answer))
+        self.assertEqual([name for name,_ in sent],['snapshots','confirm'])
+        # Collected once, by the confirmation thirty seconds after the cut.
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+
+    def test_a_configuration_that_changed_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """A configuration read again with another title, the record unchanged, is collected in full at the next
+        confirmation, whose cut carries the new title."""
+        def change():
+            config=copy.deepcopy(self.inputs.config);config['title']='Renamed';self.inputs=SimpleNamespace(**{**vars(self.inputs),'config':config})
+        sent,collected,_=self.confirmations({15:change})
+        self.assertEqual([name for name,_ in sent],['snapshots','confirm'])
+        # Collected once, by the confirmation thirty seconds after the cut.
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+        self.assertEqual(sent[0][1]['view']['title'],'Renamed')
+
+    def test_a_binding_that_changed_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """A binding read again with another publisher, the configuration and the record unchanged, is collected in full
+        at the next confirmation."""
+        def change():
+            binding={**self.inputs.binding,'state':{**self.inputs.binding['state'],'publishers':[{'argv':['another']}]}}
+            self.inputs=SimpleNamespace(**{**vars(self.inputs),'binding':binding})
+        sent,collected,_=self.confirmations({15:change})
+        # Collected once, by the confirmation thirty seconds after the cut, and confirmed: the cut is the same.
+        self.assertEqual([name for name,_ in sent],['confirm','confirm'])
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+
+    def test_a_record_replaced_with_the_same_size_and_time_just_before_a_confirmation_is_collected_in_full_at_it(self):
+        """A state replaced, its size and modification time kept and only its inode new, within the debounce of the
+        next confirmation, is collected in full at that confirmation rather than confirmed from the held cut."""
+        def replace():
+            path=self.state/'state.json';seen=path.stat();copied=self.state/'.same.json'
+            copied.write_bytes(path.read_bytes());os.utime(copied,ns=(seen.st_atime_ns,seen.st_mtime_ns));os.replace(copied,path)
+        sent,collected,_=self.confirmations({29.5:replace})
+        # Collected by the confirmation, before the main loop's debounce would have.
+        self.assertTrue(collected and collected[0]<29.5+hosted.DEBOUNCE,collected)
+
+    def test_a_status_override_that_expires_while_the_record_is_idle_is_collected_in_full_at_the_next_confirmation(self):
+        """The record's status line is worked out against the clock: an override that expires while nothing is written
+        is collected in full at the next confirmation, whose cut carries the derived line, as at the base."""
+        import datetime
+        start=datetime.datetime(2026,11,15,tzinfo=datetime.timezone.utc)
+        at=lambda seconds:(start+datetime.timedelta(seconds=seconds)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+        self.document['meta']['statusOverride']={'text':'Held for the lead','setAt':at(0),'expiresAt':at(45)}
+        self.write_state()
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.render.review_state,'now',side_effect=lambda:at(hosted.time.monotonic())))
+        self.assertEqual(json.loads(cut)['document']['status']['source'],'override')
+        self.assertEqual([name for name,_ in sent],['confirm','snapshots'])
+        self.assertEqual(sent[1][1]['document']['status']['source'],'derived')
+        self.assertEqual(len(collected),1);self.assertTrue(45<=collected[0]<=60,collected)
+
+    def test_an_idle_minute_validates_its_cut_once(self):
+        """The same bytes validate as they did: an idle minute's confirmations, over the cut the first collection
+        validated, validate nothing again."""
+        real=hosted.public.validate;validated=[]
+        def validate(value,**kwargs):validated.append(hosted.public.encode(value));return real(value,**kwargs)
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.public,'validate',side_effect=validate))
+        self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
+        self.assertEqual(validated.count(cut),1)
+
+    def test_an_idle_minutes_confirmations_neither_parse_nor_encode_the_held_cut(self):
+        """A confirmation over the record its watcher holds sends the cut it holds, as an object and as bytes: the held
+        cut is encoded once, at the pass that first cut it, and never parsed or encoded at a confirmation."""
+        real_encode=hosted.public.encode;real_loads=hosted.json.loads;encoded=[];parsed=[]
+        def encode(value):
+            data=real_encode(value)
+            if isinstance(value,dict) and 'sourceFingerprint' in value:encoded.append((hosted.time.monotonic(),data))
+            return data
+        def loads(text,*args,**kwargs):
+            parsed.append((hosted.time.monotonic(),text));return real_loads(text,*args,**kwargs)
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.public,'encode',side_effect=encode),
+                                              mock.patch.object(hosted.json,'loads',side_effect=loads))
+        self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
+        first={when for when,data in encoded if data==cut};self.assertEqual(len(first),1)
+        # Only the pass that first cut it parses it, as the viewer receives it.
+        self.assertEqual({when for when,text in parsed if (text.encode() if isinstance(text,str) else bytes(text))==cut}-first,set())
+
+    def test_a_held_cut_dropped_by_a_failed_confirmation_read_leaves_the_publisher_holding_no_bytes(self):
+        """A confirmation whose reads fail drops the held cut and is collected in full; the publisher lets go of the
+        held bytes with it, so a watcher keeps no copy of a cut it no longer holds."""
+        publishers=[];real=hosted.moving_reads;clock=lambda:hosted.time.monotonic()
+        class Recording(hosted.Publisher):
+            def __init__(self,*args,**kwargs):super().__init__(*args,**kwargs);publishers.append(self)
+        started=[]
+        def failing(*args,**kwargs):
+            if not started:started.append(clock())
+            if clock()-started[0]>=15:raise OSError('unreadable')
+            return real(*args,**kwargs)
+        sent,collected,_=self.confirmations({},mock.patch.object(hosted,'Publisher',Recording),
+                                            mock.patch.object(hosted,'moving_reads',side_effect=failing))
+        self.assertEqual([name for name,_ in sent],['confirm']*2)
+        self.assertEqual(len(collected),2)
+        self.assertTrue(publishers);self.assertEqual([publisher.encoded for publisher in publishers],[None]*len(publishers))
+
+    def machine(self):
+        """A machine ledger of this test's own, its pressure fixed, holding a claim of this delivery in this repository and
+        one of another's."""
+        folder=self.root/'machine';self.enterContext(mock.patch.dict(os.environ,{'AGENT_SKILLS_MACHINE_DIR':str(folder)}))
+        views=hosted.render.state_views()
+        self.enterContext(mock.patch.object(views,'machine_reading',return_value={'cores':10,'load5':1.0,'swapUsedBytes':None}))
+        ledger=views._machine_module().Ledger(folder);ledger.set_capacity(10,'a test')
+        (self.root/'.git').mkdir(exist_ok=True);repository=str((self.root/'.git').resolve())
+        for claim in (ledger.request('run','ours',slots=2,repository=repository,delivery='Portable delivery'),
+                      ledger.request('run','theirs',slots=3,repository='/elsewhere/.git',delivery='OTHER-1')):
+            self.addCleanup(claim.release)
+
+    def test_a_machine_block_given_no_owners_is_todays_and_given_the_records_owners_reads_no_state(self):
+        """`read_machine_block` given no owners reads each record's state for them, as it always has; given the
+        `claimants_of` of the state a caller holds, it gives the same block without opening the state."""
+        self.machine();opened=[];real=hosted.render._bounded_text
+        def bounded(path,*args):opened.append(Path(path).name);return real(path,*args)
+        today=hosted.render.read_machine_block(self.state)
+        with mock.patch.object(hosted.render,'_bounded_text',side_effect=bounded):
+            given=hosted.render.read_machine_block(self.state,owners=[hosted.render.claimants_of(self.state,self.document)])
+            self.assertNotIn('state.json',opened)
+            default=hosted.render.read_machine_block(self.state)
+            self.assertIn('state.json',opened)
+        for block in (today,given,default):block['readAt']=None
+        self.assertEqual(given,today);self.assertEqual(default,today)
+        self.assertEqual([claim.get('ours') for claim in today['running']],[True,None])
+
+    def test_an_idle_confirmation_with_the_machine_busy_reads_neither_record_file(self):
+        """With claims on the machine, a confirmation reads the machine and names this delivery's own claims from the
+        record it holds: it opens neither the state nor the journal, and sends what a collection would."""
+        arguments=self.prepare_watch();self.machine();api=FakeAPI();clock=[0.0];first=[None];opened=[];probe=[];probing=[False]
+        main=threading.current_thread();real_os=os.open;real_io=io.open
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if (threading.current_thread() is main and not probing[0] and isinstance(path,(str,os.PathLike))
+                        and Path(path).name in ('state.json','journal.jsonl') and first[0] is not None):
+                    opened.append((clock[0],Path(path).name))
+                return real(path,*args,**kwargs)
+            return opening
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=(clock[0],len(api.calls))
+            if first[0] is not None and clock[0]>=first[0][0]+31 and not probe:
+                probing[0]=True;probe.append(hosted.collect(self.inputs));probing[0]=False
+            if first[0] is not None and clock[0]>=first[0][0]+65:(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>200:self.fail('the watcher never ended')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        start,mark=first[0]
+        self.assertEqual([call[1] for call in api.calls[mark:] if call[1]!='status'],['confirm']*2)
+        self.assertEqual([name for when,name in opened if when<start+65],[])
+        first_cut=json.loads(next(call[2] for call in reversed(api.calls[:mark]) if call[1]=='snapshots'))
+        self.assertEqual(first_cut['machine']['running'],probe[0]['machine']['running'])
+        self.assertEqual([claim.get('ours') for claim in first_cut['machine']['running']],[True,None])
+
+    def test_a_closed_records_moving_reads_carry_no_machine_as_its_cut_carries_none(self):
+        """A closed delivery's cut carries no machine, so what a confirmation reads of it carries none either, while an
+        open or reopened one's carries the machine's public row."""
+        machine={'name':'m','capacity':10,'used':2,'running':[{'label':'x','delivery':'D','story':'S','repository':'r','slots':2,'exclusive':False,
+                 'enqueuedAt':None,'startedAt':None,'expectedEnd':None,'usualSeconds':None}],'waiting':[],'overrides':[],'load':1,'cores':10,
+                 'swapUsedBytes':None,'limits':None,'readAt':'2026-11-15T00:00:00Z'}
+        document={'state':self.document,'journal':[{'id':1,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','lane':None,'subject':None,'data':{}}]}
+        with mock.patch.object(hosted.render,'read_machine_block',return_value=machine):
+            self.assertIsNone(hosted.moving_reads(self.state,self.inputs,document)['machine'])
+            self.assertEqual(hosted.moving_reads(self.state,self.inputs,{**document,'journal':[]})['machine']['running'],[{'slots':2}])
+            # Work after the close reopens it, as the page reads it, and its cut carries the machine again.
+            reopened={**document,'journal':[*document['journal'],{'id':2,'kind':'lane.assigned','at':'2026-11-15T00:00:01Z','lane':'lane-1','subject':'APP-1','data':{}}]}
+            self.assertEqual(hosted.moving_reads(self.state,self.inputs,reopened)['machine']['running'],[{'slots':2}])
+
     def watched(self,arguments,api,step,collect=None):
         """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
         clock=[0.0];seen=[0]
@@ -1026,6 +1454,120 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(hosted.CHILDREN,set())
 
 
+    def test_a_real_collection_child_hands_its_watcher_the_base_an_in_process_collection_keeps(self):
+        """A watcher remakes a held cut from the fingerprint base its child collection hands back: the real child gives
+        the base an in-process collection of the same inputs keeps, under its cut's own fingerprint, and nothing else."""
+        arguments=self.prepare_watch();hosted.BASES.clear();self.addCleanup(hosted.BASES.clear)
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            value=hosted.child_collect(arguments,self.inputs)
+        handed=dict(hosted.BASES);hosted.BASES.clear()
+        # From where the child runs, which its relative configuration and binding paths are read against.
+        with contextlib.chdir(self.root):kept=hosted.collect(self.inputs,arguments)
+        self.assertEqual(list(handed),[value['sourceFingerprint']])
+        self.assertEqual(value['sourceFingerprint'],kept['sourceFingerprint'])
+        self.assertEqual(handed,hosted.BASES)
+
+class KeptTests(unittest.TestCase):
+    """A watcher's kept reads: decision 1's three properties, and that an unchanged file isn't read again."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name).resolve()/'state.json';self.path.write_text('{"value":1}')
+        self.kept=hosted.Kept();real=hosted.regular;self.reads=[]
+        def counted(path,*args):self.reads.append(path.name);return real(path,*args)
+        self.enterContext(mock.patch.object(hosted,'regular',side_effect=counted))
+    def value(self):
+        return self.kept.derive('value',[self.path],100,lambda data:json.loads(data[0]))
+    def replace(self,text,*,like):
+        """Replace the file with `text` by a rename, giving the new file the size and times of `like`'s stat."""
+        other=self.path.with_name('.other');other.write_text(text)
+        os.utime(other,ns=(like.st_atime_ns,like.st_mtime_ns));os.replace(other,self.path)
+    def test_an_unchanged_file_is_read_once(self):
+        self.assertEqual([self.value(),self.value(),self.value()],[{'value':1}]*3)
+        self.assertEqual(self.reads,['state.json'])
+    def test_a_replace_with_the_same_size_and_time_but_a_new_inode_is_read_again(self):
+        self.assertEqual(self.value(),{'value':1});before=os.stat(self.path)
+        self.replace('{"value":2}',like=before);after=os.stat(self.path)
+        self.assertEqual((after.st_size,after.st_mtime_ns),(before.st_size,before.st_mtime_ns));self.assertNotEqual(after.st_ino,before.st_ino)
+        self.assertEqual(self.value(),{'value':2});self.assertEqual(self.reads,['state.json']*2)
+    def test_a_replace_after_the_bytes_are_read_and_before_the_read_returns_is_read_again_next_time(self):
+        real=hosted.regular
+        def replaced(path,*args):
+            held=real(path,*args);self.replace('{"value":2}',like=os.stat(path));return held
+        with mock.patch.object(hosted,'regular',side_effect=replaced):self.assertEqual(self.value(),{'value':1})
+        self.assertEqual(self.value(),{'value':2})
+    def test_an_append_between_the_key_and_the_read_is_read_again_next_time(self):
+        """The key is taken before the read, so bytes that land between them make a key older than the bytes: the next
+        pass reads the file again, never a key newer than what it keeps."""
+        journal=self.path.with_name('journal.jsonl');journal.write_bytes(b'{"id":1}\n');real=os.fstat
+        def appending(descriptor):
+            taken=real(descriptor)
+            with journal.open('ab') as stream:stream.write(b'{"id":2}\n')
+            return taken
+        lines=lambda:self.kept.derive('lines',[journal],100,lambda data:data[0].decode().split())
+        with mock.patch.object(hosted.os,'fstat',side_effect=appending):self.assertEqual(lines(),['{"id":1}','{"id":2}'])
+        self.assertEqual(lines(),['{"id":1}','{"id":2}']);self.assertEqual(self.reads,['journal.jsonl']*2)
+        self.assertEqual(lines(),['{"id":1}','{"id":2}']);self.assertEqual(self.reads,['journal.jsonl']*2)
+    def test_a_caller_that_changes_what_it_was_handed_leaves_the_next_callers_copy_untouched(self):
+        self.value()['value']=99
+        self.assertEqual(self.value(),{'value':1})
+        sidecar=self.path.with_name(hosted.TERMINAL);sidecar.write_text('{"spec":"x"}')
+        hosted.read_json(sidecar,kept=self.kept)['spec']='changed'
+        self.assertEqual(hosted.read_json(sidecar,kept=self.kept),{'spec':'x'})
+    def test_a_link_is_refused_even_where_its_target_was_kept(self):
+        self.value();target=self.path.with_name('target.json');target.write_text('{"value":1}')
+        link=self.path.with_name('.link');link.symlink_to(target.name);os.replace(link,self.path)
+        with self.assertRaisesRegex(hosted.PublishError,'^sidecar_unsafe$'):self.value()
+    def test_a_removed_file_reads_as_none_and_a_refusal_is_never_kept(self):
+        self.path.unlink();self.assertIsNone(self.kept.derive('gone',[self.path],100,lambda data:data[0]))
+        self.path.write_text('not json')
+        for _ in range(2):
+            with self.assertRaises(ValueError):self.value()
+        # The absent file was asked for once; the bad bytes are read once and parsed, and refused, on each call.
+        self.assertEqual(self.reads,['state.json']*2)
+        self.path.write_text('{"value":3}');self.assertEqual(self.value(),{'value':3})
+
+
+    def record(self,*,closed):
+        """A record beside `self.path` (its state), closed by entry 1 when `closed`, else open."""
+        state=render.review_state.initial_state('Kept')
+        if closed:state['meta']['closing']={'started':{'entry':1,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':1,'at':'2026-11-15T00:00:01Z'}}
+        self.path.write_text(json.dumps(state))
+        self.path.with_name('journal.jsonl').write_text(json.dumps({'id':1,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}})+'\n')
+        return self.path.parent
+    def finished(self,directory):
+        worked=[];real=hosted.finished_entry
+        def counted(document):worked.append(True);return real(document)
+        with mock.patch.object(hosted,'finished_entry',side_effect=counted):return self.kept.finished(directory),len(worked)
+    def test_a_records_finished_entry_is_worked_out_once_while_its_files_keep_their_keys(self):
+        directory=self.record(closed=True)
+        self.assertEqual([self.finished(directory) for _ in range(3)],[(1,1),(1,0),(1,0)])
+    def test_a_records_finished_entry_is_worked_out_again_for_a_state_with_the_same_size_and_time_but_a_new_inode(self):
+        """Decision 1's key holds the inode: a state replaced with the same size and time, its close's finish mark gone
+        by an edit that keeps the length, is worked out again."""
+        directory=self.record(closed=True);self.assertEqual(self.finished(directory),(1,1))
+        before=os.stat(self.path);text=self.path.read_text().replace('"finished"','"finishex"')
+        self.replace(text,like=before);self.assertNotEqual(os.stat(self.path).st_ino,before.st_ino)
+        self.assertEqual(self.finished(directory),(None,1))
+    def test_a_records_finished_entry_is_worked_out_again_after_a_replace_during_its_read(self):
+        """Decision 1's key is taken before the read: a state replaced after its bytes are read, before the read returns,
+        is worked out again on the next call."""
+        directory=self.record(closed=True);real=hosted.regular;text=self.path.read_text().replace('"finished"','"finishex"')
+        def replaced(path,*args):
+            held=real(path,*args)
+            if path.name=='state.json':self.replace(text,like=os.stat(path))
+            return held
+        with mock.patch.object(hosted,'regular',side_effect=replaced):self.finished(directory)
+        # Kept under the key taken before the replace, so the next call works it out again from the new state.
+        self.assertEqual(self.finished(directory),(None,1))
+    def test_a_caller_that_changes_its_copy_of_the_record_leaves_the_kept_finished_entry_untouched(self):
+        """Decision 1's copy: what a caller is handed of the record is its own, so changing it changes no kept value."""
+        directory=self.record(closed=True);self.assertEqual(self.finished(directory),(1,1))
+        handed=self.kept.derive(('record',str(directory)),[directory/'state.json',directory/'journal.jsonl'],hosted.public.MAX_SOURCE_BYTES,
+                                lambda data:hosted.parsed_record(*data))
+        handed['state']['meta']['closing']={};handed['journal'].clear()
+        self.assertEqual(self.finished(directory),(1,0))
+        self.assertEqual(hosted.finished_entry(self.kept.record(directory)),1)
+
 class ProcessTests(unittest.TestCase):
     run_quietly=True
     def setUp(self):
@@ -1062,6 +1604,39 @@ class ProcessTests(unittest.TestCase):
                 (self.state/hosted.OWNER).unlink()
                 if removed=='state.json':(self.state/'state.json').write_text(json.dumps(render.review_state.initial_state('Restored')))
                 else:self.gen.mkdir()
+    def watcher(self,archive_root,request):
+        """A watcher process on this record with `archive_root`, its final-cut request `request` (bytes) written first."""
+        (self.state/hosted.TERMINAL).write_bytes(request)
+        child=subprocess.Popen([sys.executable,'-B',str(SCRIPT),'watch',*self.arguments,'--archive-root',str(archive_root)],cwd=self.root,
+            env={k:v for k,v in os.environ.items() if k!='FIXTURE_PUBLISH_TOKEN'},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+        def cleanup():
+            if child.poll() is None:child.terminate()
+            child.wait(timeout=5)
+        self.addCleanup(cleanup)
+        return child
+    def request(self,until):
+        at=int(time.time()*1000)
+        return json.dumps({'spec':'hosted-terminal/1','entry':1,'source':'.','recordDigest':'d'*64,'requestedAt':at,'retryUntil':until,
+                           'state':'capture-pending','digest':None,'sourceFingerprint':None}).encode()
+    def test_an_archives_watcher_whose_request_cant_be_read_exits_and_says_why(self):
+        child=self.watcher(self.state,b'{"spec":')
+        child.wait(timeout=10)
+        self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['code'],'sidecar_corrupt')
+        self.assertFalse(hosted.locked(self.state/hosted.LOCK))
+    def test_an_archives_watcher_runs_until_its_window_ends_and_no_longer(self):
+        until=int(time.time()*1000)+2500;child=self.watcher(self.state,self.request(until))
+        while time.time()*1000<until-1000:
+            self.assertIsNone(child.poll(),'the watcher ended before its window');time.sleep(.05)
+        child.wait(timeout=10);ended=time.time()*1000
+        self.assertGreaterEqual(ended,until);self.assertLess(ended,until+5000)
+        self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'final-publication-pending')
+    def test_a_live_deliverys_watcher_whose_request_cant_be_read_runs_while_its_record_does(self):
+        archives=self.root/'archives';archives.mkdir();child=self.watcher(archives,b'{"spec":')
+        deadline=time.monotonic()+1.5
+        while time.monotonic()<deadline:
+            self.assertIsNone(child.poll(),'the live watcher ended with its record open');time.sleep(.05)
+        (self.state/'state.json').unlink()
+        child.wait(timeout=10)
     def test_stop_checks_process_identity_and_lock_before_signalling(self):
         child=self.launch();record=hosted.read_json(self.state/hosted.OWNER)
         for bad in ({**record,'started':'a different process'},{**record,'scriptDigest':'f'*64}):

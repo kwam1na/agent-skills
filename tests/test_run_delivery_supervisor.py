@@ -44,6 +44,7 @@ from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard,
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.test_run_delivery import ROOT, fresh_tool
 from tests import test_collab_partitions as partitions
+from tests import test_collab_colead_runtime as colead_runtime
 from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
@@ -173,6 +174,15 @@ if said == "lane-done":
     import subprocess
     subprocess.run([sys.executable, "-B", os.environ["FX_STATE_TOOL"], "--dir", os.environ["FX_RECORD"], "focus",
                     "--lane", "lane-1", "--text", "done", "--state", "done"], check=True, capture_output=True)
+if said == "fail-moving":
+    # The queue lands a commit while the run fails: the base moves on the remote and in the lead's checkout.
+    import subprocess
+    main = os.environ["FX_MAIN"]
+    git = lambda *args: subprocess.run(["git", "-C", main, *args], check=True, capture_output=True, text=True).stdout.strip()
+    landed = git("commit-tree", "origin/feature/FX-1^{tree}", "-p", "origin/feature/FX-1", "-m", "landed meanwhile")
+    git("push", "-q", "origin", f"{landed}:refs/heads/feature/FX-1")
+    git("fetch", "-q", "origin")
+    said = "fail"
 if said == "fail":
     print("fullHealth: test_parser failed")
 if said == "flaky":
@@ -5540,6 +5550,452 @@ class SupervisorPassTests(unittest.TestCase):
 
     def holds(self, fx: Fixture) -> list[str]:
         return self.once(fx)["closeHeldBy"]
+
+
+class PassReadsKeptTests(unittest.TestCase):
+    """The reads a pass keeps, in this process, on the tool's own source: each kept file read is read again when its
+    file is replaced, even at the same size and time, or replaced as it is read; each caller gets a copy of its own;
+    and the base head is read again after a child that may move it."""
+
+    def setUp(self) -> None:
+        self.rd = loaded_run_delivery(self, "run_delivery_pass_reads")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.record = self.tmp / "record"
+        delivery_state.init(self.record, "FX-1")
+        delivery_state.append_journal(self.record, kind="decision.recorded", data={"text": "First.", "why": "A case."})
+        self.c = types.SimpleNamespace(state=self.record, release=ROOT, flow_log=self.tmp / "flow-log", delivery="FX-1")
+        self.reads = self.rd.PassReads(self.c)
+
+    def replaced(self, path: Path, text: str, *, same_time: bool = False) -> None:
+        """`path` replaced by a new file holding `text`, as the state tool writes, at the old time when asked."""
+        before = path.stat()
+        fresh = path.with_name(path.name + ".new")
+        fresh.write_text(text)
+        if same_time:
+            os.utime(fresh, ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(fresh, path)
+
+    def kept_files(self):
+        """Each kind of file read a pass keeps, with what reads it through the pass and the text it reads as two values."""
+        binding = self.tmp / "orchestration.json"
+        log = self.tmp / "FX-1.full-health.jsonl"
+        return ((binding, lambda: self.reads.text(binding), ('{"a": 1}\n', '{"b": 2}\n'), ('{"a": 1}\n', '{"b": 2}\n')),
+                (log, lambda: self.reads.lines(log), ('{"head": "1"}\n', '{"head": "2"}\n'), ([{"head": "1"}], [{"head": "2"}])))
+
+    def test_a_file_replaced_at_the_same_size_and_time_is_read_again(self) -> None:
+        for path, read, (first, second), (was, now) in self.kept_files():
+            with self.subTest(path=path.name):
+                path.write_text(first)
+                self.assertEqual(read(), was)
+                before = path.stat()
+                self.replaced(path, second, same_time=True)
+                after = path.stat()
+                self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+                self.assertNotEqual(after.st_ino, before.st_ino)
+                self.assertEqual(read(), now)
+        self.assertEqual(self.reads.record()["state"]["meta"]["headline"], "FX-1")
+        state = self.record / "state.json"
+        self.replaced(state, state.read_text().replace('"FX-1"', '"FX-9"'), same_time=True)
+        self.assertEqual(self.reads.record()["state"]["meta"]["headline"], "FX-9")
+
+    def test_a_file_replaced_as_it_is_read_is_read_again_next_time(self) -> None:
+        for path, read, (first, second), (was, now) in self.kept_files():
+            with self.subTest(path=path.name):
+                path.write_text(first)
+                kept = self.rd.PassReads.kept
+                def replaced_mid_read(reads, at, parse, _path=path, _second=second):
+                    def parse_then_replace(data):
+                        value = parse(data)
+                        self.replaced(_path, _second)
+                        return value
+                    return kept(reads, at, parse_then_replace)
+                with mock.patch.object(self.rd.PassReads, "kept", replaced_mid_read):
+                    self.assertEqual(read(), was)
+                self.assertEqual(read(), now)
+        shown = self.rd.shown_record
+        def journalled_after_the_read(release, state):
+            doc = shown(release, state)
+            delivery_state.append_journal(state, kind="decision.recorded", data={"text": "Later.", "why": "A case."})
+            return doc
+        with mock.patch.object(self.rd, "shown_record", journalled_after_the_read):
+            self.assertEqual(self.reads.record()["journal"][-1]["data"]["text"], "First.")
+        self.assertEqual(self.reads.record()["journal"][-1]["data"]["text"], "Later.")
+
+    def test_a_caller_that_changes_what_it_was_handed_leaves_the_next_caller_s_copy_untouched(self) -> None:
+        log = self.tmp / "FX-1.full-health.jsonl"
+        log.write_text('{"head": "1"}\n')
+        self.reads.lines(log)[0]["head"] = "changed"
+        self.assertEqual(self.reads.lines(log), [{"head": "1"}])
+        self.reads.record()["state"]["meta"]["headline"] = "changed"
+        self.reads.record()["journal"].clear()
+        doc = self.reads.record()
+        self.assertEqual((doc["state"]["meta"]["headline"], len(doc["journal"])), ("FX-1", 1))
+        derived = {"lanes": {"lane-1"}}
+        self.reads.roles("seat roles", lambda: derived)["lanes"].add("lane-2")
+        self.assertEqual(self.reads.roles("seat roles", lambda: self.fail("worked out again")), {"lanes": {"lane-1"}})
+        journal = [{"id": 1}]
+        self.reads.roles("shared seat", lambda: (delivery_state, journal, "a"))[1].clear()
+        self.assertEqual(self.reads.roles("shared seat", lambda: self.fail("worked out again"))[1], [{"id": 1}])
+
+    def test_a_write_to_the_record_is_seen_by_the_next_read_and_the_roles_are_worked_out_again(self) -> None:
+        self.assertEqual(len(self.reads.record()["journal"]), 1)
+        worked = []
+        self.reads.roles("seat roles", lambda: worked.append(1))
+        delivery_state.append_journal(self.record, kind="decision.recorded", data={"text": "Then.", "why": "A case."})
+        self.assertEqual(self.reads.record()["journal"][-1]["data"]["text"], "Then.")
+        self.reads.roles("seat roles", lambda: worked.append(2))
+        self.assertEqual(worked, [1, 2])
+
+    def test_a_kept_record_s_publication_is_worked_out_again_from_the_files_beside_it(self) -> None:
+        self.assertFalse(self.reads.record()["publication"]["recoveryPending"])
+        (self.record / delivery_state.RECOVERY_FILE).write_text("{}\n")
+        self.assertTrue(self.reads.record()["publication"]["recoveryPending"])
+
+    def test_the_base_head_is_read_again_after_a_child_that_may_move_it_and_at_each_step(self) -> None:
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        sh("git", "init", "-q", "-b", "main", cwd=repo)
+        quieten(repo)
+        (repo / "a.txt").write_text("a\n")
+        commit(repo, "first")
+        sh("git", "update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo)
+        first = sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
+        (repo / "a.txt").write_text("b\n")
+        commit(repo, "second")
+        second = sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
+        self.c.base_ref = "origin/main"
+        rev_parses = []
+        run = self.rd.run
+        def counted(argv, cwd=None, **kwargs):
+            rev_parses.append(argv[1]) if argv[:2] == ["git", "rev-parse"] else None
+            return run(argv, cwd=repo if cwd is None else cwd, **kwargs)
+        with mock.patch.object(self.rd, "PASS_READS", self.reads), mock.patch.object(self.rd, "run", counted):
+            self.assertEqual(self.reads.base_head(), first)
+            sh("git", "update-ref", "refs/remotes/origin/main", second, cwd=repo)  # moved by another process
+            self.rd.run(["git", "rev-parse", "HEAD"])  # a read: the head stands
+            self.assertEqual(self.reads.base_head(), first)
+            self.assertEqual(rev_parses, ["rev-parse", "rev-parse"])
+            sh("git", "update-ref", "refs/remotes/origin/main", first, cwd=repo)
+            self.rd.run(["git", "update-ref", "refs/remotes/origin/main", second])
+            self.assertEqual(self.reads.base_head(), second)
+            sh("git", "update-ref", "refs/remotes/origin/main", first, cwd=repo)  # moved by another process
+            self.assertEqual(self.reads.base_head(), second, "within a step with no child, one read serves")
+            self.reads.step()
+            self.assertEqual(self.reads.base_head(), first)
+
+    def test_the_state_tool_a_read_loads_is_the_validator_and_another_file_is_not(self) -> None:
+        scripts = ROOT / "skills/orchestrate-work/scripts"
+        self.addCleanup(setattr, sys, "path", list(sys.path))
+        saved = sys.modules.pop("delivery_state", None)
+        self.addCleanup(lambda: sys.modules.__setitem__("delivery_state", saved) if saved is not None
+                        else sys.modules.pop("delivery_state", None))
+        # A read first, then the validator: one load.
+        reader = self.rd.state_reader(scripts / "delivery_state.py")
+        self.assertIsNotNone(reader)
+        self.assertIs(self.rd._validator(ROOT), reader)
+        # The validator first, then a read, in a tool loaded afresh: one load.
+        sys.modules.pop("delivery_state")
+        again = loaded_run_delivery(self, "run_delivery_pass_reads_again")
+        validator = again._validator(ROOT)
+        self.assertIsNot(validator, reader)
+        self.assertIs(again.state_reader(scripts / "delivery_state.py"), validator)
+        # A read of another file is its own load.
+        other = self.tmp / "release/delivery_state.py"
+        other.parent.mkdir()
+        shutil.copy(scripts / "delivery_state.py", other)
+        self.assertIsNot(again.state_reader(other), validator)
+        # A validator loaded first that lacks what a read takes doesn't serve a read: the read runs the command.
+        sys.modules.pop("delivery_state")
+        release = self.tmp / "lacking"
+        lacking = release / "skills/orchestrate-work/scripts"
+        lacking.mkdir(parents=True)
+        source = (scripts / "delivery_state.py").read_text(encoding="utf-8")
+        (lacking / "delivery_state.py").write_text(source.replace("def publication(", "def publication_renamed("),
+                                                    encoding="utf-8")
+        shutil.copy(scripts / "journal_words.py", lacking / "journal_words.py")
+        third = loaded_run_delivery(self, "run_delivery_pass_reads_lacking")
+        self.assertFalse(hasattr(third._validator(release), "publication"))
+        self.assertIsNone(third.state_reader(lacking / "delivery_state.py"))
+
+    def test_a_launched_full_health_run_has_its_log_and_the_base_head_read_again(self) -> None:
+        log = self.c.flow_log / "FX-1.full-health.jsonl"
+        self.c.flow_log.mkdir()
+        log.write_text('{"head": "1", "result": "passed"}\n')
+        self.reads.lines(log)
+        self.reads.head, self.reads.fetched = "1" * 40, True
+        with mock.patch.object(self.rd, "PASS_READS", self.reads), \
+                mock.patch.object(self.rd, "started_full_health", lambda c, head, wait: None):
+            self.assertIsNone(self.rd.start_full_health(self.c, "1" * 40, True))
+        self.assertEqual((self.reads.head, self.reads.fetched, [name for name in self.reads.files if "full-health" in name]),
+                         (None, False, []))
+
+    def test_a_base_head_moved_mid_pass_gives_the_posture_at_the_new_head(self) -> None:
+        origin, clone, author = self.tmp / "origin.git", self.tmp / "clone", self.tmp / "author"
+        sh("git", "init", "-q", "--bare", "-b", "main", origin)
+        sh("git", "clone", "-q", origin, author)
+        quieten(author)
+        (author / "a.txt").write_text("a\n")
+        commit(author, "gate")
+        sh("git", "push", "-q", "origin", "main", cwd=author)
+        sh("git", "clone", "-q", origin, clone)
+        quieten(clone)
+        c = types.SimpleNamespace(root=clone, remote="origin", base_branch="main", base_ref="origin/main")
+        reads = self.rd.PassReads(c)
+        with mock.patch.object(self.rd, "PASS_READS", reads):
+            self.assertEqual(self.rd.delivery_posture(c)["posture"], "gate")
+            path = author / self.rd.POSTURE_FILE
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"schemaVersion": "delivery-posture/1", "posture": "focused", "reason": "Fast."}))
+            commit(author, "focused")
+            sh("git", "push", "-q", "origin", "main", cwd=author)
+            self.assertEqual(self.rd.delivery_posture(c)["posture"], "gate", "the step fetched the base once")
+            reads.step()
+            moved = self.rd.delivery_posture(c)
+            self.assertEqual((moved["posture"], moved["baseTipSha"]),
+                             ("focused", sh("git", "rev-parse", "HEAD", cwd=author).stdout.strip()))
+            self.assertTrue(reads.fetched)
+            # A fetch that failed serves no head: the step fetches the base again before it reads one.
+            reads.step()
+            with mock.patch.object(self.rd, "fetch_for_posture", lambda *args: False):
+                self.assertEqual(self.rd.delivery_posture(c)["posture"], "focused")
+            self.assertFalse(reads.fetched)
+
+
+class SeatHandedOverMidPassTests(colead_runtime.PublisherFixture, colead_runtime.AcrossSeatsFixture):
+    """A pass keeps the seat roles it read at its start, but the step a hand-over governs reads them again under its
+    lock: delivery given away mid-pass stops the target's settle there, however the kept roles read."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        rd = colead_runtime.rd
+        for name, value in (("integration_target", lambda c: "main"), ("settle_clock", lambda: time.time() + 1000)):
+            patcher = mock.patch.object(rd, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.peers = Path(folder.name)
+
+    def peer(self, machine) -> None:
+        """``machine``'s record of a delivery P that merged into the target, registered there."""
+        rd = colead_runtime.rd
+        state = self.peers / f"{machine.repo.name}-P"
+        colead_runtime.state_tool.init(state, "P")
+        registry = rd.registry_path(machine.repo, "P")
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        registry.write_text(json.dumps({"key": "P", "base": "main", "state": str(state)}))
+        colead_runtime.state_tool.append_journal(state, kind="candidate.merged", subject="P-2", data={"head": "1" * 40})
+
+    def test_a_seat_handed_over_mid_pass_stops_the_step_it_governs(self) -> None:
+        rd = colead_runtime.rd
+        self.peer(self.a)
+        self.peer(self.b)
+        c = self.config(self.a)
+        reads = rd.PassReads(c)
+        with self.on(self.a), mock.patch.object(rd, "PASS_READS", reads):
+            kept = rd.seat_roles(c)
+        self.assertTrue(kept["delivery"])
+        self.hand_over()  # the pass began before it, and reaches its target step now
+        # Kept as the pass began, as a key that hadn't changed would keep them.
+        reads.kept_derived["seat roles"] = (reads.record_key(), kept)
+        with self.on(self.a), mock.patch.object(rd, "PASS_READS", reads):
+            self.assertTrue(rd.seat_roles(c)["delivery"])
+            said = rd.Supervisor(c, True).target_settles({})
+        self.assertEqual(said, "delivery passed on during this pass, so main isn't settled here")
+        self.assertEqual([entry for entry in self.a.journal() if entry["kind"] == "target.settled"], [])
+
+
+# One pass of the real supervisor, in its own interpreter, counted: every child it starts and every `git` among them, by
+# subcommand, and the views drawn, the publishers' and the renderers'; each parse of the record's state and journal,
+# validated or not; and each read of the binding and of the full-health log. Prints the counts as one JSON object. argv: the generation's run-delivery scripts folder.
+PASS_COUNTS = r"""
+import collections, json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+flow.CFG = c = flow.Config(Path.cwd(), "FX-1")
+counts = collections.Counter()
+record, state_file = c.state.resolve(), (c.state / "state.json")
+def on_record(directory):
+    return Path(directory).resolve() == record
+# The read's module and the validator, each once: one load can serve both.
+tools = (flow.state_reader(c.release / flow.STATE_TOOL), flow._validator(c.release))
+for tool in {id(tool): tool for tool in tools}.values():
+    for name, counter in (("read_state", "state parses"), ("read_journal", "journal parses")):
+        def counted(directory, *args, _read=getattr(tool, name), _counter=counter, **kwargs):
+            counts[_counter] += on_record(directory)
+            return _read(directory, *args, **kwargs)
+        setattr(tool, name, counted)
+json_object = flow.json_object
+def counted_object(path):
+    counts["state parses"] += Path(path) == state_file
+    return json_object(path)
+flow.json_object = counted_object
+# A read the pass keeps opens the file for its key every time, and reads it only when the key has changed: only those
+# reads count.
+keeping = [False]
+if hasattr(flow, "PassReads"):
+    kept = flow.PassReads.kept
+    def counted_kept(self, path, parse):
+        before = self.files.get(str(path))
+        keeping[0] = True
+        try:
+            return kept(self, path, parse)
+        finally:
+            keeping[0] = False
+            if self.files.get(str(path)) is not before:
+                read(str(path))
+    flow.PassReads.kept = counted_kept
+def read(name):
+    counts["binding reads"] += name.endswith("/.agents/orchestration.json")
+    counts["full-health log reads"] += name.endswith(".full-health.jsonl")
+supervisor = flow.Supervisor(c, once=True)
+def hook(event, args):
+    if event == "subprocess.Popen":
+        argv = [str(arg) for arg in (args[1] or [])]
+        counts["children"] += 1
+        counts["views drawn"] += any(arg.endswith("/render_state.py") for arg in argv)
+        if argv and os.path.basename(argv[0]) == "git":
+            counts["git"] += 1
+            counts["git " + argv[1]] += 1
+    elif event == "open" and isinstance(args[0], (str, bytes)) and str(args[1] or "r").startswith("r") and not keeping[0]:
+        read(os.fsdecode(args[0]))
+sys.addaudithook(hook)
+supervisor.one_pass(len(flow.read_log("supervisor", c.delivery)) + 1)
+print(json.dumps({name: number for name, number in sorted(counts.items()) if number}))
+"""
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PassReadsTests(unittest.TestCase):
+    """What a supervisor pass reads, counted on a record that hasn't changed since the pass before."""
+
+    run_quietly = True
+
+    # One pass over the merged fixture, at the base this story started from.
+    AT_BASE = {"binding reads": 8, "children": 20, "full-health log reads": 4, "git": 16, "git fetch": 4,
+               "git ls-remote": 1, "git ls-tree": 1, "git merge-base": 1, "git rev-parse": 9, "journal parses": 13,
+               "state parses": 24, "views drawn": 2}
+
+    # The same pass now. Its one fetch is the post-merge step's, which its posture makes for it, and the cleaned story
+    # costs only the pass's one for-each-ref and ls-remote. The record is read again only once a write has changed it;
+    # the binding and the full-health log are each read once, and the log is copied once more into the latest copy. It
+    # still draws both halves of the views.
+    AT_HEAD = {"binding reads": 1, "children": 14, "full-health log reads": 2, "git": 10, "git fetch": 1,
+               "git for-each-ref": 1, "git ls-remote": 1, "git ls-tree": 1, "git rev-parse": 6, "journal parses": 2,
+               "state parses": 4, "views drawn": 2}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+
+    def merged(self) -> Fixture:
+        """FX-2 handed off, accepted, merged and cleaned up by a pass, and one pass more: built once, see `kept_fixture`."""
+        return kept_fixture(self, self.build_merged)
+
+    def build_merged(self) -> Fixture:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        supervised(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        hand_off(fx, "FX-2", "lane-1")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        for _ in range(2):
+            code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+            self.assertEqual(code, 0, out)
+        self.assertEqual([e["subject"] for e in kinds(fx, "cleanup.done")], ["FX-2"])
+        return fx
+
+    def counted(self, fx: Fixture) -> dict:
+        done = sh(sys.executable, "-B", "-c", PASS_COUNTS, fx.release / "skills/run-delivery/scripts", cwd=fx.main,
+                  env=fx.env)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def once(self, fx: Fixture) -> dict:
+        code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return listed(self, passes(fx)[-1])
+
+    def test_a_cleaned_story_whose_checkout_or_branch_came_back_is_cleaned_again(self) -> None:
+        fx = self.merged()
+        m = fx.main
+        tip = sh("git", "rev-parse", "origin/feature/FX-2", cwd=m).stdout.strip()
+        self.assertEqual(self.once(fx)["cleanup"], [])
+        # Its local branch, packed, as `git pack-refs --all` leaves it.
+        sh("git", "branch", "feature/FX-2", tip, cwd=m)
+        sh("git", "pack-refs", "--all", cwd=m)
+        self.assertFalse((m / ".git/refs/heads/feature/FX-2").exists())
+        self.once(fx)
+        self.assertEqual(sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout.strip(), "")
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 2)
+        # Its checkout, detached, so no local branch comes back with it.
+        sh("git", "worktree", "add", "-q", "--detach", m / "lanes/FX-2", tip, cwd=m)
+        self.once(fx)
+        self.assertFalse((m / "lanes/FX-2").exists())
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 3)
+        # Its remote branch, which the configuration keeps, pushed again at a tip neither its cleanup nor its merge named:
+        # the story is looked at again, its base and its branch fetched, though what it finds is still nothing to say.
+        other = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "pushed again", cwd=m).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{other}:refs/heads/feature/FX-2", cwd=m)
+        counted = self.counted(fx)
+        self.assertEqual(counted["git fetch"], self.AT_HEAD["git fetch"] + 2, counted)
+        self.assertIn("git merge-base", counted)
+
+    def test_a_base_moved_during_the_full_health_wait_is_seen_by_the_needs(self) -> None:
+        fx = self.merged()
+        m = fx.main
+        moved_to = sh("git", "commit-tree", "origin/feature/FX-1^{tree}", "-p", "origin/feature/FX-1", "-m", "next",
+                      cwd=m).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{moved_to}:refs/heads/feature/FX-1", cwd=m)
+        (fx.tmp / "health").write_text("fail-moving")
+        fx.env["FX_MAIN"] = str(m)
+        last = self.once(fx)
+        self.assertIn(f"fullHealth failed at {moved_to[:10]}", last["fullHealth"])
+        head = sh("git", "rev-parse", "origin/feature/FX-1", cwd=m).stdout.strip()
+        self.assertNotEqual(head, moved_to)
+        self.assertEqual([item for item in last["needsYou"] if item.get("kind") == "healthFailed"], [], last["needsYou"])
+        # The pass after it reads the same head, where no run has failed, and starts one there.
+        self.assertIn(head[:10], self.once(fx)["fullHealth"])
+
+    def test_a_remote_branch_kept_while_its_request_is_open_is_deleted_once_it_closes(self) -> None:
+        fx = self.merged()
+        m = fx.main
+        settings = m / ".agents/run-delivery.json"
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "cleanup": {"deleteRemoteBranches": True}},
+                                       indent=2))
+        commit(m, "FX-1: clean up remote branches")
+        forge = fx.tmp / "forge.json"
+        prs = json.loads(forge.read_text())
+        url = next(u for u, pr in prs.items() if pr["source"] == "feature/FX-2")
+        prs[url]["state"] = "open"
+        forge.write_text(json.dumps(prs))
+        remote = lambda: sh("git", "ls-remote", "--heads", "origin", "feature/FX-2", cwd=m).stdout.strip()
+        self.assertTrue(remote())
+        # A story that was cleaned is looked at again while the repository deletes remote branches: its request open,
+        # its branch stays, and nothing new is journalled.
+        self.once(fx)
+        self.assertTrue(remote())
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 1)
+        prs[url]["state"] = "merged"
+        forge.write_text(json.dumps(prs))
+        self.once(fx)
+        self.assertFalse(remote())
+        self.assertEqual(len(kinds(fx, "cleanup.done")), 2)
+
+    def test_a_pass_over_an_unchanged_record_is_counted(self) -> None:
+        fx = self.merged()
+        counted = self.counted(fx)
+        self.assertEqual(counted, self.AT_HEAD)
+        self.assertEqual([passes(fx)[-1][name] for name in ("publish", "render")], ["rendered", "rendered"])
+        for name in ("git", "children", "state parses", "journal parses", "binding reads", "full-health log reads"):
+            self.assertLess(counted[name], self.AT_BASE[name], name)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

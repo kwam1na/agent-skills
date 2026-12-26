@@ -31,6 +31,7 @@ import fnmatch
 import functools
 import importlib.util
 import json
+import marshal
 import math
 import posixpath
 import os
@@ -253,14 +254,36 @@ def _check_schema(node: object, where: str, root: dict | None = None) -> None:
         _check_schema(child, f"{where}/anyOf/{index}", root)
 
 
+# The schema file as last read, by path: its key, its parse, and each schema checked from it, by name, marshalled so
+# each caller unpacks a copy of its own.
+_SCHEMAS: dict[str, tuple[tuple[int, int, int], dict, dict[str, bytes]]] = {}
+
+
+def _parse_schemas(data: bytes) -> dict:
+    return json.loads(data.decode("utf-8"))
+
+
 def load_schema(name: str) -> dict:
-    """Load and check one schema, by name, from the skill's references/schemas.json."""
-    schemas = json.loads(SCHEMA_FILE.read_bytes().decode("utf-8"))
-    if name not in schemas:
-        raise SchemaError(f"no schema named {name}")
-    schema = schemas[name]
-    _check_schema(schema, name)
-    return schema
+    """Load and check one schema, by name, from the skill's references/schemas.json.
+
+    The file is read again whenever its inode, modification time or size differs from the read kept, and the key is
+    taken from the descriptor the bytes come from, before they are read, so a kept parse never stands for a newer
+    file. Each schema is checked once per read, and every caller gets its own copy."""
+    path = SCHEMA_FILE
+    with open(path, "rb") as handle:
+        status = os.fstat(handle.fileno())
+        key = (status.st_ino, status.st_mtime_ns, status.st_size)
+        kept = _SCHEMAS.get(str(path))
+        if kept is None or kept[0] != key:
+            kept = (key, _parse_schemas(handle.read()), {})
+            _SCHEMAS[str(path)] = kept
+    _, schemas, checked = kept
+    if name not in checked:
+        if name not in schemas:
+            raise SchemaError(f"no schema named {name}")
+        _check_schema(schemas[name], name)
+        checked[name] = marshal.dumps(schemas[name])
+    return marshal.loads(checked[name])
 
 
 def _is_type(value: object, name: str) -> bool:
