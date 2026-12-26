@@ -9,14 +9,20 @@ from __future__ import annotations
 
 import copy
 import datetime
+import hashlib
+import http.client
+import http.server
 import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 import unittest.mock
+import urllib.error
 from pathlib import Path
 
 import agent_skills
@@ -2088,6 +2094,30 @@ class ProgramWaitTests(unittest.TestCase):
                          [{"row": 1, "key": "PH-1", "what": "Its hosted page is out of date (failed)", "since": AT,
                            "waitingOn": "lead", "token": f"1@page@{AT}@mark"}])
 
+    def test_a_page_that_could_not_be_read_wakes_once_its_facts_are_an_hour_old(self) -> None:
+        # The hour a copy's items stand for, from the state sheet: the two can't drift apart.
+        written, hour = NOW.timestamp(), program.program_state.STALE_SECONDS
+        token = f"1@page@{AT}@mark"
+        for standing in ("copy", "card"):
+            with self.subTest(standing=standing):
+                doc = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": f"unread-{standing}: answered 403"}}})
+                self.assertEqual(flow().attention_tokens(doc, written + hour, hour), {})
+                self.assertEqual(flow().attention_tokens(doc, written + hour + 1, hour), {token: [{
+                    "row": 1, "key": "PH-1", "what": "Its hosted page couldn't be read (answered 403)", "since": AT,
+                    "waitingOn": "lead", "token": token}]})
+        # Its publisher's own trouble wakes at once, as before.
+        failed = self.doc(**{"PH-1": {"page": {"kind": "page", "since": AT, "why": "failed"}}})
+        self.assertIn(token, flow().attention_tokens(failed, written, hour))
+        # The wait asks by its own clock, against that hour, and wakes for the page once.
+        recent = self.doc(**{"PH-1": {"page": {"kind": "page", "why": "unread-card: answered 403",
+                                               "since": flow().utc_stamp(1_800_000_000 - hour + 90)}}})
+        self.assertEqual(self.wait([recent] * 2, follow=True), (None, []))
+        code, said = self.wait([recent] * 4)
+        self.assertEqual((code, len(said)), (0, 1))
+        code, said = self.wait([doc] * 3)
+        self.assertEqual([item["token"] for item in json.loads(said[0])["items"]], [token])
+        self.assertEqual(self.wait([doc] * 20, timeout=300)[0], 3)
+
     def test_two_needs_under_one_token_are_two_items_told_apart_by_their_entry(self) -> None:
         twice = [{**self.QUESTION, "entry": 12}, {**self.QUESTION, "text": "Approve the second merge", "entry": 19}]
         tokens = flow().attention_tokens(self.doc(**{"PH-2": {"needs": twice}}))
@@ -2225,6 +2255,177 @@ class ProgramWaitTests(unittest.TestCase):
         said: list[str] = []
         flow().program_wake(self.c, PLAN, say=said.append)
         self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
+
+
+class RefusedPageTests(unittest.TestCase):
+    """A member's hosted page, read from a server on this machine that refuses Python's default client name, as the
+    service in front of a hosted page does; and what a row says while its page can't be read."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        state = {"planned": [{"subject": f"PH-{n}", "stage": "settled" if n <= 45 else "building" if n == 46 else "planned"}
+                             for n in range(41, 59)]}
+        cls.cut = json.dumps({"schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": state, "journal": [
+            {"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}]}}).encode()
+        cls.digest = hashlib.sha256(cls.cut).hexdigest()
+        cls.asked, cls.refusing = [], []
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                client = self.headers.get("User-Agent") or ""
+                cls.asked.append(client)
+                status = cls.refusing[0] if cls.refusing else 403 if not client or client.startswith("Python-urllib") else 200
+                body = b"error code: 1010" if status != 200 else cls.cut if "/snapshots/" in self.path else json.dumps(
+                    {"digest": cls.digest, "sourceConfirmedAt": int(time.time() * 1000) - 300_000}).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:
+                pass
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        cls.addClassCleanup(cls.server.server_close)
+        thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.page = f"http://127.0.0.1:{cls.server.server_address[1]}/d/" + "a" * 64
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.hub = Path(temporary.name)
+        self.folder = self.hub / "members/PH-12"
+        self.asked.clear()
+        self.refusing.clear()
+        self.model = flow().program_model(types.SimpleNamespace(release=PRODUCT_ROOT))
+
+    def read(self, **given) -> tuple[dict | None, str | None]:
+        return flow().program_hosted(self.hub, "PH-12", self.page, **given)
+
+    def card(self, **given) -> dict:
+        """The member's card, kept beside the hub as program_card keeps it, and the line's found that names it."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "card.json").write_text(json.dumps({
+            "spec": "member-card/1", "key": "PH-12", "plan": "docs/plans/payroll.md", "program": None, "slug": "payroll",
+            "phase": "running", "page": self.page, "at": "2026-12-01T09:30:00Z", "stops": [0, 18], **given}))
+        return {"source": "card", "phase": "running", "page": HOSTED, "path": str(self.folder)}
+
+    def row(self, found: dict) -> dict:
+        """The member's row in a hub built from `found`, its facts read as program-view reads them."""
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
+        repo.facts = lambda key, held: facts(live=True) if key == "PH-1" else flow().program_facts(self.model, held)
+        repo.hosted = lambda key, page: found if found["source"] == "hosted" else None
+        repo.card = lambda key, link, repository: found if key == "PH-12" and found["source"] == "card" else None
+        doc = repo.build(CROSS, repository="admin", updated=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        program.validate(copy.deepcopy(doc))
+        return by_row(doc)[3]
+
+    def test_a_page_that_refuses_pythons_client_name_is_read_and_the_row_shows_its_count_and_state(self) -> None:
+        found, warning = self.read()
+        self.assertIsNone(warning)
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]),
+                         ("Building", [5, 18], []))
+        # A card from the start stands aside for the page's own count.
+        self.assertEqual(self.row(self.card())["stops"], [5, 18])
+
+    def test_the_client_name_is_one_fixed_name_that_says_nothing_of_who_or_where(self) -> None:
+        self.read()
+        self.assertEqual(set(self.asked), {"delivery-hub/1"})
+        self.assertEqual(flow().HOSTED_CLIENT, "delivery-hub/1")
+
+    def test_each_way_a_page_is_not_read_is_named_in_the_warning(self) -> None:
+        for status in (403, 404, 302, 503):
+            self.refusing[:] = [status]
+            with self.subTest(status=status):
+                self.assertEqual(self.read(), (None, f"PH-12's hosted page couldn't be read (answered {status}), so its "
+                                                     "line stays plan-side"))
+        self.assertFalse(self.folder.exists(), "a page never read left a folder")
+        timed = f"no answer in {flow().HOSTED_SECONDS} seconds"
+        for error, said in ((TimeoutError(), timed), (urllib.error.URLError(TimeoutError()), timed),
+                            (urllib.error.URLError(ConnectionRefusedError()), "it couldn't be reached"),
+                            (ConnectionResetError(), "it couldn't be reached"),
+                            (http.client.IncompleteRead(b""), "it couldn't be reached")):
+            def failing(url: str, limit: int, error=error) -> bytes:
+                raise error
+            with self.subTest(error=repr(error)), unittest.mock.patch.object(flow(), "hosted_read", failing):
+                self.assertIn(f"couldn't be read ({said}), so", self.read()[1])
+        # An error's own text never reaches the warning or the row: both are published with the hub.
+        secret = f"{SECRET} https://someone@host.example/home/someone"
+        for error in (OSError(secret), ValueError(secret), urllib.error.URLError(secret), http.client.InvalidURL(secret),
+                      UnicodeDecodeError("utf-8", b"x", 0, 1, secret),
+                      urllib.error.HTTPError(secret, 403, secret, None, None)):
+            def telling(url: str, limit: int, error=error) -> bytes:
+                raise error
+            found = self.card()
+            with self.subTest(error=type(error).__name__), unittest.mock.patch.object(flow(), "hosted_read", telling):
+                warning = self.read(standing="stands on its card")[1]
+                [why] = [mark["why"] for mark in self.row(found)["marks"] if mark["kind"] == "page"]
+                self.assertRegex(why, r"\Aunread-card: (answered 403|answered with no JSON|it couldn't be (reached|read))\Z")
+                self.assertNotIn("host.example", warning + why)
+                self.assertNotIn(SECRET, warning + why)
+        with unittest.mock.patch.object(flow(), "hosted_read", lambda url, limit: b"<html>"):
+            self.assertIn("(answered with no JSON)", self.read()[1])
+
+    def test_a_row_standing_on_its_card_says_the_page_was_refused_and_the_cards_time_until_it_is_read(self) -> None:
+        found = self.card()
+        self.refusing[:] = [403]
+        said = self.read(standing="stands on its card")
+        self.assertEqual(said, (None, "PH-12's hosted page couldn't be read (answered 403), so its line stands on its card"))
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"]), ("Idle", [0, 18]))
+        self.assertIn({"kind": "page", "since": "2026-12-01T09:30:00Z", "why": "unread-card: answered 403"}, row["marks"])
+        # Without a read it says what the last one said; read, it is the page's row and says nothing.
+        self.assertEqual(self.read(fetch=False), (None, None))
+        self.assertIn("page", [mark["kind"] for mark in self.row(found)["marks"]])
+        self.refusing.clear()
+        self.read()
+        row = self.row(found)
+        self.assertEqual((row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]), ([5, 18], []))
+
+    def test_a_row_standing_on_an_earlier_copy_says_so_with_when_the_page_last_confirmed_it(self) -> None:
+        found, _ = self.read()
+        confirmed = json.loads((self.folder / "hosted-current.json").read_text())["sourceConfirmedAt"]
+        self.refusing[:] = [403]
+        again, warning = self.read()
+        self.assertEqual((again, warning), (found, "PH-12's hosted page couldn't be read (answered 403), so its line keeps "
+                                                   "what it last read"))
+        row = self.row(found)
+        self.assertEqual((row["state"], row["stops"]), ("Building", [5, 18]))
+        self.assertIn({"kind": "page", "why": "unread-copy: answered 403",
+                       "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(confirmed / 1000))}, row["marks"])
+        # The page answers again, further on: the mark goes and the row shows the page's own count.
+        cut = json.loads(self.cut)
+        for story in cut["document"]["state"]["planned"][:7]:
+            story["stage"] = "settled"
+        later = json.dumps(cut).encode()
+        self.addCleanup(setattr, type(self), "cut", self.cut)
+        self.addCleanup(setattr, type(self), "digest", self.digest)
+        type(self).cut, type(self).digest = later, hashlib.sha256(later).hexdigest()
+        self.refusing.clear()
+        self.assertEqual(self.read(), (found, None))
+        row = self.row(found)
+        self.assertEqual((row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]), ([7, 18], []))
+
+    def test_a_card_whose_page_is_refused_says_the_status_whoever_finds_it(self) -> None:
+        """Through program_card, for a row's member, and program_claims, for a delivery no row names."""
+        self.refusing[:] = [403]
+        card = {"spec": "member-card/1", "key": "PH-12", "plan": f"{FOLDER}/PH-12-payroll.md", "program": PLAN,
+                "slug": "payroll", "phase": "running", "page": HOSTED, "at": "2026-12-01T09:30:00Z", "stops": [0, 18]}
+        c = types.SimpleNamespace(root=self.hub, main=self.hub, state_rel=str(self.hub / "none"), deliveries_rel="deliveries",
+                                  flow_raw={"cleanup": {"archive": str(self.hub / "archive/{delivery}")}},
+                                  release=PRODUCT_ROOT, delivery=None)
+        real, warned = flow().program_hosted, []
+        at_server = lambda hub, key, page, **given: real(hub, key, self.page, **given)
+        said = "PH-12's hosted page couldn't be read (answered 403), so its line stands on its card"
+        with unittest.mock.patch.object(flow(), "program_hosted", at_server), \
+                unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [] if "peers" in ref else [card]):
+            found, warning = flow().program_card(c, self.hub, "PH-12", card["plan"], None)
+            self.assertEqual((found["source"], warning), ("card", said))
+            claims = flow().program_claims(c, self.hub, PLAN, {}, warn=warned.append)
+        self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [said]))
 
 
 class FollowUpRecordTests(unittest.TestCase):

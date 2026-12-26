@@ -251,11 +251,12 @@ def follow_up(key: str, state: object, member: str) -> dict | None:
             "state": "stopped" if "stopped" in states else "merged" if merged == len(prs) else "waiting"}
 
 
-def card_facts(card: dict, now: datetime.datetime) -> dict:
+def card_facts(card: dict, now: datetime.datetime, unread: str | None = None) -> dict:
     """`record_facts` from a member card (`member-card/1`) alone, for a member whose page can't be read: closed when its
     phase is closed or ended, every finish line met when closed, its stops and integration branch as it says, and no
     needs or waits. Its `at` is when it was last heard from, so a running card older than an hour draws `stale`; an `at`
-    after `now` reads as `now`."""
+    after `now` reads as `now`. When the page it names couldn't be read, `unread` is why, and its `page` mark says so
+    since that time."""
     phase = card.get("phase")
     at = parse_time(card.get("at"))
     heard = (min(at, now).strftime("%Y-%m-%dT%H:%M:%SZ") if at is not None else None)
@@ -266,7 +267,8 @@ def card_facts(card: dict, now: datetime.datetime) -> dict:
     return {"live": False, "closed": phase in ("closed", "ended"), "finishMet": phase == "closed", "needs": [],
             "listener": False, "lastEntry": heard, "listAt": heard, "readAt": heard, "stops": stops, "queued": False,
             "review": False, "building": False, "waits": [], "releaseWaits": [],
-            "integration": integration if isinstance(integration, str) and integration else None, "page": None}
+            "integration": integration if isinstance(integration, str) and integration else None,
+            "page": unread_mark("card", unread, heard) if unread and card.get("page") else None}
 
 
 def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:
@@ -495,15 +497,32 @@ def hosted_page(folder: Path, *, closed: bool, alive: Callable[[object], bool] |
     return page_mark(state, since=since, owner_running=alive(owner), heard=_stamp(max(written)) if written else None)
 
 
-def copy_page(folder: Path, now: datetime.datetime) -> dict | None:
-    """The `page` mark for a member from another repository, read from its hosted page: its viewer hasn't confirmed
-    the cut the hub read for over STALE_SECONDS, as `unconfirmed`, since its last confirmation; None while it has."""
+def unread(folder: Path) -> str | None:
+    """Why the hub's last read of the hosted page kept in `folder` failed ("answered 403"); None when it was read."""
+    current = _json(Path(folder) / HOSTED_CURRENT)
+    said = current.get("unread") if isinstance(current, dict) else None
+    return said if isinstance(said, str) and said else None
+
+
+def unread_mark(standing: str, said: str, since: str | None) -> dict:
+    """The `page` mark of a line that stands on its member's `card` or an earlier `copy` because the page couldn't be
+    read, with what was `said`, since the time its facts are from: `unread-card: answered 403`."""
+    return {"kind": "page", **({"since": since} if since else {}), "why": f"unread-{standing}: {said}"}
+
+
+def copy_page(folder: Path, now: datetime.datetime, read: str | None = None) -> tuple[dict | None, bool]:
+    """The `page` mark for a member from another repository, read from its hosted page, and whether its viewer has
+    confirmed the cut the hub read within STALE_SECONDS. A page the hub couldn't read last time is marked with why
+    (`unread_mark`), since that confirmation, else since the copy was `read`; one read but not confirmed that long is
+    `unconfirmed`, since its last confirmation. No mark otherwise."""
     current = _json(folder / HOSTED_CURRENT)
     confirmed = current.get("sourceConfirmedAt") if isinstance(current, dict) else None
-    at = confirmed / 1000 if type(confirmed) is int and confirmed > 0 else None
-    if at is not None and now.timestamp() - at <= STALE_SECONDS:
-        return None
-    return {"kind": "page", **({"since": _stamp(at)} if at is not None else {}), "why": "unconfirmed"}
+    since = _millis(confirmed)
+    fresh = since is not None and now.timestamp() - confirmed / 1000 <= STALE_SECONDS
+    said = unread(folder)
+    if said:
+        return unread_mark("copy", said, since or read), fresh
+    return None if fresh else {"kind": "page", **({"since": since} if since else {}), "why": "unconfirmed"}, fresh
 
 
 def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Callable[[object], bool] | None = None,
@@ -537,8 +556,8 @@ def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Calla
     read = None if written is None else datetime.datetime.fromtimestamp(written, datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
     if copied:
-        page = copy_page(folder, now or datetime.datetime.now(datetime.timezone.utc))
-        facts = record_facts(state, journal, None if page else needs, live=live, read=read)
+        page, fresh = copy_page(folder, now or datetime.datetime.now(datetime.timezone.utc), read)
+        facts = record_facts(state, journal, needs if fresh else None, live=live, read=read)
     else:
         facts = record_facts(state, journal, needs, live=live, read=read)
         page = hosted_page(folder, closed=facts["closed"], alive=alive)

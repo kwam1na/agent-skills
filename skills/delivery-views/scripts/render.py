@@ -2399,7 +2399,7 @@ def program_facts(found: dict, now: datetime) -> dict | None:
         card = json.loads(text) if text is not None else None
     except (ValueError, RecursionError):
         card = None
-    return sheet.card_facts(card, now) if _is_object(card) else None
+    return sheet.card_facts(card, now, sheet.unread(path)) if _is_object(card) else None
 
 
 def refreshed_program(doc: dict, now: datetime, heard: list | None = None) -> dict:
