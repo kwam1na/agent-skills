@@ -245,13 +245,14 @@
   "finish": [
     {
       "id": "finish-1",
-      "text": "On a record of at least 900 journal entries, an idle delivery's watcher averages under 2% of a core over ten minutes. The same watcher, on the same record, notices a new journal entry, a stop, a retry and a removed record no later than the watcher at `145d96fb`, measured in the same session. Both publish to a stub endpoint, not the hosted service.",
+      "text": "On a record of at least 900 journal entries, an idle delivery's watcher, with the children it starts, averages under 2% of a core over ten minutes. The same watcher, on the same record, notices a new journal entry, a stop and a retry no later than the watcher at `145d96fb`, measured in the same session, and a removed record within one 0.25 s pass. Both publish to a stub endpoint, not the hosted service.",
       "covers": {
         "criteria": [],
         "proofs": []
       },
       "label": "On a record of at least 900 journal entries",
-      "generatedLabel": "On a record of at least 900 journal entries"
+      "generatedLabel": "On a record of at least 900 journal entries",
+      "at": "2026-12-26T16:26:48.727781Z"
     },
     {
       "id": "finish-2",
@@ -260,8 +261,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "`hosted-retry --pending` over archives of which some owe a final cut starts…",
-      "generatedLabel": "`hosted-retry --pending` over archives of which some owe a final cut starts…"
+      "label": "`hosted-retry --pending` over archives of which some owe a final cut starts\u2026",
+      "generatedLabel": "`hosted-retry --pending` over archives of which some owe a final cut starts\u2026"
     },
     {
       "id": "finish-3",
@@ -280,8 +281,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take…",
-      "generatedLabel": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take…"
+      "label": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take\u2026",
+      "generatedLabel": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take\u2026"
     },
     {
       "id": "finish-5",
