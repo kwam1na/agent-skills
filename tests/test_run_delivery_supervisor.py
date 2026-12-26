@@ -5715,6 +5715,12 @@ class PassReadsKeptTests(unittest.TestCase):
             moved = self.rd.delivery_posture(c)
             self.assertEqual((moved["posture"], moved["baseTipSha"]),
                              ("focused", sh("git", "rev-parse", "HEAD", cwd=author).stdout.strip()))
+            self.assertTrue(reads.fetched)
+            # A fetch that failed serves no head: the step fetches the base again before it reads one.
+            reads.step()
+            with mock.patch.object(self.rd, "fetch_for_posture", lambda *args: False):
+                self.assertEqual(self.rd.delivery_posture(c)["posture"], "focused")
+            self.assertFalse(reads.fetched)
 
 
 class SeatHandedOverMidPassTests(colead_runtime.PublisherFixture, colead_runtime.AcrossSeatsFixture):

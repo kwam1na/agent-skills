@@ -10494,7 +10494,7 @@ def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int 
         return gate("posture_unreadable", what, None, "fallback")
 
     if fetch:
-        posture_git(root, ["fetch", "-q", "--no-tags", remote, f"+refs/heads/{branch}:{ref}"], seconds)  # best effort
+        fetch_for_posture(root, remote, branch, seconds)  # best effort
     found = posture_git(root, ["rev-parse", "--verify", "-q", f"{ref}^{{commit}}"], seconds)
     if found is None or found.returncode != 0:
         return unreadable(f"{ref} can't be resolved")
@@ -10506,6 +10506,13 @@ def resolve_delivery_posture(root: Path, remote: str, branch: str, seconds: int 
             return posture
         POSTURES[kept] = posture
     return copy.deepcopy(POSTURES[kept])
+
+
+def fetch_for_posture(root: Path, remote: str, branch: str, seconds: int) -> bool:
+    """Fetch the base's tip into its remote-tracking ref, within the bound and without tags; whether it was fetched."""
+    done = posture_git(root, ["fetch", "-q", "--no-tags", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}"],
+                       seconds)
+    return done is not None and done.returncode == 0
 
 
 def posture_at(root: Path, tip: str, seconds: int, base: str, gate, unreadable) -> dict:
@@ -10539,11 +10546,15 @@ def delivery_posture(c) -> dict:
     fetches the base for it once: a second look in the same step, with no wait, child or write since, reads the base
     the first one fetched."""
     reads = PASS_READS if PASS_READS is not None and PASS_READS.c is c else None
-    posture = resolve_delivery_posture(c.root, c.remote, c.base_branch, fetch=reads is None or not reads.fetched)
-    if reads is not None and not reads.fetched:
+    if reads is None:
+        return resolve_delivery_posture(c.root, c.remote, c.base_branch)
+    if not reads.fetched:
+        # Only a fetch that worked serves the step's head: after one that failed or outran its bound, the head is
+        # fetched again as before.
+        fetched = fetch_for_posture(c.root, c.remote, c.base_branch, POSTURE_SECONDS)
         reads.moved()
-        reads.fetched = True
-    return posture
+        reads.fetched = fetched
+    return resolve_delivery_posture(c.root, c.remote, c.base_branch, fetch=False)
 
 
 def posture_said(posture: dict) -> dict:
