@@ -1596,6 +1596,17 @@ class Runner:
         weakref.finalize(self, shutil.rmtree, self._bootstrap_hooks, ignore_errors=True)
         self.hooks_directory: Path | None = self._bootstrap_hooks
         self.hooks_bypassed = False
+        # What a run reads once, since none of it can change within the run (see load): that --repo is the top
+        # level, each branch name's validity, the binding at each base commit with its refusal, and the workRoot the
+        # full guard last passed.
+        self._top_level = False
+        self._valid_branches: dict[str, bool] = {}
+        self._bindings: dict[str, dict | Stop] = {}
+        self._guarded: Path | None = None
+        # The load prepared just did, for its step's own load to take while the record is as it was: (base head, the
+        # record's key when that load read it). Taken once, and dropped when the step ends.
+        self._prepared_load: tuple[str, tuple] | None = None
+        self._loaded_key: tuple = ()
         # Candidates whose merge began in this runner: the forge may have them, so they are never put back.
         self.merging: set[str] = set()
         self.checkouts: list[Path] = []
@@ -1868,10 +1879,14 @@ class Runner:
         return self.git("rev-parse", "--verify", "--end-of-options", f"{revision}^{{tree}}", cwd=cwd).stdout.strip()
 
     def valid_branch(self, name: str) -> bool:
-        return (
-            not name.startswith("-")
-            and self.git("check-ref-format", "--branch", name, check=False).returncode == 0
-        )
+        """Whether ``name`` is a valid branch name, asked of git once per name in a run: it depends on nothing else."""
+        known = self._valid_branches.get(name)
+        if known is None:
+            known = self._valid_branches[name] = (
+                not name.startswith("-")
+                and self.git("check-ref-format", "--branch", name, check=False).returncode == 0
+            )
+        return known
 
     def fetch(self, branch: str, private: str) -> str:
         """Fetch ``branch`` into a private ref and return its commit.
@@ -1912,7 +1927,10 @@ class Runner:
     def start(self) -> None:
         """Prune what an earlier, killed run left behind under workRoot."""
         checkouts = self.work_root / "checkouts"
-        if checkouts.exists():
+        if checkouts.exists() or is_link(checkouts):
+            # Checked again just before the delete: another process may have added a checkout or a link since the
+            # run's guard.
+            self.recheck_work_root()
             shutil.rmtree(checkouts)
         self.git("worktree", "prune")
         checkouts.mkdir(parents=True, exist_ok=True)
@@ -2562,7 +2580,20 @@ class Runner:
     # -- binding -----------------------------------------------------------
 
     def read_binding(self, base_head: str) -> dict:
-        """The binding as the base commit holds it, validated."""
+        """The binding as the base commit holds it, validated: read once per commit in a run, with its refusal, since a
+        commit can't change. Each caller gets its own copy."""
+        kept = self._bindings.get(base_head)
+        if kept is None:
+            try:
+                kept = self._read_binding(base_head)
+            except Stop as stop:
+                kept = stop
+            self._bindings[base_head] = kept
+        if isinstance(kept, Stop):
+            raise Stop(kept.reason, kept.detail, kept.paths)
+        return copy.deepcopy(kept)
+
+    def _read_binding(self, base_head: str) -> dict:
         shown = self.git("show", f"{base_head}:{BINDING_PATH}", check=False)
         if shown.returncode != 0:
             raise Stop("binding_invalid", f"the base has no {BINDING_PATH}")
@@ -2875,30 +2906,61 @@ class Runner:
         found = self.git("rev-parse", "--verify", "--quiet", f"{head}^{{tree}}", check=False)
         return found.stdout.strip() if found.returncode == 0 else None
 
+    def record_key(self) -> tuple:
+        """The record's state and journal files' inode, modification time and size: every write to either changes it."""
+        key = []
+        for name in (delivery_state.STATE_FILE, delivery_state.JOURNAL_FILE):
+            try:
+                status = os.stat(self.state_directory / name)
+                key.append((status.st_ino, status.st_mtime_ns, status.st_size))
+            except OSError:
+                key.append(None)
+        return tuple(key)
+
     def load(self) -> str:
-        """Fetch the base, read the binding from it, and set up workRoot."""
+        """Fetch the base, read the binding from it, and set up workRoot.
+
+        A step's load right after prepared's takes that load as it is, with no git call, while the record is as it was
+        then: start() between them writes only under workRoot, and a base that moved meanwhile is caught where a move
+        during the step is, when the next step or the merge refuses the stale base. Any write to the record between them loads again. The full guard
+        runs once a run, and again only for a binding naming another workRoot."""
+        prepared, self._prepared_load = self._prepared_load, None
+        if prepared is not None and prepared[1] == self.record_key():
+            return prepared[0]
         # A relative workRoot resolves against --repo, so --repo must be the
         # top level git reports; from a subdirectory, "../tools" would name a
-        # tracked folder the checks below never examined.
-        top = self.git("rev-parse", "--show-toplevel", check=False)
-        if top.returncode != 0 or folded(Path(top.stdout.strip()).resolve()) != folded(self.repository):
-            raise Stop("binding_invalid", f"--repo must be the top level of a checkout, not {self.repository}")
+        # tracked folder the checks below never examined. Neither moves within a run.
+        if not self._top_level:
+            top = self.git("rev-parse", "--show-toplevel", check=False)
+            if top.returncode != 0 or folded(Path(top.stdout.strip()).resolve()) != folded(self.repository):
+                raise Stop("binding_invalid", f"--repo must be the top level of a checkout, not {self.repository}")
+            self._top_level = True
         if not self.valid_branch(self.base):
             raise Stop("ref_invalid", f"not a valid branch name: {self.base}")
         base_head = self.fetch(self.base, "base")
         binding = self.read_binding(base_head)
         self.binding = binding
+        # Taken before the record is read, so it never names a newer record than the one this load saw.
+        self._loaded_key = self.record_key()
         # Only a delivery with an integration step runs every listed check whole before the default branch.
         self.sealing = (any("files" in check for check in self.catalogue().values())
                         and bool(self.state()["meta"].get("integration")))
         root = Path(binding["workRoot"])
         self.work_root = (root if root.is_absolute() else self.repository / root).resolve()
-        self.guard_work_root()
+        guarded = self._guarded != self.work_root
+        if guarded:
+            self._guarded = None
+            self.guard_work_root()
+            self._guarded = self.work_root
         self.hooks_bypassed = binding["hooks"] == "bypass"
         if self.hooks_bypassed:
             self.hooks_directory = self.work_root / "empty-hooks"
             self.hooks_directory.mkdir(parents=True, exist_ok=True)
-            for leftover in self.hooks_directory.iterdir():
+            leftovers = list(self.hooks_directory.iterdir())
+            if leftovers and not guarded:
+                # Checked again just before the delete, as start() does: the guard ran earlier in the run.
+                self.recheck_work_root()
+            for leftover in leftovers:
                 if leftover.is_dir():
                     shutil.rmtree(leftover)
                 else:
@@ -2961,14 +3023,8 @@ class Runner:
         for flag in ("--absolute-git-dir", "--git-common-dir"):
             reported = Path(self.git("rev-parse", flag).stdout.strip())
             git_directories.append((reported if reported.is_absolute() else self.repository / reported).resolve())
-        checkouts = self.worktrees()
-        if not any(folded(path) == folded(self.repository) for path, _, _ in checkouts):
-            checkouts.append((self.repository, False, False))
-        for path, _, prunable in checkouts:
-            if within(path, work) and not self.own_checkout(path, prunable) and not (
-                    suite_checkout(path, work) and suite_run_alive(path)):
-                raise Stop("binding_invalid", f"workRoot must not contain a checkout of the repository: {path}"
-                           + suite_checkout_words(path, work))
+        checkouts = self.listed_checkouts()
+        self.refuse_foreign_checkouts(checkouts)
         for directory in git_directories:
             if within(directory, work) and folded(directory) != folded(work):
                 raise Stop("binding_invalid", "workRoot must not contain the git directory")
@@ -2997,10 +3053,36 @@ class Runner:
                 raise Stop("binding_invalid", f"workRoot must not sit in the submodule {submodule} of the checkout at {path}")
             if self.git("check-ignore", "-q", "--no-index", "--", relative, cwd=path, check=False).returncode != 0:
                 raise Stop("binding_invalid", f"a workRoot inside the checkout at {path} must be ignored there")
+        self.refuse_links()
+
+    def listed_checkouts(self) -> list[tuple[Path, bool, bool]]:
+        """Every checkout git lists, with this one added when git leaves it out."""
+        checkouts = self.worktrees()
+        if not any(folded(path) == folded(self.repository) for path, _, _ in checkouts):
+            checkouts.append((self.repository, False, False))
+        return checkouts
+
+    def refuse_foreign_checkouts(self, checkouts: list[tuple[Path, bool, bool]]) -> None:
+        """Refuse a checkout under workRoot that is neither the runner's own nor a live lead-suite run's."""
+        work = self.work_root
+        for path, _, prunable in checkouts:
+            if within(path, work) and not self.own_checkout(path, prunable) and not (
+                    suite_checkout(path, work) and suite_run_alive(path)):
+                raise Stop("binding_invalid", f"workRoot must not contain a checkout of the repository: {path}"
+                           + suite_checkout_words(path, work))
+
+    def refuse_links(self) -> None:
         for name in ("checkouts", "empty-hooks", "runs"):
             # The runner empties these folders; through a symlink it would empty the target.
-            if is_link(work / name):
+            if is_link(self.work_root / name):
                 raise Stop("binding_invalid", f"workRoot/{name} must not be a symlink or junction")
+
+    def recheck_work_root(self) -> None:
+        """Just before a delete under workRoot, what another process can change after the run's guard: no checkout of
+        the repository under it but the runner's own, and no link in place of a folder the runner empties. The rest
+        of the guard is the binding's and git's layout, which a run doesn't change."""
+        self.refuse_foreign_checkouts(self.listed_checkouts())
+        self.refuse_links()
 
     def context(self, subject: str | None, base_head: str) -> Context:
         values = {"base": self.base, "baseHead": base_head, "workRoot": str(self.work_root)}
@@ -5750,9 +5832,17 @@ class Runner:
 
     def prepared(self, subcommand: str, subject: str | None, step: Callable[[Result], None]) -> Result:
         def guarded(result: Result) -> None:
-            self.load()
+            base_head = self.load()
+            key = self._loaded_key
             self.start()
-            step(result)
+            # The step's own load takes this one while the record is unchanged. A release loads again: it pushes
+            # nothing, so a base that moved during start() would not be caught later.
+            if subcommand != "release":
+                self._prepared_load = (base_head, key)
+            try:
+                step(result)
+            finally:
+                self._prepared_load = None
         return self.invoke(subcommand, subject, guarded)
 
     def recover(self) -> None:

@@ -19814,6 +19814,10 @@ class DeliveryPostureReaderTests(unittest.TestCase):
                 with mock.patch.dict(os.environ, {"PATH": f"{stubs}{os.pathsep}{env['PATH']}"}):
                     result = self.tool.resolve_delivery_posture(clone, "origin", "main", seconds=5)
                 self.assertEqual((result["posture"], result["code"], result["source"]), ("gate", "posture_unreadable", "fallback"), result)
+                # An unreadable read isn't kept: the same tip read again, the stub gone, gives what it declares.
+                with mock.patch.dict(os.environ, {"PATH": env["PATH"]}):
+                    again = self.tool.resolve_delivery_posture(clone, "origin", "main", seconds=5)
+                self.assertEqual((again["posture"], again["code"]), ("focused", None), again)
 
     def test_a_rewritten_base_is_read_at_its_new_tip_and_no_tag_arrives(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
