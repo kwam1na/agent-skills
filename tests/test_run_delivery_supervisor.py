@@ -5802,7 +5802,9 @@ counts = collections.Counter()
 record, state_file = c.state.resolve(), (c.state / "state.json")
 def on_record(directory):
     return Path(directory).resolve() == record
-for tool in (flow.state_reader(c.release / flow.STATE_TOOL), flow._validator(c.release)):
+# The read's module and the validator, each once: one load can serve both.
+tools = (flow.state_reader(c.release / flow.STATE_TOOL), flow._validator(c.release))
+for tool in {id(tool): tool for tool in tools}.values():
     for name, counter in (("read_state", "state parses"), ("read_journal", "journal parses")):
         def counted(directory, *args, _read=getattr(tool, name), _counter=counter, **kwargs):
             counts[_counter] += on_record(directory)
