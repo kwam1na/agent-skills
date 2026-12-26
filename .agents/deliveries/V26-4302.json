@@ -369,13 +369,13 @@
     {
       "id": "s1-gate",
       "text": "If V26-4504's restated estimates miss 3,000s, the operator answers before tier 2 starts",
-      "state": "pending",
+      "state": "waiting",
       "who": "Kwamina"
     },
     {
       "id": "target",
       "text": "If V26-4509's idle run is over 3,000s, the operator decides; nothing is lowered",
-      "state": "pending",
+      "state": "waiting",
       "who": "Kwamina"
     }
   ]
