@@ -172,6 +172,22 @@ class LineStateTests(unittest.TestCase):
         self.assertEqual(ps.line_state("Ready", ps.record_facts(state, journal, None, live=False), None), "Closed")
 
 
+class LandedReleaseTests(unittest.TestCase):
+    """`landed_release`: On main from the record's own landing, where the ship pull requests say nothing."""
+
+    def test_only_a_closed_member_landed_on_the_default_branch_with_no_word_from_its_ships_reads_on_main(self) -> None:
+        landed = {**facts(closed=True), "landed": ["main"]}
+        nothing = {"state": None, "branch": None, "waiting": False}
+        for release in (None, nothing):
+            self.assertEqual(ps.landed_release(landed, release, "main"), ON_MAIN)
+        for release in (ON_MAIN, IN_QA, IN_QA_WAITING, OPEN_ONLY):
+            self.assertIs(ps.landed_release(landed, release, "main"), release)
+        for held, default in ((None, "main"), ({**landed, "closed": False}, "main"), ({**landed, "landed": ["dev-alt-3"]}, "main"),
+                              ({**landed, "landed": []}, "main"), (facts(closed=True), "main"), (landed, "trunk"), (landed, None)):
+            with self.subTest(held=held and held.get("landed"), default=default):
+                self.assertIs(ps.landed_release(held, nothing, default), nothing)
+
+
 class StatesFromRecordsTests(unittest.TestCase):
     """Each state, and each adjacent pair of states, from a hand-made record."""
 
@@ -746,7 +762,25 @@ class RecordFactsTests(unittest.TestCase):
                                  "listener": True, "lastEntry": ago(hours=2), "listAt": ago(minutes=2), "readAt": None,
                                  "stops": [2, 4], "queued": True, "review": False, "building": False,
                                  "waits": [{"party": "Finance", "since": ago(hours=2)}],
-                                 "releaseWaits": [], "integration": "integration-PH-1"})
+                                 "releaseWaits": [], "landed": [], "integration": "integration-PH-1"})
+
+    def test_a_landing_counts_until_a_story_merges_after_it_in_the_records_own_order(self) -> None:
+        def landed(*kinds: tuple[str, str | None]) -> list[str]:
+            # The times run backwards: entries from two machines are in the record's order, not their clocks'.
+            journal = [{"id": n, "kind": kind, "at": ago(hours=n), "data": {"target": target, "head": "a" * 40}}
+                       for n, (kind, target) in enumerate(kinds, start=1)]
+            return ps.record_facts({}, journal, None, live=False)["landed"]
+        merged, closed = ("candidate.merged", None), ("delivery.closed", None)
+        self.assertEqual(landed(merged, closed), [])
+        self.assertEqual(landed(merged, closed, ("integration.landed", "main")), ["main"])
+        self.assertEqual(landed(merged, ("integration.landed", "dev-alt-3"), ("integration.landed", "main"), closed),
+                         ["dev-alt-3", "main"])
+        # Reopened: a story merged after the landing hasn't landed, until the delivery lands again.
+        again = (merged, closed, ("integration.landed", "main"), merged, closed)
+        self.assertEqual(landed(*again), [])
+        self.assertEqual(landed(*again, ("integration.landed", "main")), ["main"])
+        for data in (None, {}, {"target": 5}, {"target": ""}):
+            self.assertEqual(ps.record_facts({}, [{"kind": "integration.landed", "data": data}], None, live=True)["landed"], [])
 
     def test_a_queue_holding_only_landed_or_stopped_candidates_is_not_merging(self) -> None:
         state = {"planned": [{"subject": "PH-1", "stage": "building"}],

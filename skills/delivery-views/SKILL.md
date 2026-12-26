@@ -615,7 +615,7 @@ A line has exactly one state, the first that holds:
 
 | State | When |
 | --- | --- |
-| On main | It closed, and a ship pull request merged into the default branch. |
+| On main | It closed, and a ship pull request merged into the default branch, or its record says it landed there. |
 | In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
 | Ended | It closed without every finish line met. |
 | Closed | It closed with every finish line met. |
@@ -628,6 +628,13 @@ A line has exactly one state, the first that holds:
 | Ready | Its plan file's review record says every lens aligned. |
 | Planning | It has a plan file. |
 | Proposed | It has no plan file yet, or no key. The page words it "Not planned". |
+
+A line reads On main from its record when no ship pull request says anything
+of it, merged or open: its record holds an `integration.landed` whose target
+is the default branch, whatever branch it was merged from, and no story merged
+after that landing. A landing on any other branch leaves it Closed. Only a
+member of this repository is read so, from its record, its archive or the copy
+of its hosted page; another repository's default branch isn't known here.
 
 A closed line is final: it needs nothing, waits on nobody and carries no mark
 but `page`, while its final cut isn't published. Its open ship pull request is
@@ -1278,7 +1285,7 @@ ship pull requests are kept, and only they count toward the 500 cap.
 `program-view` runs the binding's `forgeSnapshot` this way for the hub. Read
 from the ships, an epic is On main once a ship pull request merged into the
 default branch. Otherwise it is In QA at the `dev-alt-*` branch merged into
-last. An open or draft ship pull request marks it waiting either way.
+last. One with no ship pull request is read from its record (above). An open or draft ship pull request marks it waiting either way.
 
 ## Adopting the views
 
