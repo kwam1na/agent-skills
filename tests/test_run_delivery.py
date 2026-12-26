@@ -12538,6 +12538,19 @@ class TrackerClosedKeptTests(unittest.TestCase):
         calls.unlink(missing_ok=True)
         self.assertEqual(self.picked(fx)[0], 2)
         self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
+        # So does a failed ask.
+        self.states(fx, {"FX-1": "completed", "FX-5": "started"}, "FX-1 closed again")
+        self.picked(fx)
+        self.assertTrue(self.kept(fx).exists())
+        path.write_text(json.dumps({**json.loads(before), "headline": "FX-1: once more"}, indent=2))
+        self.states(fx, {"FX-1": "fail", "FX-5": "started"}, "the tracker fails, FX-1's file changed")
+        self.picked(fx)
+        self.assertFalse(self.kept(fx).exists())
+        path.write_text(before)
+        self.states(fx, {"FX-1": "started", "FX-5": "started"}, "FX-1's file reverted again")
+        calls.unlink(missing_ok=True)
+        self.assertEqual(self.picked(fx)[0], 2)
+        self.assertEqual(self.asked(calls), ["FX-1", "FX-5"])
 
     def test_a_kept_answer_makes_no_folder_and_is_read_from_a_lane_worktree(self) -> None:
         fx = self.fixture({"FX-1": "completed", "FX-5": "started"})
