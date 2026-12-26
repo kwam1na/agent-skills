@@ -2,9 +2,11 @@
 // first, in groups of five, a caret on the one the queue lands next. A lane row stays one width at any story count. A
 // delivery rejoining its target draws one bar of its four steps and bends into the target at the finish post; one going
 // straight to its base ends at the post. Every tick, step and finish square is reached from the keyboard and names itself.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
-import { REPLAYED_RUNS, expect, openPage, pageWithRuns } from "./support.mjs";
+import { REPLAYED_RUNS, ROOT, expect, openPage, pageWithRuns } from "./support.mjs";
 import { headOf, item, journal, record } from "./plan-fixtures.mjs";
 
 process.env.TZ = "UTC";
@@ -341,4 +343,12 @@ test("a lane's row never doubles its name, and one with no title or no lane stil
     ["lane-1", "", "Lane 1"], ["lane-1", null, "Lane 1"], ["lane-docs", "Docs", "Docs"], ["lane-docs", null, "Docs lane"], [null, null, "Not yet assigned"]]) {
     expect([id, title, await named(id, title)]).toEqual([id, title, said]);
   }
+});
+
+test("on a phone each row's box reaches under the merge, where the line opens, so its pinned name keeps its number", () => {
+  const css = readFileSync(path.join(ROOT, "skills", "delivery-views", "assets", "line-map.css"), "utf8");
+  const phone = css.split("@media (max-width: 640px) {").slice(1).map((part) => part.split("\n}")[0]).join("\n");
+  // The name is held inside its row's own box: padding wouldn't widen that box, a column does.
+  expect(phone).toContain(".line { grid-template-columns: 104px minmax(0, 1fr) calc(var(--merge-width) - 12px); gap: 12px; margin-right: calc(-1 * var(--merge-width)); }");
+  expect(css).toContain(".line .name { position: sticky; left: 0; z-index: 2;");
 });

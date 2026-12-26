@@ -1089,7 +1089,10 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
   .ck-run, .ck-fails li { margin: 0 -6px; }
   .rail { display: none; }
   .lines-track { min-width: calc(116px + var(--merge-width) + var(--most, 1) * 46px); }
-  .line { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
+  /* The line opens at its end here, past the rows: each row reaches under the merge, so its name, which starts with the
+     lane's number, stays pinned whole there too, over the start of the lane's turn. */
+  .line { grid-template-columns: 104px minmax(0, 1fr) calc(var(--merge-width) - 12px); gap: 12px; margin-right: calc(-1 * var(--merge-width)); }
+  .line .name { padding-bottom: 20px; margin-bottom: -20px; }
   .person { grid-template-columns: 20px minmax(0, 1fr); padding: 14px 16px; }
   .detail { padding: 22px 18px 20px; border-radius: 12px; gap: 14px; }
   .person .st { grid-column: 2; justify-items: start; }
