@@ -12334,7 +12334,8 @@ class MachineClaimQueueTests(MergeQueueTestCase):
             self.ledger().record_cost(identity, "check", check_id, queue.machine.Measured(0, 100, 100 * slots, "passed"))
 
     def turns(self) -> list[dict]:
-        return [claim for claim in [*self.ledger().reading()["running"], *self.ledger().reading()["waiting"]]
+        reading = self.ledger().reading()  # once: a claim admitted between two readings would be in neither list
+        return [claim for claim in [*reading["running"], *reading["waiting"]]
                 if claim["subject"] == "turn"]
 
     def admissions(self, subject: str = "turn") -> list[dict]:

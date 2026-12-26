@@ -6310,6 +6310,8 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "<state>/lead-wait.json", "<delivery>.wait.json", "<delivery>.wakes.jsonl",
                            # and the mark a one-shot lead-wait leaves in the record when it drops its lease on a wake
                            "<state>/lead-woke.json",
+                           # and run-delivery's table of hosts, whose id a listener's lease names
+                           "hooks.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
                            # and the message the supervisor writes for a queued assignment it gives, as the guide
