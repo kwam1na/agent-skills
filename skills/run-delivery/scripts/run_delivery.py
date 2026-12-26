@@ -11640,7 +11640,7 @@ def hosted_cut(page: str) -> tuple[dict, int | None]:
     return cut, confirmed if type(confirmed) is int and confirmed > 0 else None
 
 
-def hosted_refusal(error: Exception) -> str:
+def unread_reason(error: Exception) -> str:
     """Why a hosted page couldn't be read, in words for a warning and its row: the status it answered with, that it
     didn't answer in time or couldn't be reached, or what was wrong with its answer. Its row is published, so it is a
     status number or one of these words, never an error's own text, which can name an address, a host or a path."""
@@ -11670,7 +11670,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True,
         try:
             cut, confirmed = hosted_cut(page)
         except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
-            said = hosted_refusal(error)
+            said = unread_reason(error)
             kept = (folder / "state.json").is_file()
             warning = (f"{key}'s hosted page couldn't be read ({said}), so its line "
                        + ("keeps what it last read" if kept else standing or "stays plan-side"))
