@@ -1255,7 +1255,8 @@ class MemberCardTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         folder = Path(temporary.name)
         two_hours = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
-        (folder / "card.json").write_text(json.dumps(self.card(at=two_hours, stops=[1, 2])))
+        (folder / "card.json").write_text(json.dumps(self.card(at=two_hours, stops=[1, 2],
+                                                                     page="https://views.example/d/" + "e" * 64)))
         found = {"source": "card", "phase": "running", "page": None, "path": str(folder)}
         model = self.flow.program_model(types.SimpleNamespace(release=ROOT))
         now = datetime.datetime.now(datetime.timezone.utc)
@@ -1755,10 +1756,11 @@ class ProgramViewTests(unittest.TestCase):
             2: ("PH-32", True, {"source": "plan"}, "Planning", "billing", "Money"),
             3: ("PH-33", True, {"source": "plan"}, "Planning", "payroll", None)})
         self.assertEqual((lines[1]["stops"], lines[3]["dependsOn"]), ([1, 2], [1, 2]))
-        # Its page unread for two hours and never confirmed, it is unconfirmed too.
+        # Its page unread and never confirmed, it says so since the copy was last read.
         self.assertEqual(lines[1]["marks"], [{"kind": "stale", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                                                                      time.gmtime(read))},
-                                             {"kind": "page", "why": "unconfirmed"}])
+                                             {"kind": "page", "why": "unread-copy: it couldn't be reached",
+                                              "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(read))}])
         self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (it couldn't be reached), so its line keeps "
                       "what it last read", out)
         self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (it couldn't be reached), so its line stays "
