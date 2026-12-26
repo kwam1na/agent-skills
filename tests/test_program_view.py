@@ -750,6 +750,72 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
         self.assertEqual(by_row(again)[1]["state"], "In QA")
 
+    ONE = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |")
+
+    def landed(self, *targets: str, source: str = "archive", release: dict | None = None) -> tuple[Repository, dict]:
+        """PH-1 closed with its landings, as its record says, and PH-2 closed and on main by its ship pull request."""
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                          {"PH-1": {"source": source, "path": "/a/PH-1/state",
+                                    **({"phase": "closed", "page": HOSTED} if source == "card" else {})},
+                           "PH-2": {"source": "archive", "path": "/a/PH-2/state"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3], landed=list(targets)), "PH-2": facts(closed=True)}
+        repo.releases = {"PH-1": release or {"state": None, "branch": None, "waiting": False},
+                         "PH-2": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build(self.ONE)
+        program.validate(copy.deepcopy(doc))
+        return repo, doc
+
+    def test_a_closed_member_landed_on_the_default_branch_reads_on_main_and_completes_the_program(self) -> None:
+        on_main = {"state": "On main", "branch": None, "waiting": False}
+        for source in ("record", "archive", "card"):  # a card's is the copy of its hosted page
+            with self.subTest(source=source):
+                _, doc = self.landed("main", source=source)
+                self.assertEqual((by_row(doc)[1]["state"], by_row(doc)[1]["release"]), ("On main", on_main))
+                self.assertEqual(doc["program"]["state"], "Complete")
+        # Landed anywhere else, or nowhere, it stays Closed, and one line short of main doesn't complete the program.
+        for targets in ((), ("dev-alt-3",), ("integrate/x",)):
+            with self.subTest(targets=targets):
+                _, doc = self.landed(*targets)
+                self.assertEqual((by_row(doc)[1]["state"], doc["program"]["state"]), ("Closed", "Releasing"))
+
+    def test_a_member_with_ship_pull_requests_reads_as_they_say_whatever_its_record_landed_on(self) -> None:
+        for release, state in (({"state": "In QA", "branch": "dev-alt-8", "waiting": False}, "In QA"),
+                               ({"state": "In QA", "branch": "dev-alt-8", "waiting": True}, "In QA"),
+                               ({"state": None, "branch": None, "waiting": True}, "Closed")):
+            with self.subTest(release=release):
+                _, doc = self.landed("main", release=release)
+                self.assertEqual((by_row(doc)[1]["state"], by_row(doc)[1]["release"]), (state, release))
+
+    def test_a_line_on_main_by_its_record_stays_there_once_its_folder_goes(self) -> None:
+        repo, first = self.landed("main")
+        repo.found.pop("PH-1")
+        repo.records.pop("PH-1")
+        doc = repo.build(self.ONE, previous=first)
+        self.assertEqual((by_row(doc)[1]["state"], doc["program"]["state"]), ("On main", "Complete"))
+        # An open ship pull request says it isn't done.
+        repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": True}
+        self.assertEqual(by_row(repo.build(self.ONE, previous=doc))[1]["state"], "Closed")
+        # One merged into a QA branch says where it is, and a line built In QA is Closed once the forge reports neither.
+        repo.releases["PH-1"] = {"state": "In QA", "branch": "dev-alt-8", "waiting": False}
+        in_qa = repo.build(self.ONE, previous=doc)
+        self.assertEqual(by_row(in_qa)[1]["state"], "In QA")
+        repo.releases["PH-1"] = {"state": None, "branch": None, "waiting": False}
+        self.assertEqual(by_row(repo.build(self.ONE, previous=in_qa))[1]["state"], "Closed")
+
+    def test_a_member_of_another_repository_is_not_on_main_by_a_landing_on_a_branch_named_alike(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
+        repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
+        repo.records = {"PH-12": facts(closed=True, landed=["main"], readAt=AT)}
+        self.assertEqual(by_row(repo.build(CROSS, repository="admin"))[3]["state"], "Closed")
+        # Nor is one no row names, found by its card on another repository's remote, beside one of this repository's.
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"})
+        repo.records = {key: facts(closed=True, landed=["main"], readAt=AT) for key in ("PH-30", "PH-31", "PH-32")}
+        claims = [{"key": key, "plan": f"{FOLDER}/{key}.md", "slug": key.lower(), "source": "card", "phase": "closed",
+                   "page": HOSTED, "path": f"/hub/members/{key}", "peer": peer}
+                  for key, peer in (("PH-30", False), ("PH-31", True), ("PH-32", False))]
+        self.assertEqual({line["key"]: line["state"] for line in repo.build(self.ONE, claims=claims)["lines"]
+                          if line["key"] in repo.records}, {"PH-30": "On main", "PH-31": "Closed", "PH-32": "On main"})
+
     def test_a_kept_closed_line_takes_its_release_from_the_forge_now(self) -> None:
         """PH-1 closed into QA with its ship pull request open; its archive goes, and the pull request is merged into
         main: the kept line reads On main, and asks nothing."""
@@ -2409,6 +2475,23 @@ class RefusedPageTests(unittest.TestCase):
         row = self.row(found)
         self.assertEqual((row["stops"], [mark for mark in row["marks"] if mark["kind"] == "page"]), ([7, 18], []))
 
+    def test_a_member_run_on_another_machine_reads_on_main_from_its_pages_copy_once_that_holds_the_landing(self) -> None:
+        """PH-1 delivers from this repository on another machine: here it is a card and the copy of its page."""
+        self.addCleanup(setattr, type(self), "cut", self.cut)
+        self.addCleanup(setattr, type(self), "digest", self.digest)
+        found = {**self.card(phase="closed", closedAt=AT, finishMet=True), "phase": "closed"}
+        states = []
+        for landing in ([], [{"id": 3, "kind": "integration.landed", "at": AT, "data": {"target": "main", "head": "a" * 40}}]):
+            cut = {"schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": {"planned": []}, "journal": [
+                {"id": 1, "kind": "candidate.merged", "at": AT}, {"id": 2, "kind": "delivery.closed", "at": AT}, *landing]}}
+            type(self).cut = json.dumps(cut).encode()
+            type(self).digest = hashlib.sha256(self.cut).hexdigest()
+            self.assertIsNone(self.read()[1])
+            repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}, {"PH-1": found})
+            repo.facts = lambda key, held: flow().program_facts(self.model, held)
+            states.append(by_row(repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |")))[1]["state"])
+        self.assertEqual(states, ["Closed", "On main"])
+
     def test_a_card_whose_page_is_refused_says_the_status_whoever_finds_it(self) -> None:
         """Through program_card, for a row's member, and program_claims, for a delivery no row names."""
         self.refusing[:] = [403]
@@ -2425,6 +2508,10 @@ class RefusedPageTests(unittest.TestCase):
             found, warning = flow().program_card(c, self.hub, "PH-12", card["plan"], None)
             self.assertEqual((found["source"], warning), ("card", said))
             claims = flow().program_claims(c, self.hub, PLAN, {}, warn=warned.append)
+            other = {**card, "key": "PH-13", "slug": "ledger", "plan": f"{FOLDER}/PH-13-ledger.md"}
+            with unittest.mock.patch.object(flow(), "cards_at", lambda root, ref: [other] if "peers" in ref else [card]):
+                self.assertEqual({claim["key"]: claim["peer"] for claim in flow().program_claims(c, self.hub, PLAN, {})},
+                                 {"PH-12": False, "PH-13": True})
         self.assertEqual(([claim["key"] for claim in claims], warned), (["PH-12"], [said]))
 
 

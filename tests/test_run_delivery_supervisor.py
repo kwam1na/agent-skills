@@ -1400,6 +1400,268 @@ class LatestCopyOrderTests(unittest.TestCase):
         self.assertFalse(latest["running"], "the failed copy changed latest")
 
 
+def journal_of(folder: Path, *kinds: str, start: int = 1, at: int = 0, targets: str = "main") -> None:
+    """A record in `folder` whose journal holds `kinds`, a minute apart from `at` minutes past twelve."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.json").write_text("{}\n")
+    (folder / "journal.jsonl").write_text("".join(json.dumps(
+        {"id": n, "kind": kind, "at": f"2026-12-25T12:{at + n - start:02d}:00.000000Z", "subject": None,
+         "data": {"target": targets, "head": "a" * 40} if kind == "integration.landed" else {}}) + "\n"
+        for n, kind in enumerate(kinds, start=start)))
+
+
+CLOSED = ("candidate.merged", "delivery.closed")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LatestCopyTests(unittest.TestCase):
+    """What `latest` holds: never an older record over a newer one, whole after a stop at any point, with what the hub
+    published from it carried on; and which of an archive's copies the hub reads."""
+
+    PAGE = {"spec": "hosted-delivery-identity/1", "origin": "https://views.example", "repositoryId": "acme", "publicId": "a" * 64}
+
+    def setUp(self) -> None:
+        self.module = loaded_run_delivery(self, "run_delivery_for_latest")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.record, self.archive = self.root / "state", self.root / "archive/FX-1"
+        (self.root / "flow-log").mkdir()
+        self.c = types.SimpleNamespace(state=self.record, flow_log=self.root / "flow-log", delivery="FX-1", main=self.root,
+                                       state_rel="state", release=ROOT, root=self.root,
+                                       flow_raw={"cleanup": {"archive": str(self.root / "archive/{delivery}")}})
+
+    def kinds(self, folder: Path | None) -> list[str]:
+        return [json.loads(line)["kind"] for line in (folder / "journal.jsonl").read_text().splitlines()]
+
+    def names(self) -> list[str]:
+        return sorted(path.name for path in self.archive.iterdir())
+
+    def test_an_older_record_never_replaces_a_newer_copy_and_one_as_new_does(self) -> None:
+        journal_of(self.record, *CLOSED, "integration.landed")
+        self.module.copy_latest(self.c)
+        journal_of(self.record, *CLOSED)
+        with self.assertRaisesRegex(self.module.Stop, "newer"):
+            self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(self.archive / "latest/state"), [*CLOSED, "integration.landed"])
+        # The same journal beside a list written since, as a stopping supervisor leaves it, is copied.
+        journal_of(self.record, *CLOSED, "integration.landed")
+        (self.record / "needs-you.json").write_text("{}")
+        self.module.copy_latest(self.c)
+        self.assertTrue((self.archive / "latest/state/needs-you.json").exists())
+        # A record replaced since starts its ids again: its times say it is newer.
+        journal_of(self.record, "delivery.started", at=30)
+        self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(self.archive / "latest/state"), ["delivery.started"])
+        self.assertEqual(self.names(), ["latest"])
+
+    def test_a_supervisors_copy_beside_a_landings_never_leaves_the_landing_out(self) -> None:
+        """A supervisor's copy and the landing's overlap, each way round: `latest` ends with the landing. Both copies
+        and the journal's writer take the record's one lock, and a copy reads the record only once it holds it."""
+        journal_of(self.record, *CLOSED)
+        self.module.copy_latest(self.c)
+        # The supervisor holds the lock and has read the record without the landing; the landing is journalled once it
+        # lets go, and copied by its own command, which was already waiting.
+        read, go, real, seen = threading.Event(), threading.Event(), self.module.copy_hosted, []
+
+        def held_open(c, target) -> None:
+            if threading.current_thread().name == "supervisor":
+                seen.append(self.kinds(target))
+                read.set()
+                go.wait(20)
+            real(c, target)
+
+        def land() -> None:
+            with open(self.record / "state.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                journal_of(self.record, *CLOSED, "integration.landed")
+            self.module.copy_latest(self.c)
+        with mock.patch.object(self.module, "copy_hosted", held_open):
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,), name="supervisor")
+            landing = threading.Thread(target=land)
+            supervisor.start()
+            self.assertTrue(read.wait(20))
+            landing.start()
+            landing.join(0.2)
+            self.assertTrue(landing.is_alive(), "the landing didn't wait for the supervisor's copy")
+            go.set()
+            for thread in (supervisor, landing):
+                thread.join(20)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual((seen, self.kinds(self.archive / "latest/state")), ([[*CLOSED]], [*CLOSED, "integration.landed"]))
+        # The other way round: a supervisor that read its record before the landing waits for the lock, and copies last.
+        journal_of(self.record, *CLOSED)
+        shutil.rmtree(self.archive)
+        before = self.kinds(self.record)
+        with open(self.record / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            supervisor = threading.Thread(target=self.module.copy_latest, args=(self.c,))
+            supervisor.start()
+            supervisor.join(0.2)
+            self.assertTrue(supervisor.is_alive(), "the supervisor's copy didn't wait for the lock")
+            journal_of(self.record, *CLOSED, "integration.landed")
+        supervisor.join(20)
+        self.assertEqual((before, self.kinds(self.archive / "latest/state")), ([*CLOSED], [*CLOSED, "integration.landed"]))
+
+    def test_a_copy_stopped_at_either_rename_leaves_a_whole_record_the_hub_reads_and_the_next_copy_recovers(self) -> None:
+        class Killed(BaseException):
+            pass
+        for stopped_at in (1, 2):
+            with self.subTest(rename=stopped_at):
+                shutil.rmtree(self.archive, ignore_errors=True)
+                journal_of(self.record, *CLOSED)
+                self.module.copy_latest(self.c)
+                journal_of(self.record, *CLOSED, "integration.landed")
+                real, renames = os.replace, []
+
+                def replace(source, target):
+                    renames.append(target)
+                    if len(renames) == stopped_at:
+                        raise Killed
+                    real(source, target)
+                with mock.patch.object(self.module.os, "replace", replace), self.assertRaises(Killed):
+                    self.module.copy_latest(self.c)
+                self.assertEqual((self.archive / "latest").exists(), stopped_at == 1)
+                self.assertEqual(self.kinds(self.module.program_archive(self.c, "FX-1")), [*CLOSED])
+                # What was set aside is `latest` again first, so an older record still can't take its place.
+                journal_of(self.record, "candidate.merged")
+                with self.assertRaisesRegex(self.module.Stop, "newer"):
+                    self.module.copy_latest(self.c)
+                self.assertEqual(self.names(), ["latest"])
+                journal_of(self.record, *CLOSED, "integration.landed")
+                self.module.copy_latest(self.c)
+                self.assertEqual(self.kinds(self.archive / "latest/state"), [*CLOSED, "integration.landed"])
+                self.assertEqual(self.names(), ["latest"])
+
+    def test_the_hub_reads_the_newest_closed_archive_only_when_latest_is_older_or_gone(self) -> None:
+        read = lambda: self.module.program_archive(self.c, "FX-1")
+        self.assertIsNone(read())
+        latest, first, second = (self.archive / name / "state" for name in (
+            "latest", "20261225T125409.703032", "20261225T143619.228747-002"))
+        journal_of(latest, *CLOSED)
+        journal_of(first, *CLOSED)
+        self.assertEqual(read(), latest)  # as new as each other: `latest`
+        # Closed again after it landed, from a branch the lead named, before `latest` was brought up to date. Its files
+        # are the newer ones all the same: the hub publishes from it.
+        journal_of(second, *CLOSED, "integration.requested", "integration.landed")
+        os.utime(latest / "state.json", (time.time() + 3600,) * 2)
+        self.assertEqual(read(), second)
+        # A replaced record is no close, and an archive that holds none is passed over.
+        journal_of(self.archive / "20261225T160000.000000-replaced/state", *CLOSED, "note.added", at=40)
+        journal_of(self.archive / "20261225T170000.000000/state", "candidate.merged", at=40)
+        (self.archive / "20261225T180000.000000").mkdir()
+        self.assertEqual(read(), second)
+        journal_of(latest, *CLOSED, "integration.requested", "integration.landed", "note.added")
+        self.assertEqual(read(), latest)
+        shutil.rmtree(self.archive / "latest")
+        self.assertEqual(read(), second)
+
+    def test_a_claim_is_read_from_the_same_copy_of_an_archive_as_its_row_is(self) -> None:
+        plan = "docs/plans/hub/plan.md"
+        c = types.SimpleNamespace(**{**vars(self.c), "state_rel": str(self.root / "none/state"), "deliveries_rel": "deliveries",
+                                     "delivery": None})
+        for name, kinds in (("latest", CLOSED), ("20261225T143619.228747", (*CLOSED, "integration.landed"))):
+            journal_of(self.archive / name / "state", *kinds)
+            (self.archive / name / "state/state.json").write_text(json.dumps(
+                {"meta": {"program": plan, "planFile": "docs/plans/hub/FX-1.md"}}))
+        with mock.patch.object(self.module, "cards_at", lambda *_: []), \
+                mock.patch.object(self.module, "member_slug", lambda *_: "x"):
+            [claim] = self.module.program_claims(c, self.root / "hub", plan, {})
+        self.assertEqual((claim["key"], claim["source"], claim["path"]),
+                         ("FX-1", "archive", str(self.archive / "20261225T143619.228747/state")))
+
+    def published(self, folder: Path, epoch: int, sequence: int, **change) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        for path in folder.glob("hosted-*"):
+            path.unlink()
+        (folder / "hosted-identity.json").write_text(json.dumps(
+            {**self.PAGE, "receipt": {"epoch": epoch, "sequence": sequence}, **change}))
+        (folder / f"hosted-from-{epoch}-{sequence}.json").write_text("{}")
+
+    def held(self) -> list[str]:
+        return sorted(path.name for path in (self.archive / "latest/state").glob("hosted-*"))
+
+    def test_what_the_hub_published_from_latest_is_carried_on_unless_the_record_published_later_or_elsewhere(self) -> None:
+        cases = (("the record has none", None, ["hosted-from-3-1.json", "hosted-identity.json"], ""),
+                 ("the record's is older", {"epoch": 1, "sequence": 794}, ["hosted-from-3-1.json", "hosted-identity.json"], ""),
+                 ("the record's is later", {"epoch": 3, "sequence": 2}, ["hosted-from-3-2.json", "hosted-identity.json"], ""),
+                 ("the record's is another page", {"epoch": 1, "sequence": 1, "publicId": "b" * 64},
+                  ["hosted-from-1-1.json", "hosted-identity.json"], "another hosted page"))
+        for name, own, held, said in cases:
+            with self.subTest(name):
+                shutil.rmtree(self.archive, ignore_errors=True)
+                journal_of(self.record, *CLOSED)
+                mirror = lambda c, target, own=own: self.published(target, **own) if own else None
+                with mock.patch.object(self.module, "copy_hosted", mirror), contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.module.copy_latest(self.c)
+                    self.published(self.archive / "latest/state", 3, 1)
+                    self.module.copy_latest(self.c)
+                self.assertEqual(self.held(), held)
+                self.assertIn(said, err.getvalue())
+                self.assertEqual(bool(err.getvalue()), bool(said))
+
+    def test_latest_is_left_while_the_hub_publishes_from_it(self) -> None:
+        journal_of(self.record, *CLOSED)
+        self.module.copy_latest(self.c)
+        latest = self.archive / "latest/state"
+        self.published(latest, 1, 1)
+        journal_of(self.record, *CLOSED, "integration.landed")
+        with open(latest / "hosted-owner.lock", "a") as owner, mock.patch.object(self.module.time, "sleep", lambda _: None):
+            fcntl.flock(owner, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(self.module.Stop, "publishing from"):
+                self.module.copy_latest(self.c)
+        self.assertEqual(self.kinds(latest), [*CLOSED])
+        # The hub lets go between two attempts, so the copy is made; and it can't start again from a folder being replaced.
+        owner = open(latest / "hosted-owner.lock", "a")
+        self.addCleanup(owner.close)
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        started = []
+
+        def start(*_) -> None:
+            with open(latest / "hosted-owner.lock", "a") as hub:
+                try:
+                    fcntl.flock(hub, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    started.append(True)
+                except BlockingIOError:
+                    started.append(False)
+        with mock.patch.object(self.module.time, "sleep", lambda _: fcntl.flock(owner, fcntl.LOCK_UN)), \
+                mock.patch.object(self.module, "copy_hosted", start):
+            self.module.copy_latest(self.c)
+        self.assertEqual((self.kinds(latest), started), ([*CLOSED, "integration.landed"], [False]))
+
+    def test_the_hub_goes_on_publishing_from_latest_when_it_reads_a_dated_archive(self) -> None:
+        latest, dated = self.archive / "latest/state", self.archive / "20261225T143619.228747/state"
+        self.published(latest, 3, 1)
+        self.published(dated, 1, 794, publicId="b" * 64)
+        found = {"source": "archive", "path": str(dated)}
+        self.assertEqual(self.module.published_record(found), latest)
+        member = {"origin": self.PAGE["origin"], "repositoryId": "acme"}
+        self.assertEqual(self.module.member_hosted_page(found, member), "https://views.example/d/" + "a" * 64)
+        # Its link to the hub and its republish go there too, and the dated copy gets neither.
+        hub, linked, republished = self.root / "hub", [], []
+        hub.mkdir()
+        (hub / "program.json").write_text(json.dumps({"lines": [{"key": "FX-1", "title": "One", "found": found}]}))
+        module = types.SimpleNamespace(PROGRAM_DOCUMENT="program.json", PROGRAM_LINK="link.json", PublishError=OSError,
+                                       program_link=lambda *_: None, atomic=lambda path, _: linked.append(path))
+        with mock.patch.multiple(self.module, hosted_settings=lambda _: ({}, member), hosted_module=lambda _: module,
+                                 hub_folder=lambda *_: hub, hub_link=lambda *_: {"name": "Hub", "href": "x"},
+                                 republish_archived=lambda c, record, *_: republished.append(record) or "sent"):
+            self.assertEqual(self.module.program_links(self.c, "plan.md"), ["sent"])
+        self.assertEqual((linked, republished), ([latest / "link.json"], [latest]))
+        (latest / "hosted-identity.json").unlink()
+        self.assertEqual(self.module.published_record(found), dated)
+        self.assertEqual(self.module.published_record({"source": "record", "path": str(self.record)}), self.record)
+
+    def test_a_copy_that_fails_is_said_and_never_raised(self) -> None:
+        journal_of(self.record, *CLOSED)
+        self.assertEqual(self.module.refresh_latest(self.c), (True, f"copied the record to {self.archive / 'latest'}"))
+        for error in (OSError("disk full"), self.module.Stop("it is newer")):
+            with mock.patch.object(self.module, "copy_latest", mock.Mock(side_effect=error)):
+                done, said = self.module.refresh_latest(self.c)
+            self.assertFalse(done)
+            self.assertIn(str(error), said)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RecordedPidGuardTests(unittest.TestCase):
     """The guard against stopping a recorded pid of -1, 0 or 1, or one that isn't an integer. Every signal call is
@@ -4916,6 +5178,44 @@ class SupervisorCloseHoldTests(unittest.TestCase):
         fx = self.build_fixture()
         self.closable(fx)
         return fx
+
+    def test_a_landing_after_the_supervisor_stopped_and_each_later_close_reach_latest(self) -> None:
+        fx = self.closable_fixture()
+        latest, own = fx.tmp / "archive/FX-1/latest/record", fx.tmp / "record"
+        last = lambda folder: json.loads((folder / "journal.jsonl").read_text().splitlines()[-1])
+        state = json.loads((own / "state.json").read_text())
+        state["meta"]["integration"] = {"target": "main", "remote": "origin", "base": "feature/FX-1"}
+        (own / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        self.once(fx)
+        self.assertTrue(kinds(fx, "delivery.closed"))
+        landed = lambda: fx.flow("lead-integrate", "landed", "--head", "HEAD", cwd=fx.main)
+        # A supervisor finishing its close still holds its lock after its last copy, so the landing copies all the same.
+        with open(fx.tmp / "flow-log/FX-1.supervisor.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            code, out = landed()
+        self.assertEqual((code, "copied the record to" in out), (0, True), out)
+        self.assertEqual((last(latest), last(latest)["kind"]), (last(own), "integration.landed"))
+        code, out = landed()
+        self.assertEqual((code, "copied the record to" in out), (0, True), out)
+        self.assertEqual(last(latest), last(own))
+        self.assertEqual((last(latest)["kind"], last(latest)["data"]["target"]), ("integration.landed", "main"))
+        # Closed again by hand: `latest` holds that close, marked finished.
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        code, out = fx.flow("lead-close", cwd=fx.main)
+        self.assertIn("done: copied the record to", out)
+        self.assertEqual(last(latest), last(own))
+        closing = json.loads((latest / "state.json").read_text())["meta"]["closing"]
+        self.assertEqual(closing["finished"]["entry"], kinds(fx, "delivery.closed")[-1]["id"])
+        # A copy that can't be made is said, and the landing and the close stand.
+        journal = (latest / "journal.jsonl").read_text()
+        (latest / "journal.jsonl").write_text(journal + json.dumps({**last(latest), "at": "2099-01-01T00:00:00Z"}) + "\n")
+        code, out = landed()
+        self.assertEqual(code, 0, out)
+        self.assertIn("the archive's latest copy wasn't brought up to date", out)
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        _, out = fx.flow("lead-close", cwd=fx.main)
+        self.assertIn("note: the archive's latest copy wasn't brought up to date", out)
+        self.assertIn("closed out", out)
 
     def test_each_condition_holds_the_close_on_its_own(self) -> None:
         fx = self.closable_fixture()

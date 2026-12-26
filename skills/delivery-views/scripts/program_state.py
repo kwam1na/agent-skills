@@ -137,7 +137,8 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     journal entry's id (`entry`) when its item names a whole one. A `namedWait` item on a named party is no need: its
     party is a wait; one on the operator or the lead stays a need.
     A record that closed needs and waits on nothing, but keeps its standing release waits (`releaseWaits`), which
-    outlive the close until its release reads On main."""
+    outlive the close until its release reads On main. `landed` is the branches its integration landed on since the last
+    story merged (`landed_on`)."""
     state = state if isinstance(state, dict) else {}
     entries = [entry for entry in journal if isinstance(entry, dict)]
     closed = any(entry.get("kind") == "delivery.closed" for entry in entries)
@@ -177,8 +178,33 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "readAt": read, "stops": [len(done & total), len(total)], "queued": queued, "review": review,
             "building": building, "waits": [] if closed else named_waits(
                 state, entries, {entry.get("subject") for entry in planned} | {entry.get("subject") for entry in queue}),
-            "releaseWaits": release_waits(standing) if closed else [],
+            "releaseWaits": release_waits(standing) if closed else [], "landed": landed_on(entries),
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+def landed_on(entries: list[dict]) -> list[str]:
+    """The target of each `integration.landed` after the last `candidate.merged`, in the record's own order, never by
+    `at`: two machines' clocks can disagree. A story merged after a landing hasn't landed with it."""
+    targets: list[str] = []
+    for entry in entries:
+        if entry.get("kind") == "candidate.merged":
+            targets = []
+        elif entry.get("kind") == "integration.landed" and isinstance(entry.get("data"), dict):
+            target = entry["data"].get("target")
+            if isinstance(target, str) and target:
+                targets.append(target)
+    return targets
+
+
+def landed_release(facts: dict | None, release: dict | None, default: str | None) -> dict | None:
+    """A member's release: On main when it closed and its record says it landed on the `default` branch, whatever that
+    branch was merged from, else `release` as it is. Ship pull requests that say anything, a state or one open, are
+    the release's word."""
+    if release is not None and (release.get("state") is not None or release.get("waiting")):
+        return release
+    if not facts or not facts.get("closed") or not default or default not in (facts.get("landed") or []):
+        return release
+    return {"state": "On main", "branch": None, "waiting": False}
 
 
 def named_party(item: dict) -> bool:
@@ -571,7 +597,7 @@ def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Calla
 # -- a line --------------------------------------------------------------------------------------------------------
 
 def line_state(plan_state: str, facts: dict | None, release: dict | None) -> str:
-    """The line's state, the first that holds. A record that closed: On main or In QA as its ship pull requests say,
+    """The line's state, the first that holds. A record that closed: On main or In QA as its release says (landed_release),
     Ended (closed without every finish line met), else Closed. A record still running, or an archived or hosted copy
     that never closed: Needs you (an operator item), Waiting (no story building, in review or merging, and a named
     party), Merging (a candidate in the queue's flight), In review, Building, else Idle. Without a record, the plan-side

@@ -2091,6 +2091,10 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual(sh("git", "-C", fx.main, "rev-parse", "refs/agent-skills/cards/plan/same-slug").stdout.strip(), own)
         self.assertTrue(sh("git", "-C", fx.main, "rev-parse",
                            f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug").stdout.strip())
+        # A card claiming no program is read for its row alone: its page unread is said all the same, once.
+        card(fx.origin, "refs/agent-skills/cards/key/PH-22", key="PH-22", plan="docs/plans/cards/PH-22-carded.md",
+             slug="cards-carded", phase="running", page=page("a"), stops=[1, 3])
+        self.assertEqual(self.program_view("docs/plans/cards/plan.md").count(f"program-view: warning: {said}\n"), 1)
         # A card the own member writes next builds on its own ref's tip.
         c = types.SimpleNamespace(root=fx.main, remote="origin", release=ROOT)
         said = flow.publish_card(c, {"spec": "member-card/1", "key": None, "plan": "docs/plans/cards/PH-24-same.md",

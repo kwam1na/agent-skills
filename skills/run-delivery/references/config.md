@@ -800,7 +800,8 @@ and every lead command repeats it. It keeps the merge queue's `serve` and the li
 5. the binding's `state` publishers; then each lane's pushed branch, read into the record's `lane-changes.json`
    (below); then "Needs you", written over the last pass's list in the record's `needs-you.json`; then the binding's
    renderers, so the line map shows this pass's list;
-6. a copy of the record and the flow log into `latest` at the archive location, under the state lock;
+6. a copy of the record and the flow log into `latest` at the archive location, under the state lock, never over a copy
+   whose last journal entry is later, and never while the hub publishes a closed member's page from it;
 7. the close-out, when the close condition holds. When the only thing holding it is a merged story's checkout still there, the pass first runs that cleanup once more and reads the condition again, so a lane that moved off its story during the pass doesn't leave its checkout behind a closed delivery, and a checkout the cleanup can't remove holds the close until a later pass removes it.
 
 The close condition: every planned and queued story merged or removed, every merged story's checkout cleaned up, every

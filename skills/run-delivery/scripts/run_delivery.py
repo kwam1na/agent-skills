@@ -11520,16 +11520,62 @@ def program_record(c, key: str) -> Path | None:
     return next((place for place in places if (place / "state.json").is_file()), None)
 
 
-def program_archive(c, key: str) -> Path | None:
-    """The record copy in the member's run-delivery archive, `<archive>/latest/<record folder>`, or None."""
-    latest = Path(expand((c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE), repo=c.main.name,
-                         delivery=key)) / "latest"
-    if not latest.is_dir():
+# An archive folder a close made (new_archive_folder), never the `-replaced` one of `lead-init --replace`.
+CLOSE_ARCHIVE = re.compile(r"[0-9]{8}T[0-9]{6}(\.[0-9]+)?(-[0-9]{3})?")
+
+
+def record_copy(folder: Path, name: str) -> Path | None:
+    """The record an archive `folder` holds: its `name` folder, else the first one with a state.json; None without."""
+    if (folder / name / "state.json").is_file():
+        return folder / name
+    if not folder.is_dir():
         return None
-    named = latest / Path(c.state_rel).name
-    if (named / "state.json").is_file():
-        return named
-    return next((child for child in sorted(latest.iterdir()) if (child / "state.json").is_file()), None)
+    return next((child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None)
+
+
+def last_entry_at(record: Path) -> float:
+    """When a record's last journal entry was written; minus infinity for a record with none. Neither its files'
+    times nor its entries' ids say which of two copies is newer: the hub publishes from `latest` after the close, and a
+    replaced record starts its ids again."""
+    at = next((stamp_seconds(entry.get("at")) for entry in reversed(read_journal_quietly(record))), None)
+    return at if at is not None else float("-inf")
+
+
+def latest_folder(root: Path) -> Path:
+    """An archive's `latest`, or the one a copy stopped between its two renames had set aside."""
+    aside = sorted(root.glob(".latest.*.old"), key=lambda path: path.stat().st_mtime)
+    return root / "latest" if (root / "latest").exists() or not aside else aside[-1]
+
+
+def archived_copy(root: Path, name: str) -> Path | None:
+    """The record copy a delivery's archive folder `root` holds: `latest`'s, unless the newest close's archive has a
+    later last entry, as when a landing was recorded after `latest` was last written. None without either."""
+    latest = record_copy(latest_folder(root), name)
+    held = last_entry_at(latest) if latest else float("-inf")
+    for folder in sorted(root.iterdir(), reverse=True) if root.is_dir() else []:
+        copy_ = record_copy(folder, name) if CLOSE_ARCHIVE.fullmatch(folder.name) else None
+        if copy_ is None or not any(entry.get("kind") == "delivery.closed" for entry in read_journal_quietly(copy_)):
+            continue
+        return copy_ if latest is None or last_entry_at(copy_) > held else latest
+    return latest
+
+
+def program_archive(c, key: str) -> Path | None:
+    """The record copy in the member's run-delivery archive (archived_copy), or None."""
+    return archived_copy(Path(expand((c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE),
+                                     repo=c.main.name, delivery=key)), Path(c.state_rel).name)
+
+
+def published_record(found: dict) -> Path:
+    """Where a member's hosted page is published from: its record, or for an archived member `latest`, whichever copy
+    its facts were read from, since the hub's republished final cut is kept there. A `latest` with no hosted identity
+    publishes nothing, so the copy read stands."""
+    path = Path(found["path"])
+    if found.get("source") == "archive":
+        latest = path.parent.parent / "latest" / path.name
+        if (latest / "hosted-identity.json").is_file():
+            return latest
+    return path
 
 
 def program_found(c, root: Path, key: str, plan: str | None, card=lambda: None) -> dict:
@@ -12055,8 +12101,8 @@ def placed(template: str, name: str) -> list[tuple[str, Path]]:
 
 def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True,
                    warn=lambda warning: None) -> list[dict]:
-    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
-    page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
+    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase,
+    page and whether it is another repository's (`peer`), read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
     checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
     one folder); then each archive under the binding's `cleanup.archive`; then each card on the refs the hub fetched.
     A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
@@ -12109,17 +12155,14 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         seen.add(resolved)
         claim(key, folder, "record")
     archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
-    for key, folder in placed(str(Path(expand(archive, repo=c.main.name, delivery="{delivery}")) / "latest"),
-                              "delivery"):
+    for key, folder in placed(expand(archive, repo=c.main.name, delivery="{delivery}"), "delivery"):
         if key in keys:
             continue
-        named = folder / Path(c.state_rel).name
-        copy_folder = named if (named / "state.json").is_file() else next(
-            (child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None) \
-            if folder.is_dir() else None
+        copy_folder = archived_copy(folder, Path(c.state_rel).name)
         if copy_folder is not None:
             claim(key, copy_folder, "archive")
-    for card in cards_at(c.root, f"{CARD_REFS}/") + cards_at(c.root, f"{PEER_CARD_REFS}/"):
+    for card, peer in [(card, False) for card in cards_at(c.root, f"{CARD_REFS}/")] + [
+            (card, True) for card in cards_at(c.root, f"{PEER_CARD_REFS}/")]:
         try:
             model.validate_card(card)
         except model.ProgramError:
@@ -12127,7 +12170,7 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         if card["program"] is None or card["key"] in keys and card["key"] is not None:
             continue
         found = {"key": card["key"], "plan": card["plan"], "slug": card["slug"], "source": "card",
-                 "phase": card["phase"], "page": card["page"]}
+                 "phase": card["phase"], "page": card["page"], "peer": peer}
         if card["program"] != plan:
             elsewhere(found, card["program"])
             continue
@@ -13000,7 +13043,7 @@ def member_hosted_page(found: dict, member: dict) -> str | None:
     """A member's hosted page, when this publisher holds its hosted identity: the identity in its record or archive
     names this publisher's viewer and repository. None otherwise."""
     path = found.get("path") if found.get("source") in ("record", "archive") else None
-    identity = load_json_quietly(Path(path) / "hosted-identity.json") if isinstance(path, str) else None
+    identity = load_json_quietly(published_record(found) / "hosted-identity.json") if isinstance(path, str) else None
     if (not identity or identity.get("spec") != "hosted-delivery-identity/1"
             or identity.get("origin") != member["origin"] or identity.get("repositoryId") != member["repositoryId"]
             or not isinstance(identity.get("publicId"), str) or not re.fullmatch(r"[a-f0-9]{64}", identity["publicId"])
@@ -13131,7 +13174,7 @@ def program_links(c, plan: str) -> list[str]:
         found = line.get("found")
         if not isinstance(found, dict) or listed[index]["href"] is None or not listed[index]["name"]:
             continue
-        record = Path(found["path"])
+        record = published_record(found)
         steps = {"previous": listed[index - 1] if index > 0 and listed[index - 1]["name"] else None,
                  "next": listed[index + 1] if index + 1 < len(lines) and listed[index + 1]["name"] else None,
                  "members": [{**entry, "current": at == index} for at, entry in enumerate(listed) if entry["name"]]}
@@ -20695,6 +20738,10 @@ def lead_close(args) -> None:
     # watcher owns retries after this command's bounded wait.
     final=finalize_hosted(c,archive,closed)
     if final.get('state')!='disabled':done.append('hosted: '+final['state'])
+    # Its supervisor's last copy, if it had one, was before this close's marks; the lead's checkout may go next.
+    copied, latest_said = refresh_latest(c)
+    if copied:
+        done.append(latest_said)
     # The live view last, by the pid live.json records: it served the close until now.
     try:
         said = stop_view(c.state)
@@ -20712,6 +20759,8 @@ def lead_close(args) -> None:
         retired, kept = [], [f"the lead's checkout wasn't removed: {error}"]
     done += retired
     left += kept
+    if not copied:
+        notes = [*notes, latest_said]  # the close is finished without it: the hub reads this close's archive instead
     left_in_note(c, archive, kept)
     print(f"{c.delivery}: closed out")
     for line in done:
@@ -21525,37 +21574,105 @@ def copy_latest(c, attempts: int = 5) -> Path:
     current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
     remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error. The
     hosted mirror and the swap happen under the same lock, so copies land in the order they read the record and a
-    copy that read first never replaces a later one."""
+    copy that read first never replaces a later one. A copy whose last entry is later than the record's is left, and
+    refused as a Stop, and so is one the hub is still publishing from after every attempt. What a copy that was
+    stopped had set aside is `latest` again first. What the hub published from `latest` is carried on
+    (carry_published)."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
+    held = target / c.state.name
     for attempt in range(1, attempts + 1):
-        shutil.rmtree(staging, ignore_errors=True)
-        staging.mkdir(parents=True)
         with open(c.state / "state.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
-                try:
-                    shutil.copytree(c.state, staging / c.state.name,
-                                    ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
-                    if c.flow_log.exists():
-                        shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-                except OSError:
-                    if attempt == attempts:
-                        shutil.rmtree(staging, ignore_errors=True)
-                        raise
-                else:
-                    # The mirror locks the staging folder, never the state lock held here.
-                    copy_hosted(c,staging/c.state.name)
-                    old = target.with_name(f".latest.{os.getpid()}.old")
-                    if target.exists():
-                        os.replace(target, old)
-                    os.replace(staging, target)
-                    shutil.rmtree(old, ignore_errors=True)
-                    return target
+                aside = latest_folder(target.parent)
+                if aside != target:
+                    os.replace(aside, target)
+                for stray in target.parent.glob(".latest.*"):  # a stopped copy's: every live one holds this lock
+                    shutil.rmtree(stray, ignore_errors=True)
+                if last_entry_at(held) > last_entry_at(c.state):
+                    raise Stop(f"{target} is newer than the record in {c.state}, so it was left as it is")
+                with not_publishing(held) as quiet:
+                    if quiet:
+                        staging.mkdir(parents=True)
+                        try:
+                            shutil.copytree(c.state, staging / c.state.name,
+                                            ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
+                            if c.flow_log.exists():
+                                shutil.copytree(c.flow_log, staging / "flow-log",
+                                                ignore=shutil.ignore_patterns("*.lock"))
+                        except OSError:
+                            if attempt == attempts:
+                                shutil.rmtree(staging, ignore_errors=True)
+                                raise
+                        else:
+                            # The mirror locks the staging folder, never the state lock held here.
+                            copy_hosted(c,staging/c.state.name)
+                            carry_published(held, staging / c.state.name)
+                            old = target.with_name(f".latest.{os.getpid()}.old")
+                            if target.exists():
+                                os.replace(target, old)
+                            os.replace(staging, target)
+                            shutil.rmtree(old, ignore_errors=True)
+                            return target
+                    elif attempt == attempts:
+                        raise Stop(f"the hub is publishing from {target}, so it was left as it is")
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
         time.sleep(0.1 * attempt)
     raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+@contextlib.contextmanager
+def not_publishing(record: Path):
+    """Hold the archived `record`'s publishing lock, so the hub's republish can't start from a folder being replaced:
+    yields False while a watcher holds it, and True for a record nothing was ever published from."""
+    if not (record / "hosted-identity.json").is_file():
+        yield True
+        return
+    with open(record / "hosted-owner.lock", "a") as owner:
+        try:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def carry_published(held: Path, staged: Path) -> None:
+    """Carry what was published from the archive's copy `held` into the one about to replace it, `staged`, when the
+    record has published nothing or an older cut of the same page: the hub's republished final cut is kept in `latest`
+    alone. A later cut of the record's own wins, and so does another page's, which is said."""
+    def published(folder: Path) -> tuple[tuple, tuple] | None:
+        identity = load_json_quietly(folder / "hosted-identity.json")
+        if not isinstance(identity, dict):
+            return None
+        receipt = identity.get("receipt") if isinstance(identity.get("receipt"), dict) else {}
+        return tuple(identity.get(name) for name in ("origin", "repositoryId", "publicId")), tuple(
+            receipt.get(name) if type(receipt.get(name)) is int else -1 for name in ("epoch", "sequence"))
+    before, own = published(held), published(staged)
+    if before is None:
+        return
+    if own is not None and own[0] != before[0]:
+        print(f"{held.parent}: the record publishes another hosted page than the one published from here, so its own "
+              "is kept", file=sys.stderr)
+        return
+    if own is not None and own[1] >= before[1]:
+        return
+    for path in staged.glob("hosted-*"):
+        path.unlink()
+    for path in held.glob("hosted-*"):
+        if path.is_file() and path.suffix != ".lock":
+            shutil.copy2(path, staged / path.name)
+
+
+def refresh_latest(c) -> tuple[bool, str]:
+    """Bring the archive's `latest` up to date, beside a supervisor's own copies or after its last: whether it was, and what to say. It never fails
+    the command, whose fact is already in the record."""
+    try:
+        return True, f"copied the record to {copy_latest(c, attempts=15)}"
+    except (OSError, ValueError, Stop) as error:
+        return False, f"the archive's latest copy wasn't brought up to date: {error}"
 
 
 # The lead's listener. `lead-wait` wraps the state tool's `wait` and keeps a lease in the record while it runs; the
@@ -27759,6 +27876,10 @@ def lead_integrate(args) -> None:
         done = state_tool("journal", "--kind", "integration.landed", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "head": head}))
     said = [f"recorded {args.fact} as entry {journal_id(done)} at {head[:10]}"]
+    if args.fact == "landed":
+        # The delivery has often closed before this merge, so no pass will copy it to `latest`. A supervisor's lock says
+        # nothing of that: one that is closing makes its last copy before it lets go.
+        said.append(refresh_latest(c)[1])
     stack = c.raw.get("stackedOn") or {}
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
         said.append(stacked_line(stack, f"{remote}/{target}", target))
