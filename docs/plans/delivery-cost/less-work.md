@@ -5,7 +5,8 @@ date: 2026-12-26
 topic: less-work
 reviewSlug: delivery-cost-less-work
 execution: code
-status: draft
+status: approved
+approved: 2026-12-26
 ---
 
 # Make the delivery tools do less work - Plan
