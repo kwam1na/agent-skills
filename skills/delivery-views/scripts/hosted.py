@@ -352,7 +352,7 @@ class Publisher:
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         # Whether this delivery's lapsed lease is its own to resume: its watcher asks the record's seat.
         self.alive,self.may_resume=alive,may_resume
-        # The digest and secrets of the last cut `step` validated.
+        # The digest of the last cut `step` validated.
         self.validated=None
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
@@ -468,10 +468,10 @@ class Publisher:
         self.guard()
         try:
             value=collect();data=public.encode(value);digest=hashlib.sha256(data).hexdigest()
-            # The same bytes under the same secrets validate as they did: a confirmation over a reused cut isn't
-            # validated again.
-            if self.validated!=(digest,self.secrets):
-                self.validate(value,secret_values=self.secrets);self.validated=(digest,self.secrets)
+            # The same bytes validate as they did, under this publisher's secrets: a confirmation over a reused cut
+            # isn't validated again.
+            if self.validated!=digest:
+                self.validate(value,secret_values=self.secrets);self.validated=digest
         except (public.ProjectionError,views.ConfigError,views.RunUnavailable,OSError,ValueError) as error:
             raise refused(error) from None
         self.guard()

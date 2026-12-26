@@ -961,6 +961,86 @@ class CollectionTests(unittest.TestCase):
         self.assertIn('state.json',[name for when,name in opened if start+45<=when<start+60])
         self.assertEqual([name for when,name in opened if start+60<=when<start+80],[])
 
+    def confirmations(self,changes,*patches):
+        """Run the watcher for 80 seconds after its first cut, calling each of `changes`, by its second after that cut,
+        on the first pass at or past it, under `patches`. What it sent after the first cut, but status calls, when it
+        collected, by seconds after the cut, and the first cut's bytes."""
+        arguments=self.prepare_watch();api=FakeAPI();clock=[0.0];first=[None];collected=[];done=set()
+        def collect(a,i):collected.append(clock[0]);return hosted.collect(i)
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=(clock[0],len(api.calls))
+            for when,change in changes.items():
+                if first[0] is not None and clock[0]>=first[0][0]+when and when not in done:done.add(when);change()
+            if first[0] is not None and clock[0]>=first[0][0]+80:(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>200:self.fail(f'the watcher never ended: {hosted.read_json(self.state/hosted.STATUS,optional=True)}')
+        with contextlib.ExitStack() as stack:
+            for patch in patches:stack.enter_context(patch)
+            with mock.patch.object(hosted,'load_inputs',side_effect=lambda a:self.inputs),mock.patch.object(hosted,'Transport'), \
+                 mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect), \
+                 mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+                 mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+                hosted.watch(arguments,self.inputs)
+        start,mark=first[0]
+        return ([(call[1],json.loads(call[2]) if call[1]=='snapshots' else None) for call in api.calls[mark:] if call[1]!='status'],
+                [round(when-start,2) for when in collected if start<when<start+80],
+                next(call[2] for call in reversed(api.calls[:mark]) if call[1]=='snapshots'))
+
+    def test_a_runs_view_that_moved_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """The runs view moves without a record write. A confirmation reads it, and one that moved is collected in
+        full: the held cut isn't sent again."""
+        moved=[0];config=copy.deepcopy(self.inputs.config);config['runs']={'argv':['runs-command'],'timeoutSeconds':10}
+        self.inputs=SimpleNamespace(**{**vars(self.inputs),'config':config})
+        def runs(doc,config,argv,run):run('runs','list','--json');return {}
+        real=hosted.views.run_json
+        answer=lambda argv,**kwargs:{'spec':'run-list/1','runs':[],'moved':moved[0]} if argv[-3:]==['runs','list','--json'] else real(argv,**kwargs)
+        sent,collected,_=self.confirmations({15:lambda:moved.__setitem__(0,1)},
+            mock.patch.object(hosted,'read_runs',side_effect=runs),mock.patch.object(hosted.views,'run_json',side_effect=answer))
+        self.assertEqual([name for name,_ in sent],['snapshots','confirm'])
+        # Collected once, by the confirmation thirty seconds after the cut.
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+
+    def test_a_configuration_that_changed_without_a_record_write_is_collected_in_full_at_the_next_confirmation(self):
+        """A configuration read again with another title, the record unchanged, is collected in full at the next
+        confirmation, whose cut carries the new title."""
+        def change():
+            config=copy.deepcopy(self.inputs.config);config['title']='Renamed';self.inputs=SimpleNamespace(**{**vars(self.inputs),'config':config})
+        sent,collected,_=self.confirmations({15:change})
+        self.assertEqual([name for name,_ in sent],['snapshots','confirm'])
+        # Collected once, by the confirmation thirty seconds after the cut.
+        self.assertEqual(len(collected),1);self.assertTrue(29<=collected[0]<=30,collected)
+        self.assertEqual(sent[0][1]['view']['title'],'Renamed')
+
+    def test_a_record_replaced_with_the_same_size_and_time_just_before_a_confirmation_is_collected_in_full_at_it(self):
+        """A state replaced, its size and modification time kept and only its inode new, within the debounce of the
+        next confirmation, is collected in full at that confirmation rather than confirmed from the held cut."""
+        def replace():
+            path=self.state/'state.json';seen=path.stat();copied=self.state/'.same.json'
+            copied.write_bytes(path.read_bytes());os.utime(copied,ns=(seen.st_atime_ns,seen.st_mtime_ns));os.replace(copied,path)
+        sent,collected,_=self.confirmations({29.5:replace})
+        # Collected by the confirmation, before the main loop's debounce would have.
+        self.assertTrue(collected and collected[0]<29.5+hosted.DEBOUNCE,collected)
+
+    def test_an_idle_minute_validates_its_cut_once(self):
+        """The same bytes validate as they did: an idle minute's confirmations, over the cut the first collection
+        validated, validate nothing again."""
+        real=hosted.public.validate;validated=[]
+        def validate(value,**kwargs):validated.append(hosted.public.encode(value));return real(value,**kwargs)
+        sent,collected,cut=self.confirmations({},mock.patch.object(hosted.public,'validate',side_effect=validate))
+        self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
+        self.assertEqual(validated.count(cut),1)
+
+    def test_a_closed_records_moving_reads_carry_no_machine_as_its_cut_carries_none(self):
+        """A closed delivery's cut carries no machine, so what a confirmation reads of it carries none either, while an
+        open one's carries the machine's public row."""
+        machine={'name':'m','capacity':10,'used':2,'running':[{'label':'x','delivery':'D','story':'S','repository':'r','slots':2,'exclusive':False,
+                 'enqueuedAt':None,'startedAt':None,'expectedEnd':None,'usualSeconds':None}],'waiting':[],'overrides':[],'load':1,'cores':10,
+                 'swapUsedBytes':None,'limits':None,'readAt':'2026-11-15T00:00:00Z'}
+        document={'state':self.document,'journal':[{'id':1,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','lane':None,'subject':None,'data':{}}]}
+        with mock.patch.object(hosted.render,'read_machine_block',return_value=machine):
+            self.assertIsNone(hosted.moving_reads(self.state,self.inputs,document)['machine'])
+            self.assertEqual(hosted.moving_reads(self.state,self.inputs,{**document,'journal':[]})['machine']['running'],[{'slots':2}])
+
     def watched(self,arguments,api,step,collect=None):
         """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
         clock=[0.0];seen=[0]
