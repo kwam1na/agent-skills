@@ -34,9 +34,23 @@ from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import public_projection as public
-import render
+import importlib
 import views_common as views
+
+
+class Imported:
+    """A module imported when first used, so a child that never uses it never pays for it: a request child sends bytes
+    and reads an answer, and compiling the page's renderer for it cost each one more than all its other work. Setting
+    or deleting an attribute sets or deletes the module's own, as a patch of the module expects."""
+    def __init__(self,name):object.__setattr__(self,'_name',name)
+    def _module(self):return importlib.import_module(object.__getattribute__(self,'_name'))
+    def __getattr__(self,name):return getattr(self._module(),name)
+    def __setattr__(self,name,value):setattr(self._module(),name,value)
+    def __delattr__(self,name):delattr(self._module(),name)
+
+
+public=Imported('public_projection')
+render=Imported('render')
 
 PROTOCOL = 'hosted-delivery-api/1'
 RENDERER = 'delivery-line-map/3'
@@ -358,7 +372,8 @@ class Publisher:
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.kind=kind
         self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
-        self.validate=public.validate_program if kind=='program' else public.validate
+        # Found when first called: a request child, which never validates, never imports the projection.
+        self.validate=lambda value,**given:(public.validate_program if kind=='program' else public.validate)(value,**given)
         if not isinstance(key,str) or not KEY.fullmatch(key):raise PublishError('delivery_key_invalid')
         try:self.identity=read_json(state/IDENTITY,optional=True)
         except PublishError:raise PublishError('identity_corrupt') from None
@@ -1058,7 +1073,9 @@ def moving_reads(directory,inputs,document):
     # As the projection reads it: a closed delivery's cut carries no machine.
     last=[entry['kind'] for entry in document.get('journal') or []
           if isinstance(entry,dict) and entry.get('kind') in ('delivery.closed',*render.REOPENING)][-1:]
-    machine=None if last==['delivery.closed'] else public._public_machine(render.read_machine_block(directory),stories)
+    # The record held names this delivery's own claims: the machine's reading opens no state of its own.
+    machine=None if last==['delivery.closed'] else public._public_machine(
+        render.read_machine_block(directory,owners=[render.claimants_of(directory,document['state'])]),stories)
     # An override that expires, or a check that runs past its median, moves these with the clock alone.
     clock=[render.review_state.delivery_status(document['state'],document['journal']),render.review_state.queue_estimates(document['state'])]
     return {'runs':trace,'clock':clock,'laneRuns':public._public_lane_runs(render.read_lane_runs_block(directory,document)),'machine':machine}
@@ -1874,7 +1891,8 @@ def main(argv=None):
         else:
             with lock(directory/CONTROL):atomic(directory/RETRY,{'nonce':secrets.token_hex(32),'resume':arguments.resume})
             answer=start(arguments,inputs)
-        print(public.encode(answer).decode());return 0
+        # The projection's own encoding, where it is loaded; a request child's answer needs no sorted keys.
+        print(public.encode(answer).decode() if arguments.operation!='request' else json.dumps(answer));return 0
     except (PublishError,views.ConfigError,public.ProjectionError,render.review_state.StateError,OSError,ValueError,TypeError,KeyError):
         error=sys.exc_info()[1]
         code=error.code if isinstance(error,PublishError) else 'configuration_or_source_invalid'

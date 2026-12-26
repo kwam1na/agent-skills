@@ -471,6 +471,30 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(hosted.CHILDREN,set())
 
 
+    def test_a_request_child_imports_neither_the_renderer_nor_the_projection(self):
+        """A request child sends bytes and reads the answer. Only an upload, which checks the pending cut it sends against
+        the projection as before, imports the projection and the page's renderer: a status call, a session and a
+        confirmation, which an idle watcher sends, import neither, whose compiling cost each child more than its
+        request did. Its watcher's steps still publish and then confirm."""
+        (self.state/'.git').mkdir();(self.state/'views.json').write_text(json.dumps(CFG))
+        (self.state/'binding.json').write_text(json.dumps({'state':{'directory':'.'}}))
+        modules=self.state/'modules';modules.mkdir()
+        (self.state/'sitecustomize.py').write_text(
+            'import atexit,http.client,json,os,sys\nReal=http.client.HTTPConnection\n'
+            f'def fixture(host,port=None,timeout=None,context=None):\n assert host=="deliveries.example.com"\n return Real("127.0.0.1",{self.server.server_port},timeout=timeout)\n'
+            'http.client.HTTPSConnection=fixture\n'
+            f'atexit.register(lambda:open(os.path.join({str(modules)!r},str(os.getpid())),"w").write(json.dumps(sorted(sys.modules))))\n')
+        args=SimpleNamespace(config='views.json',binding='binding.json',key='APP-1')
+        inputs=views_common.Inputs(self.state,views_common.validate_config(CFG),{'state':{'directory':'.'}},self.state)
+        self.publisher.api=hosted.child_transport(args,inputs)
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'PYTHONPATH':str(self.state)}):
+            result=self.publisher.step(lambda:copy.deepcopy(VALID))
+            self.publisher.step(lambda:copy.deepcopy(VALID))
+        self.assertEqual(result['receipt']['digest'],hashlib.sha256(hosted.public.encode(VALID)).hexdigest())
+        self.assertEqual([call[0] for call in self.observed],['status','session','snapshots','status','confirm'])
+        imported=[sorted(set(json.loads(path.read_text()))&{'render','public_projection'}) for path in modules.iterdir()]
+        self.assertEqual(sorted(imported),[[]]*4+[['public_projection','render']])
+
 class CollectionTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -850,6 +874,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.reaction(change,lambda api:len(api.calls)>marks[0].calls),.25)
 
     def test_a_removed_record_reaches_the_watcher_as_fast_as_before(self):
+        """Within one pass, as finish line 1 accepts: the watcher ends on the very pass after the removal, as at the base."""
         self.assertEqual(self.reaction(lambda c:(self.state/'journal.jsonl').unlink()),0)
 
     def test_a_removed_generation_reaches_the_watcher_as_fast_as_before(self):
@@ -1054,6 +1079,65 @@ class CollectionTests(unittest.TestCase):
         sent,collected,cut=self.confirmations({},mock.patch.object(hosted.public,'validate',side_effect=validate))
         self.assertEqual(([name for name,_ in sent],collected),(['confirm']*2,[]))
         self.assertEqual(validated.count(cut),1)
+
+    def machine(self):
+        """A machine ledger of this test's own, its pressure fixed, holding a claim of this delivery in this repository and
+        one of another's."""
+        folder=self.root/'machine';self.enterContext(mock.patch.dict(os.environ,{'AGENT_SKILLS_MACHINE_DIR':str(folder)}))
+        views=hosted.render.state_views()
+        self.enterContext(mock.patch.object(views,'machine_reading',return_value={'cores':10,'load5':1.0,'swapUsedBytes':None}))
+        ledger=views._machine_module().Ledger(folder);ledger.set_capacity(10,'a test')
+        (self.root/'.git').mkdir(exist_ok=True);repository=str((self.root/'.git').resolve())
+        for claim in (ledger.request('run','ours',slots=2,repository=repository,delivery='Portable delivery'),
+                      ledger.request('run','theirs',slots=3,repository='/elsewhere/.git',delivery='OTHER-1')):
+            self.addCleanup(claim.release)
+
+    def test_a_machine_block_given_no_owners_is_todays_and_given_the_records_owners_reads_no_state(self):
+        """`read_machine_block` given no owners reads each record's state for them, as it always has; given the
+        `claimants_of` of the state a caller holds, it gives the same block without opening the state."""
+        self.machine();opened=[];real=hosted.render._bounded_text
+        def bounded(path,*args):opened.append(Path(path).name);return real(path,*args)
+        today=hosted.render.read_machine_block(self.state)
+        with mock.patch.object(hosted.render,'_bounded_text',side_effect=bounded):
+            given=hosted.render.read_machine_block(self.state,owners=[hosted.render.claimants_of(self.state,self.document)])
+            self.assertNotIn('state.json',opened)
+            default=hosted.render.read_machine_block(self.state)
+            self.assertIn('state.json',opened)
+        for block in (today,given,default):block['readAt']=None
+        self.assertEqual(given,today);self.assertEqual(default,today)
+        self.assertEqual([claim.get('ours') for claim in today['running']],[True,None])
+
+    def test_an_idle_confirmation_with_the_machine_busy_reads_neither_record_file(self):
+        """With claims on the machine, a confirmation reads the machine and names this delivery's own claims from the
+        record it holds: it opens neither the state nor the journal, and sends what a collection would."""
+        arguments=self.prepare_watch();self.machine();api=FakeAPI();clock=[0.0];first=[None];opened=[];probe=[];probing=[False]
+        main=threading.current_thread();real_os=os.open;real_io=io.open
+        def counted(real):
+            def opening(path,*args,**kwargs):
+                if (threading.current_thread() is main and not probing[0] and isinstance(path,(str,os.PathLike))
+                        and Path(path).name in ('state.json','journal.jsonl') and first[0] is not None):
+                    opened.append((clock[0],Path(path).name))
+                return real(path,*args,**kwargs)
+            return opening
+        def sleep(seconds):
+            clock[0]+=seconds
+            if first[0] is None and any(call[1]=='snapshots' for call in api.calls):first[0]=(clock[0],len(api.calls))
+            if first[0] is not None and clock[0]>=first[0][0]+31 and not probe:
+                probing[0]=True;probe.append(hosted.collect(self.inputs));probing[0]=False
+            if first[0] is not None and clock[0]>=first[0][0]+65:(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>200:self.fail('the watcher never ended')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(os,'open',side_effect=counted(real_os)),mock.patch.object(io,'open',side_effect=counted(real_io)), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+        start,mark=first[0]
+        self.assertEqual([call[1] for call in api.calls[mark:] if call[1]!='status'],['confirm']*2)
+        self.assertEqual([name for when,name in opened if when<start+65],[])
+        first_cut=json.loads(next(call[2] for call in reversed(api.calls[:mark]) if call[1]=='snapshots'))
+        self.assertEqual(first_cut['machine']['running'],probe[0]['machine']['running'])
+        self.assertEqual([claim.get('ours') for claim in first_cut['machine']['running']],[True,None])
 
     def test_a_closed_records_moving_reads_carry_no_machine_as_its_cut_carries_none(self):
         """A closed delivery's cut carries no machine, so what a confirmation reads of it carries none either, while an

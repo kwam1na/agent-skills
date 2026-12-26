@@ -1772,13 +1772,17 @@ journal, so every write changes it. The key kept is the one taken on the open fi
 before its bytes are read, so a file replaced while it is read is read again on the
 next pass. The link and containment checks read nothing and still run on every
 pass, so a canonical file swapped for a link is refused on the next pass. The
-timers and the 30-second confirmation are unchanged, so it notices a change no
-later than before.
+timers and the 30-second confirmation are unchanged, so it notices a new entry, a
+stop or a retry no later than before, and a removed record within one 0.25-second
+pass. A request child, which sends one call, imports neither the page's renderer
+nor the projection unless it uploads a cut, which it checks against the projection
+first.
 
 A confirmation collects again only what moves without a record write. While every
 file the last cut read keeps its key, and the configuration and binding are
-unchanged, it reads the lanes' run files, the machine's ledger and the runs view
-the record names, and works out from the record it holds what moves with the clock
+unchanged, it reads the lanes' run files, the machine's ledger, naming this
+delivery's own claims from the record it holds, and the runs view the record
+names, and works out from the record it holds what moves with the clock
 alone: its status line, which an override's expiry changes, and its queue
 estimates. With the runs view and those unchanged, it sends the cut it holds, with
 the lanes' runs and the machine as it reads them now: the cut a collection would
