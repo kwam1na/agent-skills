@@ -129,6 +129,9 @@ describe('hosted program page blocks', () => {
     expect(Object.fromEntries(Object.entries(lines).map(([row, line]) => [row, [(line as Loose).live, (line as Loose).opens]])))
       .toEqual(Object.fromEntries(value.lines.map((line: Loose) => [String(line.row), [line.href, line.href ? 'hosted' : null]])));
     expect(lines['1'].stories).toEqual(value.lines[0].stories);
+    // The machine goes with neither: a block of its own, null when the cut has none.
+    const machine = { capacity: 10, used: 0, running: [], waiting: [{ slots: 2 }] };
+    expect([(blocks(value as never) as Loose).machine, (blocks({ ...value, machine } as never) as Loose).machine]).toEqual([null, machine]);
     expect(view).toEqual({ title: 'Admin data layer', themeKey: 'hosted-program:theme' });
   });
 });

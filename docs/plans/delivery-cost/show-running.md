@@ -309,7 +309,8 @@ Lane 2, tier 1, after V26-3685 and V26-4415. Test-first. Files: `skills/delivery
 `tests/test_delivery_views_hosted.py`, `tests/test_program_state.py`, `tests/test_program_view.py` and
 `tests/test_orchestration_render.py`.
 
-It adds the chip, the hub's panel and the hosted figures (decisions 8 and 11).
+It adds the chip, the hub's panel and the hosted figures (decisions 8 and 11). It also orders the line map's lane rows,
+which the operator added on 2026-12-25: they followed the queue's first hand-off, so Lane 2 stood above Lane 1.
 
 Done when:
 
@@ -320,7 +321,10 @@ Done when:
 - on one fixture, the hosted snapshot and page show slots, capacity, load, cores, swap, this delivery's story and its
   place, and a foreign claim as "another run", while finish line 5's planted values appear nowhere;
 - a machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window
-  publishes at once.
+  publishes at once;
+- the line map's lane rows stand in lane-number order, then lanes with no number in the record's order, and each row's
+  name starts with its lane number, while the merge order still shows in the main line's ticks and each lane keeps its
+  colour.
 
 ### V26-4446. Don't count a lead as listening when its wakes reach nobody
 

@@ -478,6 +478,27 @@ def machine_view(directory: Path | None = None) -> dict | None:
     return {**view, "limits": limits} if limits else view
 
 
+def ledger_key() -> tuple:
+    """The machine's live claims as their files' names, sizes and times, and its capacity setting's: what moves when a
+    claim starts, ends or changes. A file nobody holds is a claim whose process died, so it counts as gone. The files
+    are only looked at: `machine_view` alone reads them, under the ledger's lock."""
+    machine = _machine_module()
+    folder = machine.machine_directory()
+    keys: list = []
+    try:
+        paths = sorted((folder / machine.CLAIMS).glob("*.json"))
+    except OSError:
+        paths = []
+    for path in [*paths, folder / machine.CAPACITY_FILE]:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.name == machine.CAPACITY_FILE or machine._held(path):
+            keys.append((path.name, stat.st_size, stat.st_mtime_ns))
+    return tuple(keys)
+
+
 def _repository_name(repository: object) -> str:
     """A claim's repository as a reader knows it: the folder its git directory belongs to."""
     if not isinstance(repository, str) or not repository:
@@ -2535,26 +2556,6 @@ class LiveView:
     def watch_key(self) -> tuple:
         return (*self.record_key(), self.store_key(), self.previews_key())
 
-    def ledger_key(self) -> tuple:
-        """The machine's live claims as their files' names, sizes and times, and its capacity setting's: what moves when
-        a claim starts, ends or changes. A file nobody holds is a claim whose process died, so it counts as gone. The
-        files are only looked at: `machine_view` alone reads them, under the ledger's lock."""
-        machine = _machine_module()
-        folder = machine.machine_directory()
-        keys: list = []
-        try:
-            paths = sorted((folder / machine.CLAIMS).glob("*.json"))
-        except OSError:
-            paths = []
-        for path in [*paths, folder / machine.CAPACITY_FILE]:
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            if path.name == machine.CAPACITY_FILE or machine._held(path):
-                keys.append((path.name, stat.st_size, stat.st_mtime_ns))
-        return tuple(keys)
-
     def lane_runs_key(self) -> tuple:
         """The files that say where each lane's run is, as names, sizes and times: what moves when a run starts, gets
         further or ends. Never opened here; the lock beside each says nothing."""
@@ -2569,7 +2570,7 @@ class LiveView:
         """Everything that moves without the record and redraws the views at most once every `LEDGER_PACE_SECONDS`: the
         ledger's claims, the limits a live wait reports, for one core as only their moving matters, and the lanes' runs.
         A further such source joins this tuple, and nothing else."""
-        return self.ledger_key(), wait_limits(self.directory, 1), self.lane_runs_key()
+        return ledger_key(), wait_limits(self.directory, 1), self.lane_runs_key()
 
     def paced_due(self) -> bool:
         return self.clock() - self.paced_at >= LEDGER_PACE_SECONDS and self.paced_key() != self.paced_seen

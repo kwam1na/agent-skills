@@ -1089,7 +1089,10 @@ a.fact-ref { text-decoration: underline; text-decoration-color: color-mix(in srg
   .ck-run, .ck-fails li { margin: 0 -6px; }
   .rail { display: none; }
   .lines-track { min-width: calc(116px + var(--merge-width) + var(--most, 1) * 46px); }
-  .line { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
+  /* The line opens at its end here, past the rows: each row reaches under the merge, so its name, which starts with the
+     lane's number, stays pinned whole there too, over the start of the lane's turn. */
+  .line { grid-template-columns: 104px minmax(0, 1fr) calc(var(--merge-width) - 12px); gap: 12px; margin-right: calc(-1 * var(--merge-width)); }
+  .line .name { padding-bottom: 20px; margin-bottom: -20px; }
   .person { grid-template-columns: 20px minmax(0, 1fr); padding: 14px 16px; }
   .detail { padding: 22px 18px 20px; border-radius: 12px; gap: 14px; }
   .person .st { grid-column: 2; justify-items: start; }
@@ -1633,6 +1636,23 @@ body.paged .chapter-now.is-fresh > .inner { margin-bottom: 0; }
 .mc-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 80px 120px; gap: 2px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--hair); }
 .mc-row:last-child { padding-bottom: 0; }
 .mc-ring { width: 12px; height: 12px; border: 1.5px dotted var(--edge); border-radius: 50%; }
+/* A story's chip, on its lane's row and in its panel. Its words and border take the wait colour while it waits; one whose
+   claims hold slots sits on the wash with no border. */
+.mc-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin-top: 8px; }
+.mc-ask-key { font: 450 12px/16px var(--mono); color: var(--soft); }
+.mc-chip { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 4px 12px; border: 1px solid currentColor; border-radius: 14px; background: none; color: var(--wait); font: 500 12px/16px var(--text); text-align: left; }
+.mc-chip.is-holding { border-color: transparent; background: var(--wash); color: var(--ink); }
+button.mc-chip { cursor: pointer; }
+.mc-chip .mc-ring { flex: none; box-sizing: border-box; border-color: currentColor; }
+.mc-why { flex: 0 1 100%; box-sizing: border-box; min-width: 0; max-width: 560px; padding: 16px; border-radius: 16px; background: var(--lift); box-shadow: var(--shadow-sheet); }
+.mc-why:not([hidden]) { display: grid; gap: 12px; }
+.mc-why h4, .mc-why p { margin: 0; }
+.mc-why h4 { font: 550 15px/20px var(--text); color: var(--ink); }
+.mc-why-needs { font-size: 13px; line-height: 18px; color: var(--soft); }
+.mc-why-note { font-size: 12px; line-height: 16px; color: var(--faint); }
+.mc-why-holds, .mc-why-ahead { display: grid; gap: 4px; }
+.mc-why-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.mc-why-rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .mc-title { font-size: 15px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
 .mc-note { font-size: 13px; line-height: 18px; color: var(--faint); overflow-wrap: anywhere; }
 .mc-slots, .mc-waited { font: 400 12px/16px var(--mono); font-variant-numeric: tabular-nums; }

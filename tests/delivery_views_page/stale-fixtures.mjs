@@ -56,7 +56,8 @@ export const PAGES = {
   suite: { cut: CUT, page: (needs) => deliveryPage(suiteDelivery(), needs), open: [] },
   // The run's file last moved at the check in hand's start, before the record's last write.
   landing: { cut: CUT, page: (needs) => withLaneRuns(deliveryPage(landingDelivery(), needs), { E1: runFile({ startedAt: RUN_START }) }), open: [{ click: '[data-subject="C1"]' }] },
-  machine: { cut: READ_AT, page: () => withMachine(deliveryPage(machineDelivery()), machine()), open: [] },
+  machine: { cut: READ_AT, page: () => withMachine(deliveryPage(machineDelivery()), machine((block) => {
+    Object.assign(block.running[1], { ours: true, story: "APP-21" }); Object.assign(block.waiting[1], { ours: true, story: "APP-21" }); })), open: [{ click: ".person .mc-chip.is-waiting" }] },
   hub: { cut: HUB_CUT, page: () => renderProgram(program([line(1, "Building", { stops: [1, 3], marks: [{ kind: "quiet" }] }),
     line(2, "Waiting", { stops: [0, 2], waitingOn: ["Finance"] })], { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." })), open: [] },
 };
@@ -93,6 +94,9 @@ export const CLOCKS = [
   { name: "a running claim", page: "machine", since: machine().running[0].startedAt, reads: said(".mc-claim .mc-time") },
   { name: "a narrow claim's row", page: "machine", since: machine().running[2].startedAt, reads: said(".mc-narrow .mc-time") },
   { name: "a waiting claim", page: "machine", since: machine().waiting[0].enqueuedAt, reads: said(".mc-row .mc-waited") },
+  { name: "the slots a story holds", page: "machine", since: machine().running[1].startedAt, reads: said(".person .mc-chip.is-holding") },
+  { name: "what holds a waiting story's room", page: "machine", since: machine().running[0].startedAt, reads: said(".person .mc-why-holds .mc-time") },
+  { name: "what is ahead of a waiting story", page: "machine", since: machine().waiting[0].enqueuedAt, reads: said(".person .mc-why-ahead .mc-waited") },
   { name: "the hub's quiet age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 7 * 3600000).toISOString(), reads: said('.program-line[data-row="1"] .line-health') },
   { name: "the hub's wait age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 72 * 3600000).toISOString(), reads: said(".attention-age") },
 ];
