@@ -10188,9 +10188,9 @@ if "lead-run" in sys.argv and not Path(STOP).exists():
 raise ValueError("no program here")
 """
 
-    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
-        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
-        # a release applied as it stopped and start again on it, undoing the stop.
+    def release_applied_in_a_pass(self, does: str) -> tuple[Fixture, Path]:
+        """A case, and the generation a release moves its install to, once a pass's card step runs ``does``, which is
+        handed the paths and the receipt that move it."""
         install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
         self.addCleanup(shutil.rmtree, install, True)
         generation = install / "generation"
@@ -10208,7 +10208,14 @@ raise ValueError("no program here")
                            f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
                            f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
                            f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
-                           f"APPLIED = {str(applied)!r}\n" + self.STOP_AND_MOVE)
+                           f"APPLIED = {str(applied)!r}\n"
+                           f"RECORD = {str(fx.tmp / 'record/state.json')!r}\n" + does)
+        return fx, applied
+
+    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
+        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
+        # a release applied as it stopped and start again on it, undoing the stop.
+        fx, applied = self.release_applied_in_a_pass(self.STOP_AND_MOVE)
         recorded = self.started(fx)
         # A supervisor started again on the applied generation keeps its pid: it execs.
         wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
@@ -10220,6 +10227,58 @@ raise ValueError("no program here")
         status = json.loads((fx.tmp / "record/supervisor.json").read_text())
         self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
         self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
+
+    # As STOP_AND_MOVE, but what goes as its stop begins is the record.
+    STOP_AND_LOSE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def lost_as_it_stops(self):
+        os.unlink(RECORD)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = lost_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_whose_record_goes_as_it_begins_still_stops_the_view_and_writes_nothing_back(self) -> None:
+        # Guards against looking only after a pass that raised: no supervisor can adopt a view whose record is gone.
+        fx, _ = self.release_applied_in_a_pass(self.STOP_AND_LOSE)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
+        [view] = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertFalse(alive(view), "the view outlived its supervisor")
+        self.assertFalse((fx.tmp / "record/state.json").exists())
+        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
+        self.assertTrue(needs.get("running"), "it wrote its record back as it stopped")
+
+    MOVE_AND_RAISE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv:
+    for path in RECEIPTS:
+        Path(path).write_text(MOVED)
+    swap = Path(POINTER + ".next")
+    swap.symlink_to(APPLIED)
+    os.replace(swap, POINTER)
+    raise RuntimeError("the pass raised mid-way")
+"""
+
+    def test_a_pass_that_raises_once_a_release_is_applied_leaves_the_view_running(self) -> None:
+        # Guards against stopping the view for a start on the new release that never comes: the error ends the process.
+        fx, applied = self.release_applied_in_a_pass(self.MOVE_AND_RAISE)
+        recorded = self.started(fx)
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to exit once its pass raised", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertIn("the pass raised mid-way", log)
+        self.assertNotIn("now resolves to", log)
+        [view] = [child["pid"] for child in recorded["children"] if child["name"] == "live"]
+        self.assertTrue(alive(view), "the view was stopped, and nothing starts another")
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)

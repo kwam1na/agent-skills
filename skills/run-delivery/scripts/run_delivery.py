@@ -27367,12 +27367,12 @@ class Supervisor:
             # Looked for once more: a pass that raised never reached lose(), and may have raised because its record or
             # install went under it. Its view, which no supervisor can adopt once either is gone, is stopped below, and
             # nothing is written back. One that raised with both still there leaves the view for the next supervisor to
-            # adopt, as a crash does. Only a pass that raised asks whether a release was applied: after a stop that was
-            # asked, or a close, that would start it again. A look that can't be read says nothing is gone, and hides no
-            # error that ended the supervisor.
+            # adopt, as a crash does. A release applied meanwhile isn't asked about: after a stop that was asked, that
+            # would start it again, and after an error nothing starts again, so the view would be stopped for nothing.
+            # A look that can't be read says nothing is gone, and hides no error that ended the supervisor.
             if self.moved_to is None:
                 with contextlib.suppress(Exception):
-                    self.look() if closed or stopped_by else self.lose()
+                    self.look()
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:
