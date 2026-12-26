@@ -22,10 +22,28 @@ over 17 modules.
 | Tool starts, as in S2 | the same 40 ms a start | 100 to 140 |
 | Total | | 700 to 970 |
 
+## The suite on Olorin with epic 2
+
+The idle run at `691e9385`, main with epic 2, passed in 3,799s: 6,669 tests, the baseline's two skips, exit 0. Its
+timings are on the branch `measure/suite-691e938`.
+
+| | Baseline, `66059cfc` | `691e9385` |
+| --- | --- | --- |
+| Wall | 4,021s | 3,799s |
+| Unit-seconds | 15,858 | 14,968 |
+| Test bodies alone | 14,820 | 13,812 |
+| Tests | 6,307 | 6,669 |
+
+Unit-seconds include each unit's start, imports and class fixtures, about 1,160 in both runs. They are what four workers
+have to fit, so they are the figure to compare, not the test bodies' sum. `tests.test_merge_queue` fell most, by 441.
+
 ## What it means for the target
 
-With the plan's 1,150 to 1,800, the savings known now come to about 1,850 to 2,770 of the 3,600 needed. From about 15,600
-unit-seconds that leaves 12,830 to 13,750, a floor of about 3,210s to 3,440s at four workers. **The 3,000s target isn't
-reached by anything found so far, and the 3,300s budget only near the top of the range.**
+Both runs took about 57s more than their unit-seconds over four. A 3,000s wall therefore needs about 11,770, so about
+3,200 have to go, not the 3,600 the plan worked out from an earlier run.
+
+With the plan's 1,150 to 1,800, the savings known now come to about 1,850 to 2,770. That leaves 12,200 to 13,120
+unit-seconds, or about 3,110s to 3,340s. **The 3,300s budget is within reach over most of that range. The 3,000s target is
+still missed, by about 110s at best.**
 
 The rest of these modules' time is git and Node processes, page tests and real waits, with no large repeat found.
