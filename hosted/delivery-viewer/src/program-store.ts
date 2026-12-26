@@ -80,6 +80,8 @@ export interface ProgramCut {
     ready?: ProgramReady };
   lines: ProgramLine[];
   warnings: string[];
+  /** The machine the lines' work runs on: absent when nothing runs or waits there, and from an older watcher's cut. */
+  machine?: Record<string, unknown>;
 }
 /** A cut's attention list, empty for a cut an older watcher published without one. */
 export function attentionOf(cut: ProgramCut): ProgramAttention {

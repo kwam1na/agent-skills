@@ -777,6 +777,199 @@
         "minLength": 1,
         "maxLength": 2000
       }
+    },
+    "machine": {
+      "description": "What the publishing machine is running and what waits for room on it: absent when no run holds or waits for a slot. A claim of a member has its stories and times; any other is the slots it takes and nothing else. Never the machine's name, nor a claim's label, repository, reason, process or path.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capacity",
+            "used",
+            "load",
+            "cores",
+            "swapUsedBytes",
+            "running",
+            "waiting"
+          ],
+          "properties": {
+            "capacity": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "load": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "cores": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "swapUsedBytes": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "running": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ours",
+                      "stories",
+                      "slots",
+                      "exclusive"
+                    ],
+                    "properties": {
+                      "ours": {
+                        "const": true
+                      },
+                      "stories": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "exclusive": {
+                        "type": "boolean"
+                      },
+                      "startedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      },
+                      "expectedEnd": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      },
+                      "usualSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "slots"
+                    ],
+                    "properties": {
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "waiting": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ours",
+                      "stories",
+                      "slots",
+                      "exclusive"
+                    ],
+                    "properties": {
+                      "ours": {
+                        "const": true
+                      },
+                      "stories": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "exclusive": {
+                        "type": "boolean"
+                      },
+                      "enqueuedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "slots"
+                    ],
+                    "properties": {
+                      "slots": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unavailable"
+          ],
+          "properties": {
+            "unavailable": {
+              "const": true
+            }
+          }
+        }
+      ]
     }
   }
 }

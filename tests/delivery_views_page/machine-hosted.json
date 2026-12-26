@@ -1,0 +1,48 @@
+{
+  "capacity": 10,
+  "used": 10,
+  "load": 26,
+  "cores": 10,
+  "swapUsedBytes": 22548578304,
+  "running": [
+    {
+      "slots": 5
+    },
+    {
+      "ours": true,
+      "stories": [
+        "A"
+      ],
+      "slots": 4,
+      "exclusive": false,
+      "startedAt": "2027-01-15T08:02:00.000000Z",
+      "expectedEnd": null,
+      "usualSeconds": null
+    },
+    {
+      "slots": 1
+    }
+  ],
+  "waiting": [
+    {
+      "slots": 6
+    },
+    {
+      "ours": true,
+      "stories": [
+        "B",
+        "A"
+      ],
+      "slots": 3,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T08:05:00.000000Z"
+    },
+    {
+      "ours": true,
+      "stories": [],
+      "slots": 2,
+      "exclusive": false,
+      "enqueuedAt": "2027-01-15T08:06:00.000000Z"
+    }
+  ]
+}

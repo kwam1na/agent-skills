@@ -12965,7 +12965,9 @@ def hub_cut(c, plan: str) -> dict:
     hosted = {line["key"]: page for line in doc["lines"] if line["key"]
               and (page := member_hosted_page(line["found"], member))}
     fingerprint = hashlib.sha256(json.dumps([doc, drawn, hosted], sort_keys=True).encode("utf-8")).hexdigest()
-    return public_projection.project_program(doc, drawn, hosted, source_fingerprint=fingerprint)
+    # Read apart from what the fingerprint holds: a load that only wobbles is no other cut.
+    return public_projection.project_program(doc, drawn, hosted, source_fingerprint=fingerprint,
+                                             machine=render.program_machine(doc))
 
 
 def program_cut_command(args) -> None:

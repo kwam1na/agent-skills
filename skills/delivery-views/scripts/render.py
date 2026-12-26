@@ -1804,8 +1804,9 @@ def read_lane_runs_block(state_directory: Path, document: object) -> dict | None
     return program_state.lane_runs(state_directory, journal) or None
 
 
-# The machine: its ledger of claims, for the local page alone, since claims name other repositories' and deliveries' work.
-# orchestrate-work's `machine_view` is the one function that reads the ledger; this cuts its reading to what is drawn.
+# The machine: its ledger of claims. orchestrate-work's `machine_view` is the one function that reads the ledger; this
+# cuts its reading to what the line map and the hub draw. Claims name other repositories' and deliveries' work, so a
+# hosted cut takes this through `public_projection`, which keeps only the slots of a claim that isn't the page's own.
 
 MACHINE_TEXT = 200
 _state_views = None
@@ -1827,12 +1828,40 @@ def state_views():
     return _state_views
 
 
-def read_machine_block(state_directory: Path) -> dict | None:
-    """The machine as the page draws it: its name, slots, running claims, waiters in order, last overrides, load, swap,
-    the limits the lead's live wait reports for them, and when it was read. ``{name, unavailable}`` when the ledger can't be read, and
-    None when it holds no claim, waiter or override."""
+def _claimants(directory: Path) -> tuple[set[str], str | None]:
+    """The names a claim may give the delivery whose record is `directory`, as the lead's wait knows its own claims (its
+    headline, as the merge queue names it, its key and its folder's name), and the repository it is in. No names for a
+    record that can't be read."""
+    tool = state_views()._machine_module()
+    text = _bounded_text(directory / "state.json", PROGRAM_RECORD_BYTES)
+    try:
+        state = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        state = None
+    if not _is_object(state):
+        return set(), None
+    meta = state.get("meta") if _is_object(state.get("meta")) else {}
+    return ({name for name in (meta.get("headline"), meta.get("trackerParent"), directory.name) if isinstance(name, str) and name},
+            tool.repository_identity(directory))
+
+
+def program_machine(doc: dict) -> dict | None:
+    """The machine as the hub draws it: the same block as the line map's, from one reading, where a claim is `ours` when
+    it is any member's whose record is on this machine. None for a program with nothing left to run."""
+    if _is_object(doc.get("program")) and doc["program"].get("state") == "Complete":
+        return None
+    found = [line["found"] for line in doc.get("lines") or [] if _is_object(line) and _is_object(line.get("found"))]
+    return read_machine_block(*[Path(each["path"]) for each in found
+                                if each.get("source") == "record" and isinstance(each.get("path"), str)])
+
+
+def read_machine_block(*directories: Path) -> dict | None:
+    """The machine as the page draws it, for the record or records in ``directories``: its name, slots, running claims,
+    waiters in order, last overrides, load, swap, the nearest limits a lead's live wait reports for them, and when it was
+    read. A claim of one of those deliveries, in its own repository, is ``ours``. ``{name, unavailable}`` when the ledger
+    can't be read, and None when it holds no claim, waiter or override."""
     views = state_views()
-    reading = views.machine_view(state_directory)
+    reading = views.machine_view(directories[0] if directories else None)
     if reading is None:
         return None
     cut = lambda value: value if not isinstance(value, str) or len(value) <= MACHINE_TEXT else value[:MACHINE_TEXT - 1] + "…"
@@ -1840,6 +1869,7 @@ def read_machine_block(state_directory: Path) -> dict | None:
     amount = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
     if "unavailable" in reading:
         return {"name": said(reading.get("name")), "unavailable": cut(str(reading["unavailable"]))}
+    owners = [_claimants(directory) for directory in directories] if reading["running"] or reading["waiting"] else []
 
     def claim(record: dict) -> dict:
         estimate = record.get("estimate") if _is_object(record.get("estimate")) else {}
@@ -1847,16 +1877,25 @@ def read_machine_block(state_directory: Path) -> dict | None:
                 "repository": cut(views._repository_name(record.get("repository"))), "slots": record["slots"],
                 "exclusive": record.get("exclusive") is True, "enqueuedAt": said(record.get("enqueuedAt")),
                 "startedAt": said(record.get("startedAt")), "expectedEnd": said(record.get("expectedEnd")),
-                "usualSeconds": amount(estimate.get("seconds"))}
+                "usualSeconds": amount(estimate.get("seconds")),
+                # Every story a queue's turn lands, in the order they land.
+                **({"stories": [cut(each) for each in record["stories"] if isinstance(each, str) and each]}
+                   if isinstance(record.get("stories"), list) else {}),
+                **({"ours": True} if any(record.get("delivery") in names and repository is not None
+                                         and record.get("repository") == repository for names, repository in owners) else {})}
 
     pressure = reading["pressure"]
+    limits = dict(reading.get("limits") or {})
+    for directory in directories[1:]:
+        for name, limit in (views.wait_limits(directory, pressure.get("cores")) or {}).items():
+            limits[name] = min(limit, limits.get(name, limit))
     return {"name": said(reading["name"]), "capacity": reading["capacity"], "used": reading["used"],
             "running": [claim(record) for record in reading["running"]],
             "waiting": [claim(record) for record in reading["waiting"]],
             "overrides": [{"label": said(entry.get("label")), "how": said(entry.get("admittedBy")), "at": said(entry.get("at")),
                            "why": said(entry.get("why"))} for entry in reading["overrides"]],
             "load": amount(pressure.get("load5")), "cores": amount(pressure.get("cores")),
-            "swapUsedBytes": amount(pressure.get("swapUsedBytes")), "limits": reading.get("limits"),
+            "swapUsedBytes": amount(pressure.get("swapUsedBytes")), "limits": limits or None,
             "readAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -1964,9 +2003,10 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
           if data.get("leftOpen") is not None else []),
         # The running suite's progress is the local page's alone: its logs are paths on the lead's machine.
         *([f'<script type="application/json" id="delivery-suite">{embed(suite)}</script>'] if suite is not None else []),
-        # So is the machine: its claims name other repositories' and deliveries' work.
+        # The machine as this page draws it, whose claims name other repositories' and deliveries' work: a hosted cut
+        # carries its own cut of it.
         *([f'<script type="application/json" id="delivery-machine">{embed(machine)}</script>'] if machine is not None else []),
-        f"<script>\n{_asset('page.js')}{_asset('run-summary.js')}{_asset('line-map.js')}</script>",
+        f"<script>\n{_asset('page.js')}{_asset('run-summary.js')}{_asset('machine.js')}{_asset('line-map.js')}</script>",
         "</body>",
         "</html>",
         "",
@@ -2289,9 +2329,9 @@ def program_crumb(state_directory: Path, root: Path, binding: object, servers: d
 
 
 def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None,
-                   heard: str | None = None) -> str:
-    """The hub's page: the program's document, what each line draws and when any member was last heard from, embedded,
-    drawn by program.js."""
+                   heard: str | None = None, machine: dict | None = None) -> str:
+    """The hub's page: the program's document, what each line draws, when any member was last heard from and the machine,
+    embedded, drawn by program.js."""
     view = {"title": doc["program"]["name"], "themeKey": theme_key}
     return "\n".join([
         "<!doctype html>",
@@ -2311,8 +2351,9 @@ def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operato
         f'<script type="application/json" id="delivery-program">{embed(doc)}</script>',
         f'<script type="application/json" id="program-lines">{embed(lines)}</script>',
         f'<script type="application/json" id="program-heard">{embed(heard)}</script>',
+        *([f'<script type="application/json" id="delivery-machine">{embed(machine)}</script>'] if machine is not None else []),
         f'<script type="application/json" id="delivery-view">{embed(view)}</script>',
-        f"<script>\n{_asset('page.js')}{_asset('program.js')}</script>",
+        f"<script>\n{_asset('page.js')}{_asset('machine.js')}{_asset('program.js')}</script>",
         "</body>",
         "</html>",
         "",
@@ -2393,15 +2434,15 @@ PROGRAM_CARD_FILE = "card.json"
 
 def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
     """What the hub's page is drawn from, as one tag: program.json's and each record, archive and hosted line's files,
-    a record's lane-run files among them, by size and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the
-    clock. The live server answers a page's check with 304 while it stands."""
+    a record's lane-run files among them, by size and mtime, the live servers the server named, the machine's live claims, and the minute, since Quiet, Out of date and the
+    machine's load move with the clock. The live server answers a page's check with 304 while it stands."""
     def seen(file: Path) -> list:
         try:
             stat = file.stat()
         except OSError:
             return [str(file), None]
         return [str(file), stat.st_size, stat.st_mtime_ns]
-    parts: list = [seen(path), servers or "", int(now.timestamp() // 60)]
+    parts: list = [seen(path), servers or "", int(now.timestamp() // 60), state_views().ledger_key()]
     for line in (doc or {}).get("lines") or []:
         found = line.get("found") if _is_object(line) else None
         if _is_object(found) and found.get("source") in ("record", "archive", "hosted", "card") \
@@ -2461,7 +2502,7 @@ def program(arguments: argparse.Namespace) -> int:
     folder = path.resolve().parent
     sys.stdout.write(render_program(doc, program_lines(doc, live_servers(servers)), theme_key=views_common.theme_key(folder),
                                     operator=checkout_operator(folder),
-                                    heard=model.program_state.latest(heard)))
+                                    heard=model.program_state.latest(heard), machine=program_machine(doc)))
     return 0
 
 

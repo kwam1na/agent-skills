@@ -18,7 +18,7 @@ export function blocks(cut: ProgramCut) {
     lines: cut.lines.map(({ source, href, stories, runs, ...line }) => ({ ...line, found: { source } })) };
   const lines = Object.fromEntries(cut.lines.map((line) => [String(line.row),
     { stories: line.stories, ...(line.runs ? { runs: line.runs } : {}), live: line.href, opens: line.href ? "hosted" : null }]));
-  return { doc, lines, view: { title: cut.program.name, themeKey: "hosted-program:theme" } };
+  return { doc, lines, machine: cut.machine ?? null, view: { title: cut.program.name, themeKey: "hosted-program:theme" } };
 }
 function seed(id: string, value: unknown) {
   document.getElementById(id)?.remove();
@@ -44,7 +44,7 @@ function servedCut(): { receipt: unknown; snapshot: unknown } | null {
 
 if (match && statusNode && app && entry) {
   const store = createProgramStore(match[1]);
-  const listeners: ((doc: unknown, lines: unknown) => void)[] = [];
+  const listeners: ((doc: unknown, lines: unknown, machine: unknown) => void)[] = [];
   let started = false;
   const endPending = pendingBar(document.querySelector<HTMLElement>(".hosted-pending"));
   store.onStatus((value) => {
@@ -58,16 +58,17 @@ if (match && statusNode && app && entry) {
     statusNode.hidden = value.kind === "current";
   });
   store.subscribe((cut) => {
-    const { doc, lines, view } = blocks(cut);
-    if (started) { for (const listener of listeners) listener(doc, lines); return; }
+    const { doc, lines, machine, view } = blocks(cut);
+    if (started) { for (const listener of listeners) listener(doc, lines, machine); return; }
     started = true;
     seed("delivery-program", doc);
     seed("program-lines", lines);
+    if (machine) seed("delivery-machine", machine);
     seed("delivery-view", view);
     app.removeAttribute("aria-busy");
     // The skeleton stays until the hub's own script draws over it.
     // The hub's own script redraws from each later cut through this, rather than reading its address again.
-    (globalThis as Record<string, unknown>).deliveryProgramHosted = { confirmedAt: () => store.status().lastHeard, subscribe: (fn: (doc: unknown, lines: unknown) => void) => listeners.push(fn) };
+    (globalThis as Record<string, unknown>).deliveryProgramHosted = { confirmedAt: () => store.status().lastHeard, subscribe: (fn: (doc: unknown, lines: unknown, machine: unknown) => void) => listeners.push(fn) };
     const script = document.createElement("script");
     script.src = entry.dataset.renderer!;
     script.addEventListener("load", endPending);

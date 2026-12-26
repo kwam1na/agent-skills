@@ -3709,6 +3709,7 @@
     // A closed delivery's stories are landed or unlanded, so none of them says a run.
     var laneRun = unlanded || isLanded(piece) ? null : laneRunBox(doc, subject);
     if (laneRun) { nodes.push(laneRun); }
+    nodes = nodes.concat(machineChips(doc, subject, "story", false));
     var inPlan = planStop(doc, subject, Boolean(state));
     if (inPlan) { nodes.push(inPlan); }
     var batch = item.stage !== "merged" && !unlanded && batchNow(doc, pieces(doc));
@@ -4603,6 +4604,9 @@
         }
         var next = closed ? null : nextOf(doc, lane.id);
         if (next) { next.rest.forEach(function (wait) { who.appendChild(waitLine("p", "doing wait", wait)); }); }
+        all.forEach(function (piece) {
+          if (text(piece.item.lane) === text(lane.id)) { machineChips(doc, subjectOf(piece.item), "row", true).forEach(function (ask) { who.appendChild(ask); }); }
+        });
         var inQueue = handed ? queueChip(doc, handed, lane) : null;
         var st = el("div", "st");
         if (closed) { st.appendChild(el("span", "chip done", "Finished")); /* what a lane last waited on or how long it has held is over */ }
@@ -6446,156 +6450,18 @@
    * when it has shown no change or why it can't be read now, and its stories as its last kept read showed them. The chapter is made the first
    * time a record names a sibling, after What's left, and stays hidden while none is named.
    */
-  /*
-   * The machine: one sentence on its slots, what runs now as a grid of them, its load and swap, who waits in the order
-   * they'll start, what frees the room next, and the last runs that stepped past the line. Every time is measured to
-   * pageNow(), so a page that may be out of date shows the machine as it was, says so, and foretells nothing.
-   */
-  // How long a wait is before it takes the wait colour: the limit past which the lead's own wait wakes it.
-  var LONG_WAIT_SECONDS = 15 * 60;
-  // Past this many slots a slot's column is too narrow to read, so each claim is a bar instead.
-  var GRID_SLOTS = 16;
-  // A claim narrower than this share of the grid shows its label and slots there, and all its words on a row under it.
-  var NARROW_SHARE = 0.15;
-  function slotsOf(claim) { return typeof claim.slots === "number" && claim.slots >= 1 ? claim.slots : 1; }
-  function slotWords(n) { return n + (n === 1 ? " slot" : " slots"); }
-  function countedSlots(claim) { var n = slotsOf(claim); return numberWord(n) + (n === 1 ? " slot" : " slots"); }
-  function labelOf(claim) { return text(claim.label) || "An unnamed run"; }
-  /** A length of time in whole minutes, so words that are redrawn, not ticked, never show a second standing still. */
-  function minutesOf(total) { return total < 60 ? "under 1m" : duration(Math.floor(total / 60) * 60); }
-  function claimAge(at) { var then = seconds(at); return then === null ? null : Math.max(0, pageNow() - then); }
-  /** Whose a claim is: its delivery, its story when its label doesn't say it, and its repository; then what it takes. */
-  function claimOwner(claim, takes) {
-    var story = text(claim.story);
-    return [text(claim.delivery) || "no delivery", story && labelOf(claim).indexOf(story) < 0 ? story : "", text(claim.repository)]
-      .concat(takes).filter(Boolean).join(" · ");
-  }
-  function runningOwner(claim) { return claimOwner(claim, [slotWords(slotsOf(claim)), claim.exclusive === true ? "the whole machine to itself" : ""]); }
-  /** How long a claim has run, and how long its kind usually takes, or that nobody said when it ends. */
-  function claimTime(claim) {
-    var age = claimAge(claim.startedAt), end = seconds(claim.expectedEnd);
-    var usual = typeof claim.usualSeconds === "number" ? claim.usualSeconds : end !== null && age !== null ? end - seconds(claim.startedAt) : null;
-    var ends = end === null ? "no expected end" : usual !== null ? "usually " + minutesOf(usual) : "";
-    return el("div", "mc-time" + (end === null ? " is-wait" : ""), [age === null ? "start unknown" : "for " + minutesOf(age), ends].filter(Boolean).join(" · "));
-  }
-  function machineSentence(running, waiting, capacity, used) {
-    var alone = running.some(function (claim) { return claim.exclusive === true; });
-    var are = clockStopped ? " were " : " are ", is = clockStopped ? " was " : " is ";
-    var taken = alone ? "One run " + (clockStopped ? "had" : "has") + " the whole machine to itself"
-      : !used ? (capacity === 1 ? "The only slot" + is + "free" : "All " + capacity + " slots" + are + "free")
-      : used >= capacity ? (capacity === 1 ? "The only slot" + is + "taken" : "All " + capacity + " slots" + are + "taken")
-      : used + " of " + capacity + " slots" + (used === 1 ? is : are) + "taken";
-    return taken + (waiting.length ? ", and " + waiting.length + (waiting.length === 1 ? " run" + is : " runs" + are) + "waiting for room" : "")
-      + (clockStopped ? ", when last updated." : ".");
-  }
-  /** What frees the room the first waiter needs, and when, or that nobody knows when. Only a current page foretells. */
-  function roomSentence(running, waiting, capacity, used) {
-    var head = waiting[0];
-    if (!head || clockStopped) { return null; }
-    var whole = head.exclusive === true || slotsOf(head) > capacity;
-    var needs = whole ? capacity : slotsOf(head);
-    var alone = running.some(function (claim) { return claim.exclusive === true; });
-    var name = labelOf(head);
-    // Room comes back as claims end: those with an expected end in its order, then those nobody can date.
-    var ends = running.map(function (claim) { return { claim: claim, end: seconds(claim.expectedEnd) }; });
-    var dated = ends.filter(function (one) { return one.end !== null; }).sort(function (a, b) { return a.end - b.end; });
-    var undated = ends.filter(function (one) { return one.end === null; });
-    var holds = undated.filter(function (one) { return one.claim.exclusive === true; });
-    var free = capacity - used, waitsOn = [];
-    var enough = function () { return whole ? waitsOn.length === running.length : free >= needs && (!alone || waitsOn.some(function (one) { return one.claim.exclusive === true; })); };
-    dated.forEach(function (one) { if (!enough()) { waitsOn.push(one); free += slotsOf(one.claim); } });
-    if (enough()) {
-      if (!waitsOn.length) { return name + " can start now."; }
-      var last = waitsOn[waitsOn.length - 1], left = last.end - pageNow();
-      var names = waitsOn.length > 3 ? numberWord(waitsOn.length) : null;
-      var room = waitsOn.length === 1 ? labelOf(last.claim) + " frees its " + countedSlots(last.claim)
-        : (names ? names + " runs" : spokenList(waitsOn.map(function (one) { return labelOf(one.claim); }))) + " free their slots";
-      // One of them past its time already can end at any moment or none, so a later one's end says nothing.
-      var late = waitsOn.filter(function (one) { return one.end <= pageNow(); });
-      var past = waitsOn.length === 1 ? "It has run past its usual time" : late.length > 3 ? "Some of them have run past their usual time"
-        : spokenList(late.map(function (one) { return labelOf(one.claim); })) + (late.length === 1 ? " has run past its usual time" : " have run past their usual time");
-      return name + " can start once " + room + (late.length ? ". " + past + ", so when that happens is unknown." : ", expected in about " + minutesOf(Math.max(60, left)) + ".");
-    }
-    var blockers = holds.length ? holds : undated;
-    if (blockers.length === 1) {
-      var blocker = blockers[0].claim;
-      return (running.length === 1 && used >= capacity ? "Nothing starts" : name + " can't start") + " until " + labelOf(blocker) + " frees its "
-        + countedSlots(blocker) + ". It gave no expected end, so when that happens is unknown.";
-    }
-    return name + " can't start until more room is free. The runs holding it gave no expected end, so when that happens is unknown.";
-  }
-  /** A number with at most one decimal, and none when it is whole. */
-  function tenths(value) { return String(Math.round(value * 10) / 10); }
-  function bytesWords(bytes) { return bytes >= 1073741824 ? tenths(bytes / 1073741824) + " GB" : Math.round(bytes / 1048576) + " MB"; }
-  /** One figure of the machine's, drawn as held only when it is over a limit the lead's live wait reports. */
-  function pressureLine(name, value, limit, words, after) {
-    var over = typeof limit === "number" && value > limit;
-    return add(el("span"), name + " ", el("b", "mc-figure" + (over ? " is-held" : ""), words(value)), after, over ? ", over its limit of " + words(limit) + "." : ".");
-  }
-  function machineSheet(title, right, className) {
-    var heading = el("h3", "mc-label", title);
-    return add(el("section", "mc-sheet" + (className ? " " + className : "")), add(el("div", "mc-head"), heading, right));
-  }
-  function runningSheet(machine, running, capacity, used) {
-    var sheet = machineSheet(clockStopped ? "Running when last updated" : "Running now", add(el("div", "mc-count"), String(used), el("i", null, "/" + capacity), capacity === 1 ? " slot" : " slots"));
-    if (running.length) {
-      var bars = capacity > GRID_SLOTS;
-      var grid = el("ul", "mc-grid" + (bars ? " is-bars" : "")), rows = el("ul", "mc-narrow");
-      grid.style.setProperty("--mc-slots", String(capacity));
-      var most = running.reduce(function (best, claim) { return best === null || slotsOf(claim) > slotsOf(best) ? claim : best; }, null);
-      running.forEach(function (claim) {
-        var span = Math.min(slotsOf(claim), capacity), narrow = !bars && span / capacity < NARROW_SHARE;
-        var li = el("li", "mc-claim" + (claim === most ? " is-most" : "") + (narrow ? " is-narrow" : ""));
-        li.style.setProperty("--mc-span", String(span));
-        var number = narrow ? el("div", "mc-short", String(slotsOf(claim))) : null;
-        if (number) { number.setAttribute("aria-hidden", "true"); }
-        add(li, el("div", "mc-name", labelOf(claim)), number, el("div", "mc-owner", runningOwner(claim)), claimTime(claim));
-        grid.appendChild(li);
-        if (narrow) { rows.appendChild(add(el("li"), el("span", "mc-name", labelOf(claim)), el("span", "mc-owner", runningOwner(claim)), claimTime(claim))); }
-      });
-      add(sheet, grid, rows.childNodes.length ? rows : null);
-    }
-    var limits = isObject(machine.limits) ? machine.limits : {};
-    var figures = el("p", "mc-pressure");
-    if (typeof machine.load === "number") {
-      add(figures, pressureLine("Load", machine.load, limits.load, tenths, typeof machine.cores === "number" ? " on " + machine.cores + (machine.cores === 1 ? " core" : " cores") : ""));
-    } else { add(figures, el("span", null, "Load unknown.")); }
-    if (typeof machine.swapUsedBytes === "number") { add(figures, pressureLine("Swap", machine.swapUsedBytes, limits.swapBytes, bytesWords, "")); }
-    // The claims redraw the page as they move, and these don't: they are as old as the reading.
-    var read = claimAge(machine.readAt);
-    if (read !== null && !clockStopped) { add(figures, el("span", "mc-read", "Read " + minutesOf(read) + " ago.")); }
-    return add(sheet, figures);
-  }
-  function waitingSheet(waiting) {
-    var wanted = waiting.reduce(function (sum, claim) { return sum + slotsOf(claim); }, 0);
-    var sheet = machineSheet(clockStopped ? "Waiting when last updated, in the order they'd start" : "Waiting, in the order they'll start",
-      el("div", "mc-count", slotWords(wanted) + " wanted"));
-    var rows = el("ol", "mc-rows");
-    waiting.forEach(function (claim) {
-      var age = claimAge(claim.enqueuedAt);
-      var ring = el("span", "mc-ring");
-      ring.setAttribute("aria-hidden", "true");
-      rows.appendChild(add(el("li", "mc-row"), ring, add(el("div"), el("div", "mc-title", labelOf(claim)), el("div", "mc-note", claimOwner(claim, [claim.exclusive === true ? "needs the whole machine" : ""]))),
-        el("div", "mc-slots", slotWords(slotsOf(claim))),
-        el("div", "mc-waited" + (age !== null && age > LONG_WAIT_SECONDS ? " is-wait" : ""), age === null ? "waiting" : "waiting " + minutesOf(age))));
-    });
-    return add(sheet, rows);
-  }
-  function overridesSheet(overrides) {
-    var sheet = machineSheet("Last runs started past the line", null, "is-plain");
-    var rows = el("ul", "mc-rows");
-    overrides.forEach(function (entry) {
-      var time = el("time", "mc-waited", spoken(entry.at));
-      time.setAttribute("datetime", text(entry.at));
-      var how = entry.how === "admit" ? "admitted by hand" : "started at once";
-      rows.appendChild(add(el("li", "mc-row is-override"), add(el("div"), el("div", "mc-title", labelOf(entry)),
-        el("div", "mc-note", how + (text(entry.why) ? ": " + text(entry.why) : ""))), time));
-    });
-    return add(sheet, rows);
+  // The machine: its panel and each story's chip are machine.js's, the hub's too. A page without that script draws neither.
+  var machineDrawing = typeof machineView === "function"
+    ? machineView({ now: pageNow, stopped: function () { return clockStopped; }, own: "delivery" }) : null;
+  /** The machine as this page may draw it: a closed delivery waits on nothing here, and its page may be kept, so it holds
+   * no machine that was busy that day. */
+  function machineOf(doc) { return machineDrawing && isObject(MACHINE) && !closedEntry(doc) ? MACHINE : null; }
+  /** A story's chips, each in a line of its own, with the story's key where the row is its lane's rather than its own. */
+  function machineChips(doc, story, at, keyed) {
+    return machineOf(doc) ? machineDrawing.chips(MACHINE, story, at, keyed ? function () { return issue(story); } : null) : [];
   }
   function drawMachine(doc) {
-    // A closed delivery waits on nothing here, and its page may be kept: it holds no machine that was busy that day.
-    var machine = isObject(MACHINE) && !closedEntry(doc) ? MACHINE : null;
+    var machine = machineOf(doc);
     if (!machine && !parts.machine) { return; }
     var section = parts.machine ? parts.machine.parentNode : chapterOf(["machine", "The machine"], "who");
     var link = rail.querySelector('a[href="#machine"]');
@@ -6608,23 +6474,7 @@
       if (currentPage === "machine") { page.go({ chapter: chapterIds()[0] }, "address"); }
       return;
     }
-    var kicker = el("div", "kicker", ["Machine", text(machine.name), "shared by every delivery"].filter(Boolean).join(" · "));
-    if (machine.unreadable === true || typeof machine.unavailable === "string") {
-      parts.machine.replaceChildren(add(el("div", "mc-top"), kicker, el("h2", "title mc-said", "The machine's ledger is unavailable.")),
-        el("p", "say", "What runs and what waits can't be shown" + (text(machine.unavailable) ? ": " + machine.unavailable : "") + "."));
-      return;
-    }
-    var running = list(machine.running).filter(isObject), waiting = list(machine.waiting).filter(isObject), overrides = list(machine.overrides).filter(isObject);
-    var capacity = typeof machine.capacity === "number" && machine.capacity >= 1 ? machine.capacity : 1;
-    var used = running.reduce(function (sum, claim) { return sum + slotsOf(claim); }, 0);
-    var room = roomSentence(running, waiting, capacity, used);
-    parts.machine.replaceChildren.apply(parts.machine, [
-      add(el("div", "mc-top"), kicker, el("h2", "title mc-said", machineSentence(running, waiting, capacity, used))),
-      runningSheet(machine, running, capacity, used),
-      waiting.length ? waitingSheet(waiting) : null,
-      room ? el("p", "mc-room", room) : null,
-      overrides.length ? overridesSheet(overrides) : null
-    ].filter(Boolean));
+    parts.machine.replaceChildren.apply(parts.machine, machineDrawing.panel(machine));
   }
 
   function drawAcross(doc) {

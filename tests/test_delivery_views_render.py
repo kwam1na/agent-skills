@@ -1564,6 +1564,71 @@ class MachineBlockTests(unittest.TestCase):
         self.assertNotIn("/work", json.dumps(read))
         self.assertNotIn(str(os.getpid()), json.dumps(read))
 
+    def owned(self, name: str = "shop", **meta) -> tuple[Path, str]:
+        """A delivery's record inside a repository of its own, and the repository as its claims name it."""
+        root = self.root / name
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        quieten(root)
+        state = root / "state"
+        state.mkdir()
+        (state / "state.json").write_text(json.dumps({"meta": {"headline": "Pay twice", "trackerParent": "APP-10", **meta},
+                                                      "queue": [], "planned": []}), encoding="utf-8")
+        return state, str((root / ".git").resolve())
+
+    def test_a_claim_of_this_repository_and_delivery_says_so_by_key_or_headline_with_every_story_it_lands(self) -> None:
+        self.state, repository = self.owned()
+        self.at[0] = self.NOW
+        for label, owner, names in (("check", repository, {"delivery": "APP-10", "story": "APP-14"}),
+                                    ("turn", repository, {"delivery": "Pay twice", "stories": ["APP-15", "APP-16"]}),
+                                    ("another delivery", repository, {"delivery": "APP-20", "story": "APP-14"}),
+                                    ("no delivery", repository, {"story": "APP-14"}),
+                                    ("another repository", "/work/shop/.git", {"delivery": "APP-10", "story": "APP-14"}),
+                                    ("no repository", None, {"delivery": "APP-10", "story": "APP-14"})):
+            self.addCleanup(self.ledger.request("run", label, label=label, slots=1, repository=owner, **names).release)
+        read = self.read()
+        said = {claim["label"]: (claim.get("ours"), claim["story"], claim.get("stories")) for claim in read["running"] + read["waiting"]}
+        self.assertEqual(said, {"check": (True, "APP-14", None), "turn": (True, None, ["APP-15", "APP-16"]),
+                                "another delivery": (None, "APP-14", None), "no delivery": (None, "APP-14", None),
+                                "another repository": (None, "APP-14", None), "no repository": (None, "APP-14", None)})
+        # A record that names nothing owns no claim, one with no delivery included.
+        (self.state / "state.json").write_text("{", encoding="utf-8")
+        self.assertFalse([claim for claim in self.read()["running"] if "ours" in claim])
+        # One kept outside any repository can't tell a claim that names none from its own.
+        self.state = self.root / "state"
+        (self.state / "state.json").write_text(json.dumps({"meta": {"trackerParent": "APP-10"}}), encoding="utf-8")
+        self.assertFalse([claim for claim in self.read()["running"] if "ours" in claim])
+
+    def test_the_hub_s_block_is_one_reading_for_all_its_members_with_the_nearest_limits_a_live_wait_reports(self) -> None:
+        one, repository = self.owned("one")
+        two, _ = self.owned("two", trackerParent="APP-20", headline="Refund once")
+        archive, archived = self.owned("three", trackerParent="APP-30", headline="Closed")
+        # Each reports one of the nearest, so neither the first nor the last to be read decides both.
+        for state, multiple, baseline in ((one, 2.0, 3), (two, 3.0, 2)):
+            (state / "lead-wait.json").write_text(json.dumps({
+                "pid": os.getpid(), "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "limits": {"loadMultiple": multiple, "swapGrowthBytes": 4 * 2**30, "swapBaselineBytes": baseline * 2**30}}))
+        self.at[0] = self.NOW
+        for owner, delivery in ((repository, "APP-10"), (str((self.root / "two" / ".git").resolve()), "Refund once"),
+                                (repository, "Refund once"), (archived, "APP-30")):
+            self.at[0] += 1
+            self.addCleanup(self.ledger.request("run", f"{delivery} {owner}", slots=1, repository=owner, delivery=delivery).release)
+        doc = {"program": {"state": "Underway"}, "lines": [
+            {"found": {"source": "record", "path": str(one)}}, {"found": {"source": "record", "path": str(two)}},
+            {"found": {"source": "archive", "path": str(archive)}}, {"found": {"source": "none"}}]}
+        with mock.patch.object(self.views, "machine_reading", return_value=self.PRESSURE), \
+                mock.patch.object(self.views, "_machine_name", return_value="Olorin"), \
+                mock.patch.object(self.views, "machine_view", wraps=self.views.machine_view) as reading:
+            hub = render.program_machine(doc)
+            self.assertEqual(reading.call_count, 1, "one reading, however many members")
+            alone = render.read_machine_block(one)
+            self.assertIsNone(render.program_machine({**doc, "program": {"state": "Complete"}}))
+        self.assertEqual([claim.get("ours") for claim in hub["running"]], [True, True, None, None])
+        self.assertEqual(hub["limits"], {"load": 20.0, "swapBytes": 6 * 2**30})
+        # The same panel as the line map's: only whose limits and claims are its own differ.
+        plain = lambda read: {**read, "limits": None, "readAt": None, "running": [{**claim, "ours": None} for claim in read["running"]]}
+        self.assertEqual(plain(hub), plain(alone))
+
     def test_an_empty_ledger_gives_no_block_and_an_unreadable_one_says_why(self) -> None:
         self.assertIsNone(self.read(), "no ledger")
         self.assertFalse(self.folder.exists())
@@ -2321,6 +2386,23 @@ class ProgramHubRedrawTests(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--folder", folder,
                                "--now", now, *extra], capture_output=True, text=True, cwd=self.root,
                               env={"PATH": "/usr/bin:/bin", **(env or {})})
+
+    def test_the_hub_embeds_the_machine_and_its_stamp_moves_with_the_ledger_alone(self) -> None:
+        folder = self.record("one", [{"subject": "PH-11", "stage": "checking"}])
+        self.program("p", [self.line(1, "Building", folder)])
+        ledger = render.state_views()._machine_module().Ledger(Path(self.temporary.name) / "machine", stderr=io.StringIO())
+        env = {"AGENT_SKILLS_MACHINE_DIR": str(ledger.directory)}
+        stamp = lambda: self.draw("p", "--stamp", env=env).stdout
+        page, before = self.draw("p", env=env).stdout, stamp()
+        self.assertNotIn('<script type="application/json" id="delivery-machine">', page)
+        self.assertEqual(stamp(), before)
+        claim = ledger.request("run", "suite", label="suite </script>", slots=1)
+        self.addCleanup(claim.release)
+        self.assertNotEqual(stamp(), before)
+        drawn = self.draw("p", env=env).stdout
+        self.assertEqual([each["label"] for each in block(drawn, "delivery-machine")["running"]], ["suite </script>"])
+        claim.release()
+        self.assertEqual((stamp(), self.draw("p", env=env).stdout), (before, page))
 
     def test_folder_facts_reads_a_record_as_record_facts_does_and_none_for_one_it_cannot_read(self) -> None:
         sheet = render._program_model().program_state

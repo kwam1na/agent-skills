@@ -137,7 +137,7 @@ names sibling deliveries (see "What the views show of siblings" below), and the
 machine while its ledger holds anything (see "The machine" below), with a
 detail panel for each piece of work. Its style and
 program are the skill's `assets/line-map.css`, `assets/line-map.js`,
-`assets/run-summary.css` and `assets/run-summary.js`, with the page controller,
+`assets/machine.js`, `assets/run-summary.css` and `assets/run-summary.js`, with the page controller,
 `assets/page.js`, inlined into the page before them, and
 it loads only its three typefaces from Google Fonts. It
 opts in to the live stream, so `live` serves it at `/view/<output>` and the
@@ -591,7 +591,8 @@ that run-delivery's `program-view` keeps at `<main checkout>/<work
 directory>/program/<name>/program.json` (`--program <path>` names one directly).
 Every live server serves it locally at `/program/<name>`. The page asks again
 every 3 seconds, and the server answers 304 while `program.json`, every member's
-record and the minute stand still. Each record and archive line is read afresh
+record and the minute stand still. A claim that starts, ends or changes on the
+machine redraws it too. Each record and archive line is read afresh
 from its member's record on every draw. Where each member was found, its
 release and how the lines stack stay as `program-view` built them.
 
@@ -730,11 +731,14 @@ The hosted hub is described under **The hosted program hub**.
 
 ## The machine
 
-The local line map draws the machine every delivery on it shares, as a chapter
-before Who. `render.py` takes orchestrate-work's `machine_view`, the one function
-that reads the ledger, cuts it to what the page draws and embeds it as the
-`delivery-machine` block. With no claim, waiter or override there is no block and
-no chapter, and a closed delivery's page has none.
+The line map draws the machine every delivery on it shares, as a chapter before
+Who, and the program hub draws the same panel under its lines. `render.py` takes
+orchestrate-work's `machine_view`, the one function that reads the ledger, cuts it
+to what the page draws and embeds it as the `delivery-machine` block. Both pages
+draw that block with `assets/machine.js`; a page without that script shows no
+machine and is otherwise whole. With no claim, waiter or override there is no
+block and no panel, and a closed delivery's page or a complete program's hub has
+none.
 
 - **The headline** says how many slots are taken and how many runs wait, under
   the machine's name.
@@ -755,13 +759,33 @@ no chapter, and a closed delivery's page has none.
 - **Last runs started past the line** are the last five overrides, with their
   reasons.
 
+**A story says when it waits for the machine**, on its lane's row and in its panel:
+"Waiting for the machine · 2nd in line", its place among the ledger's waiters, or
+"· with <story>" when it lands in that story's batch. The chip is a button that
+opens to "Why it's waiting": the slots its step needs, what holds the room and for
+how long, and what is ahead of it. The place is the ledger's order, so a run short
+enough to end first may still go before it, and the reason says so. A story whose
+claims are running says what they hold, "Holding 7 of 10 slots · no expected end".
+Only a live claim made by this repository and this delivery gives a chip: one that
+records no repository, or names another delivery, gives none.
+
 The ledger's lock is tried once and never waited on: "The machine's ledger is
 unavailable." with the reason stands until a later reading gets it. The live server
 watches the claims, the capacity and the wait's limits. One that starts, ends or
 changes redraws an open page within ten seconds, at most once every five. On a page that may be out of date the panel says
 "when last updated", its times stop with the page's other clocks, and it foretells
-nothing. The hosted page never carries the machine: its claims name other
-repositories' and deliveries' work.
+nothing.
+
+**The hosted pages** show it as "The lead's machine", as the hosted cut's
+`machine`: the slots taken and their number, the load, cores and swap, and each
+claim in order. This delivery's claims, or on the hub its members', keep their
+story keys, slots and times. Any other claim is its slots alone, which the page
+calls "Another run": no label, reason, delivery, story, repository, machine name,
+process id or path of it is published, and neither are the overrides or the
+limits. Load is published to a whole number and swap to the nearest half
+gigabyte, so a machine doing the same work isn't published again. A change to the
+machine alone is published within 60 seconds and at most once in 30, and a journal
+entry in between is published at once.
 
 ## The plan chapter
 
@@ -1640,12 +1664,13 @@ journal entry with its facts, the integration step,
 the plan, Needs you, review evidence with its briefs and results, the files view and
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same
-delivery, but for the machine and the suite's progress, which are the lead's
-machine's own and stay local. Of a lane's run it carries, as `laneRuns`, the counts, check
+delivery, but for the suite's progress, which stays local, and the machine, which is
+cut to what "The machine" above says. Of a lane's run it carries, as `laneRuns`, the counts, check
 ids, results, failing test ids and times, and no process id, log or path: a failing id
 that names a place on the machine is counted instead. Only a cut made while a run goes has
 `laneRuns`, and a hub's line `runs`. A service deployed before the release that
-carries them refuses such a cut with `invalid_projection`, so redeploy it first.
+carries them, or before the one that carries `machine`, refuses such a cut with
+`invalid_projection`, so redeploy it first.
 The one rule on the record's prose is that no credential is published. The uploader
 scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
