@@ -9687,6 +9687,57 @@ if "lead-run" in sys.argv:
         self.assertEqual([pid for pid in view if alive(pid)], [], "the view outlived its supervisor")
         self.assertIn("supervisor: stopping: its record", self.supervisor_log(fx))
 
+    # Read by a pass's card step, which takes a ValueError as no program here, so the pass returns as it should,
+    # having asked the supervisor to stop. A release is applied under it once that pass is over, as its stop begins:
+    # `.agent-skills/current` moved to another generation and the receipt naming that one, as the lifecycle does.
+    STOP_AND_MOVE = """\
+import os, sys
+from pathlib import Path
+if "lead-run" in sys.argv and not Path(STOP).exists():
+    Path(STOP).write_text("")
+    supervisor = sys.modules["__main__"].Supervisor
+    stop_children = supervisor.stop_children
+    def applied_as_it_stops(self):
+        for path in RECEIPTS:
+            Path(path).write_text(MOVED)
+        swap = Path(POINTER + ".next")
+        swap.symlink_to(APPLIED)
+        os.replace(swap, POINTER)
+        supervisor.stop_children = stop_children
+        return stop_children(self)
+    supervisor.stop_children = applied_as_it_stops
+raise ValueError("no program here")
+"""
+
+    def test_a_stop_asked_while_a_release_is_applied_is_not_started_again_on_it(self) -> None:
+        # Guards against re-checking what a supervisor lost on every exit: one whose stop was asked would then see
+        # a release applied as it stopped and start again on it, undoing the stop.
+        install = Path(tempfile.mkdtemp(prefix="run-delivery-own-install-"))
+        self.addCleanup(shutil.rmtree, install, True)
+        generation = install / "generation"
+        shutil.copytree(self.generation, generation, symlinks=True)
+        name = "f" * 64
+        applied = install / "generations" / name
+        shutil.copytree(self.generation, applied, symlinks=True)
+        fx = Fixture(generation, self.receipt)
+        self.addCleanup(fx.close)
+        receipt = json.loads((fx.main / ".agent-skills/active.json").read_text())
+        moved = {**receipt, "generation": name, "previous": {key: receipt[key] for key in ("files", "generation",
+                                                                                          "release")}}
+        planted = generation / "skills/delivery-views/scripts/program.py"
+        planted.write_text(f"STOP = {str(fx.tmp / 'flow-log/FX-1.supervisor.stop')!r}\n"
+                           f"RECEIPTS = {[str(fx.main / '.agent-skills/active.json')]!r}\n"
+                           f"MOVED = {json.dumps(moved, indent=2) + chr(10)!r}\n"
+                           f"POINTER = {str(fx.main / '.agent-skills/current')!r}\n"
+                           f"APPLIED = {str(applied)!r}\n" + self.STOP_AND_MOVE)
+        recorded = self.started(fx)
+        # A supervisor started again on the applied generation keeps its pid: it execs.
+        wait_for(lambda: not alive(recorded["pid"]), "the supervisor to stop as it was asked", 30)
+        self.assertEqual((fx.main / ".agent-skills/current").resolve(), applied.resolve())
+        log = self.supervisor_log(fx)
+        self.assertNotIn("now resolves to", log)
+        self.assertNotIn("supervisor: stopping:", log)
+
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
