@@ -9737,6 +9737,10 @@ raise ValueError("no program here")
         log = self.supervisor_log(fx)
         self.assertNotIn("now resolves to", log)
         self.assertNotIn("supervisor: stopping:", log)
+        # Stopped as asked, and no supervisor took the lock after it.
+        status = json.loads((fx.tmp / "record/supervisor.json").read_text())
+        self.assertEqual((status["pid"], status["state"]), (recorded["pid"], "stopped"), status)
+        self.assertEqual(lock_of(fx).get("startedAt"), recorded["startedAt"])
 
     def test_a_supervisor_stops_waiting_for_its_next_pass_once_its_record_is_gone(self) -> None:
         fx = Fixture(self.generation, self.receipt)
