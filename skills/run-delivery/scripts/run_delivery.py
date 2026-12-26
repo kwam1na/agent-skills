@@ -26913,6 +26913,19 @@ def running_pointer(c) -> Path | None:
         return None
 
 
+def reading_once(one_pass):
+    """A pass whose steps ask the pass's reads for what they share (see PassReads), which go when it ends."""
+    def passing(self, number: int) -> bool:
+        global PASS_READS
+        PASS_READS = PassReads(self.c)
+        try:
+            return one_pass(self, number)
+        finally:
+            PASS_READS = None
+    passing.__name__, passing.__doc__, passing.__wrapped__ = one_pass.__name__, one_pass.__doc__, one_pass
+    return passing
+
+
 class Supervisor:
     """lead-run: one process per record. It holds the flow log's supervisor lock, recording its pid, start time,
     children and the live view's address; keeps `serve` and the live view running; and runs one pass after another
@@ -27281,16 +27294,8 @@ class Supervisor:
                 proc.kill()
                 proc.wait()
 
+    @reading_once
     def one_pass(self, number: int) -> bool:
-        """One pass, whose steps ask the pass's reads for what they share (see PassReads)."""
-        global PASS_READS
-        PASS_READS = PassReads(self.c)
-        try:
-            return self.pass_steps(number)
-        finally:
-            PASS_READS = None
-
-    def pass_steps(self, number: int) -> bool:
         c = self.c
         started = time.monotonic()
         entry: dict = {"pass": number, "startedAt": now()}

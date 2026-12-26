@@ -5557,16 +5557,8 @@ class PassReadsKeptTests(unittest.TestCase):
     file is replaced, even at the same size and time, or replaced as it is read; each caller gets a copy of its own;
     and the base head is read again after a child that may move it."""
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        spec = importlib.util.spec_from_file_location("run_delivery_pass_reads",
-                                                      ROOT / "skills/run-delivery/scripts/run_delivery.py")
-        cls.rd = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = cls.rd
-        cls.addClassCleanup(sys.modules.pop, spec.name, None)
-        spec.loader.exec_module(cls.rd)
-
     def setUp(self) -> None:
+        self.rd = loaded_run_delivery(self, "run_delivery_pass_reads")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name)
