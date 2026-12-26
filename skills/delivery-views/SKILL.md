@@ -837,6 +837,10 @@ any value.
 | `evidence` | `{<subject>: {<producer kind>: {state, head?, at?, reason?, items?}}}`, `state` one of `done`, `todo` or `waived`. `done` and `waived` need `head`; `waived` also needs `reason`. |
 | `approvals` | Optional, ordered `{id?, text, state: done \| waiting, who?, blocking?}`. `id` is unique; `blocking` is false when absent. |
 | `outOfScope` | Optional list of texts. |
+| `decisions` | Optional: the approved plan's decisions, at most 100, ordered `{n, head, body?, kept?, said?, was?, added?, keptSince?}`. `n` is the plan's own number for it, given once; `head` and `body` are a preview decision's, as the plan reads now; `kept` marks one the plan kept for the operator; The rest say what has changed since the delivery started: `said` is what the plan said then, as `body` holds it, where the words differ; `was` is the number it had then; `added` marks one the plan has gained, with the day its text gives, or `true`; `keptSince` marks one kept for the operator only since. A producer matches a decision by its number and title, never by its number alone. |
+| `removedDecisions` | Optional, ordered `{n, head, body?, kept?}`: the decisions the plan held when the delivery started and holds no longer, a reused number's old decision among them. |
+| `superseded` | Optional: what the plan said under each heading a later decision supersedes, at most 100 `{heading, text?, decisions?}`, each heading once. `decisions` numbers the decisions that section kept for the operator, and `added`, as a decision's, marks a heading the plan has gained since. |
+| `wordsFrom` | Optional, and only `current`: the plan as the delivery started couldn't be read, so what it said and what it kept for the operator are its current words. The chapter says so. |
 | `planReview` | Optional: how the plan came to be approved. `{lenses, state, endedReason?, rounds}`, below. |
 | `closeOut` | Optional: `{fullHealth: "skipped", posture: "focused", source, reason}`, when the close-out's `fullHealth` run was skipped under the base's declared posture. It renders as skipped, and no approval state stands in for it. |
 | `preview` | Optional, written only by a plan's preview builder, never by a delivery's producer: `{plan, commit, approval: agents-only \| handed \| endorsed, delivery?, layout: delivery \| other, decisions, endorsements?}`. `delivery` is given exactly when `approval` is `handed`; `decisions` holds at most 100 decisions, each one text or `{head, body?}`: a headline, and beneath it at most 20 paragraphs and `{items}` lists of at most 20 bullets, every text at most 600 characters. With it, the plan chapter says the review is agent-only and never reads as approved. A planning record's plan, the one shared delivery record that exists from a plan's first draft, always carries `endorsements`, possibly empty: each seat's latest endorsement, `{seat, label, commit}`, at most 20, never with `handed`. `endorsed` means every approver seat endorsed `commit`, and needs at least one endorsement; its line reads "Endorsed by <labels> · N review rounds · <ending>". An endorsement of an older commit is shown as stale. A reader that knows its record isn't shared refuses `endorsements`. |
@@ -905,6 +909,39 @@ key, and the page works without storage. Now gains the outcome's summary and
 unit; and What's left shows one meter per finish line instead of its
 finish-line list, so the meters appear there and not in this chapter. At
 phone width each unit becomes a card, with its proofs as labelled pills.
+
+Between the approval and what needs the engineer, the chapter says what changed
+since the plan was approved. It reads the journal's decisions that name a plan
+decision in `decides` or a heading in `supersedes`, and never attaches a call
+by its words. A tool's routine decision names neither, so it stays in the story.
+
+- **A call that was the operator's and the lead made**, `by` `lead` on a decision
+  marked `kept`, is named in one line under the title, with "Review it". With
+  several, the latest is quoted and the others are linked.
+- **Changed since you approved it** has a row for each plan decision with a
+  `changed` call and each superseded heading: its name, what is true now, why, and
+  the day. It opens to what the plan said, why, any change before the latest, the
+  later calls that act on it, who decided and when, with a link to the entry in the
+  story. A row carries a dot in the wait colour when the superseded section kept
+  decisions for the operator, or the lead made a call on one of them. A superseded
+  story's row and the finish line link to theirs.
+- **Decisions** is a fold of every plan decision by the plan's own number, with
+  how many have calls. A decision shows where its last call left it, "Settled",
+  "Changed", "Not met" or "Widened", and the day, and opens to the plan's rule and
+  each call: what, why, who and when. A decision that isn't as the plan had it when
+  the delivery started says so: "Added Dec 25", "Reworded since the start", with
+  the words then before the words now, "Was decision 7", or "No longer in the
+  plan". A call stays with the decision whose number and title it recorded, so a
+  plan renumbered since doesn't move it to another; one with no `titles` goes by
+  its number. Each starts shut, except one kept for the
+  operator that the lead made a call on: it and the fold start open, in the wait
+  colour.
+
+An entry with no `by` names no decider. A call that gives no `outcome` reads "Call
+made". On a shared record the page says "the operator" for "you". A plan with no
+`decisions` draws no Decisions fold, and one with no `superseded` leaves out what
+the plan said. With `wordsFrom`, "Plan said" reads "Plan says now", and one line
+says that the plan as the delivery started couldn't be read.
 
 A criterion is **proven**; a finish line is **met**, as the record says.
 

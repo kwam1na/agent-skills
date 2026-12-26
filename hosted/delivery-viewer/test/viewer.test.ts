@@ -202,6 +202,37 @@ describe("trusted corpus DOM bridge (behavior only)", () => {
     expect(renderer.slice(0, controller).replace(/\(\(\) => \{|\/\/[^\n]*|\s/g, "")).toBe("");
     expect(controller).toBeLessThan(renderer.indexOf("var runRoundPicked"));
   });
+  it("draws the plan's decisions, and a call the lead made on one kept for the operator, from the cut", () => {
+    const built = JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as { renderer: string };
+    const held = structuredClone(cases.find((row) => row.file === "valid-plan-decisions.json")!.body) as unknown as PublicProjection;
+    const { window } = new JSDOM('<!doctype html><body><main id="app"></main></body>', {
+      url: `https://service.test/d/${publicId}`, runScripts: "outside-only", pretendToBeVisual: true });
+    Object.assign(window, {
+      matchMedia: () => ({ matches: true }), scrollTo: () => {},
+      fetch: vi.fn(() => Promise.reject(Error("unexpected HTML refresh"))),
+      IntersectionObserver: function (this: Record<string, () => void>) { this.observe = this.unobserve = this.disconnect = () => {}; },
+      deliveryStateStore: { projection: () => held, read: () => held.document, subscribe: () => {}, onStatus: () => {} },
+    });
+    for (const [key, value] of Object.entries({ state: held.document, runs: held.runs, reviews: held.reviews, links: held.links,
+      view: held.view, plan: held.plan })) {
+      const node = window.document.createElement("script");
+      node.id = `delivery-${key}`;
+      node.type = "application/json";
+      node.textContent = JSON.stringify(value);
+      window.document.body.appendChild(node);
+    }
+    try {
+      window.eval(built.renderer);
+      const plan = window.document.querySelector("#plan")!;
+      expect(plan.querySelector(".plan-kept")!.textContent).toBe("One of your calls was made for you: Accepted at 38 checks, not 30. Review it");
+      expect(plan.querySelector(".plan-changed summary .dc-name")!.textContent).toBe("Approval handoffs");
+      expect(plan.querySelectorAll(".plan-decisions > li")).toHaveLength(2);
+      expect(plan.querySelector<HTMLDetailsElement>("#plan-decision-2 details")!.open).toBe(true);
+      expect(plan.querySelector("#plan-decision-2 .pd-call.kept")).not.toBeNull();
+    } finally {
+      window.close();
+    }
+  });
   it("gives a plan first published mid-visit a chapter the page watches and that arrives like the others", () => {
     const built = JSON.parse(
       readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8"),

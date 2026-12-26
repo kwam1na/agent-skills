@@ -1367,8 +1367,8 @@ def plan_block(plan: dict, share: int = PLAN_SHARE_BYTES) -> dict:
 
     def clip(holder: dict, key: str) -> int:
         before = len(embed(holder[key]).encode("utf-8"))
-        holder[key] = ""
-        return before - len(embed("").encode("utf-8"))
+        holder[key] = [] if isinstance(holder[key], list) else ""
+        return before - len(embed(holder[key]).encode("utf-8"))
 
     # Oldest first, by time: every time gets a fraction of nine digits, so "…:00Z" sorts before "…:00.5Z".
     def when(at: str) -> str:
@@ -1396,8 +1396,11 @@ def plan_block(plan: dict, share: int = PLAN_SHARE_BYTES) -> dict:
 
         change["clipped"] = True
         clipped["changes"] += 1
-    # Then text outside the snapshot, the least needed first.
-    holders = [*((entry, "reason") for kinds in plan["evidence"].values() for entry in kinds.values()),
+    # Then text outside the snapshot, the least needed first: a decision keeps its number and headline.
+    holders = [*((part, "text") for part in plan.get("superseded", [])),
+               *((decision, key) for key in ("said", "body") for name in ("removedDecisions", "decisions")
+                 for decision in plan.get(name, [])),
+               *((entry, "reason") for kinds in plan["evidence"].values() for entry in kinds.values()),
                *((approval, "text") for approval in plan.get("approvals", [])),
                *((line, "text") for line in plan["finish"]),
                *((criterion, "text") for unit in plan["units"] for criterion in unit["criteria"]),
@@ -1406,7 +1409,7 @@ def plan_block(plan: dict, share: int = PLAN_SHARE_BYTES) -> dict:
     for holder, key in holders:
         if size <= share:
             break
-        if isinstance(holder.get(key), str) and holder[key]:
+        if isinstance(holder.get(key), (str, list)) and holder[key]:
             size -= clip(holder, key)
             clipped["texts"] += 1
     if size > share and plan.get("outOfScope"):

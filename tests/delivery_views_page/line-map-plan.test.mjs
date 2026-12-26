@@ -1660,7 +1660,7 @@ test("the Left and Right arrows turn the chapter pages, and nothing else does or
   expect(source.includes("<kbd>[</kbd>")).toBe(false);
 });
 
-test("a decision that supersedes plan text marks the story's row and the finish line, and lists each other heading", async () => {
+test("a decision that supersedes plan text marks the story's row and the finish line, and lists every heading with what changed", async () => {
   const { document, plan } = recordOnlyDelivery();
   const decided = (id, supersedes) => ({ id, at: minute(30 + id), kind: "decision.recorded", lane: null, subject: null,
     data: { text: "Replace the audit", why: "The release check covers it.", supersedes } });
@@ -1668,14 +1668,15 @@ test("a decision that supersedes plan text marks the story's row and the finish 
   document.journal.push(decided(40, ["PAY-4. Payment audit", "Finish line", "Design"]), decided(41, ["Design", "Risks"]),
     decided(42, ["S2 (PAY-2). Receipt email", "PAY-3"]));
   const app = await first(document, plan);
+  const MARK = "Superseded · Oct 30 · what changed";
   const marks = [...app.querySelectorAll("#plan .plan-all .plan-unit")].map((row) =>
     [row.querySelector("[data-ticket]").getAttribute("data-ticket"), row.querySelector(".pu-superseded")?.textContent ?? null]);
-  expect(marks).toEqual([["PAY-1", null], ["PAY-2", "Superseded by decision 42"], ["PAY-3", "Superseded by decision 42"],
-    ["PAY-4", "Superseded by decision 40"]]);
-  expect([...app.querySelectorAll("#left .pm-superseded")].map((node) => node.textContent)).toEqual(["Superseded by decision 40"]);
-  expect([...app.querySelectorAll("#plan .plan-superseded li")].map((node) => node.textContent))
-    .toEqual(["Design · Superseded by decision 41", "Risks · Superseded by decision 41"]);
+  expect(marks).toEqual([["PAY-1", null], ["PAY-2", MARK], ["PAY-3", MARK], ["PAY-4", MARK]]);
+  expect([...app.querySelectorAll("#left .pm-superseded")].map((node) => node.textContent)).toEqual([MARK]);
+  expect([...app.querySelectorAll("#plan .plan-changed summary .dc-name")].map((node) => node.textContent))
+    .toEqual(["PAY-4. Payment audit", "Finish line", "Design", "Risks", "S2 (PAY-2). Receipt email", "PAY-3"]);
+  expect(app.textContent).not.toContain("Superseded by decision");
   // Without a decision that supersedes anything, nothing is marked.
   const plain = await first(recordOnlyDelivery().document, plan);
-  expect(plain.querySelectorAll(".pu-superseded, .pm-superseded, .plan-superseded").length).toBe(0);
+  expect(plain.querySelectorAll(".pu-superseded, .pm-superseded, .plan-changed").length).toBe(0);
 });

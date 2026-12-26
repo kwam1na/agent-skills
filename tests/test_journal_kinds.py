@@ -131,7 +131,8 @@ TABLE = {
     "gap.noted": ("S", "note", "class *text* *why* by release? generation? command? evidence? occurrenceOf?", "", "-"),
     "blocker.resolved": ("H", "landed", "*why*", "answers:blocker.recorded,deferral.breached",
                          "ticket-or-epic: Blocker resolved"),
-    "decision.recorded": ("H", "decision", "*text* *why* carries? into? supersedes?", "", "ticket-or-epic: Decision"),
+    "decision.recorded": ("H", "decision", "*text* *why* carries? into? supersedes? decides? titles? outcome? by?", "",
+                          "ticket-or-epic: Decision"),
     "lease.granted": ("S", "note", "lease holder", "", "ticket-or-epic: Lease granted"),
     "lease.released": ("S", "note", "lease holder", "answers:lease.granted", "ticket-or-epic: Lease released"),
     "story.held": ("S", "decision", "*text* on?", "", "ticket: Waiting"),
@@ -627,6 +628,17 @@ class JournalFactsTests(unittest.TestCase):
             with self.subTest(data=data):
                 self.refused("decision.recorded", data, expected)
         self.refused("blocker.recorded", {"text": "  "}, "/data/text: does not match")
+        call = {"text": "Accept 38 checks", "why": "Only step (c) gets under 30."}
+        for facts, expected in (({"decides": 7}, "/data/decides"), ({"decides": [0]}, "/data/decides/0"),
+                                ({"decides": ["7"]}, "/data/decides/0"),
+                                ({"outcome": "dropped"}, "/data/outcome: not one of the allowed values"),
+                                ({"by": "lane-1"}, "/data/by: not one of the allowed values")):
+            with self.subTest(facts=facts):
+                self.refused("decision.recorded", {**call, **facts}, expected)
+        for outcome in ("settled", "changed", "not-met", "widened"):
+            for by in ("lead", "operator"):
+                facts = {**call, "decides": [7, 4], "titles": ["The halving.", "The `rule`"], "outcome": outcome, "by": by}
+                self.assertEqual(self.append("decision.recorded", facts)["data"], facts)
         self.assertEqual(self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})["data"]["why"], "It holds.")
         self.assertEqual(self.append("blocker.recorded", {"text": "The lead must choose."})["data"]["text"], "The lead must choose.")
 
