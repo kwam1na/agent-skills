@@ -1,0 +1,348 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4421",
+  "headline": "Make the delivery tools do less work",
+  "outcome": {
+    "summary": "Make the delivery tools do less work",
+    "text": "An idle delivery costs close to nothing, and a working one doesn't repeat its own reads:"
+  },
+  "baseBranch": "integrate/less-work",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-cost/less-work.md",
+  "laneBrief": "docs/plans/delivery-cost/less-work.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/delivery-cost/less-work.lane-notes.md"
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/delivery-views/SKILL.md",
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_run_delivery_hosted.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery.py",
+        "tests/test_lane_changes.py"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_merge_queue.py",
+        "tests/test_orchestration_state.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4366": {
+      "title": "Read the record only when it changed, and let a watcher with nothing to send exit",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4366-1",
+          "text": "On a record of at least 900 journal entries, an idle delivery's watcher averages under 2% of a core over ten minutes."
+        },
+        {
+          "id": "v26-4366-2",
+          "text": "In the same session and on the same record, that watcher notices a new entry, a stop, a retry and a removed record no later than the watcher at 145d96fb. Both runs publish to a stub endpoint."
+        },
+        {
+          "id": "v26-4366-3",
+          "text": "hosted-retry --pending starts a watcher only for archives that owe a final cut. Each of those watchers exits when its cut publishes or its window ends, including one whose request can't be read."
+        },
+        {
+          "id": "v26-4366-4",
+          "text": "An archive with no terminal file stays pending until its receipt holds a cut of the finished record taken after its finished entry. A receipt taken before the close keeps it pending."
+        },
+        {
+          "id": "v26-4366-5",
+          "text": "A canonical file swapped for a link is refused with source_path on the next pass."
+        },
+        {
+          "id": "v26-4366-6",
+          "text": "A file replaced with a new inode is read again. So is one replaced during a read. A caller that changes what it was handed leaves the next caller's copy untouched."
+        },
+        {
+          "id": "v26-4366-7",
+          "text": "Existing schedule, collection, process and survival tests pass unchanged."
+        }
+      ]
+    },
+    "V26-4281": {
+      "title": "Read each fact once in a supervisor pass",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4281-1",
+          "text": "A pass on an unchanged record makes fewer git calls, child processes and record reads than at the base. Both counts are recorded."
+        },
+        {
+          "id": "v26-4281-2",
+          "text": "tests.test_run_delivery_supervisor takes fewer unit-seconds at the head than at the base. Measure with --workers 4 and run-tests.py --timings."
+        },
+        {
+          "id": "v26-4281-3",
+          "text": "A base moved during the full-health wait is seen by needs_you."
+        },
+        {
+          "id": "v26-4281-4",
+          "text": "A write by an earlier step is seen by a later one."
+        },
+        {
+          "id": "v26-4281-5",
+          "text": "A seat handed over mid-pass stops the step it governs."
+        },
+        {
+          "id": "v26-4281-6",
+          "text": "A pass that launches fullHealth reports that launch's log."
+        },
+        {
+          "id": "v26-4281-7",
+          "text": "A base head moved mid-pass gives the posture at the new head."
+        },
+        {
+          "id": "v26-4281-8",
+          "text": "A story already cleaned costs no git call beyond the pass's shared for-each-ref and ls-remote. One whose checkout, local branch (packed included) or remote branch came back is cleaned again."
+        },
+        {
+          "id": "v26-4281-9",
+          "text": "The pass draws and publishes on every pass."
+        },
+        {
+          "id": "v26-4281-10",
+          "text": "Each cache has three tests:"
+        },
+        {
+          "id": "v26-4281-11",
+          "text": "a replace with a new inode is read again;"
+        },
+        {
+          "id": "v26-4281-12",
+          "text": "a replace during the read is read again;"
+        },
+        {
+          "id": "v26-4281-13",
+          "text": "a copy changed by one caller leaves the next caller's copy untouched."
+        },
+        {
+          "id": "v26-4281-14",
+          "text": "The step table, the render halves and the lane-changes reuse tests pass unchanged."
+        }
+      ]
+    },
+    "V26-4258": {
+      "title": "Keep a closed tracker answer until the delivery reopens",
+      "lane": "lane-2",
+      "after": [
+        "V26-4281"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4258-1",
+          "text": "A closed answer is kept, and the next command makes no tracker call for that delivery. A cancelled answer is kept the same way as a completed one."
+        },
+        {
+          "id": "v26-4258-2",
+          "text": "An open answer and a failed ask aren't kept."
+        },
+        {
+          "id": "v26-4258-3",
+          "text": "A changed delivery file, a reopening in the record, and a command naming the delivery each cause the tracker to be asked again."
+        },
+        {
+          "id": "v26-4258-4",
+          "text": "A kept answer for a delivery with no record here creates no folder under the lanes folder."
+        },
+        {
+          "id": "v26-4258-5",
+          "text": "An answer kept from one checkout is read from a lane worktree of the same repository."
+        },
+        {
+          "id": "v26-4258-6",
+          "text": "From the main checkout, the command that took 61.6 s asks the tracker about no delivery it has seen closed."
+        },
+        {
+          "id": "v26-4258-7",
+          "text": "RunDeliveryDefaultDeliveryTests passes unchanged."
+        }
+      ]
+    },
+    "V26-4480": {
+      "title": "Read each fact once in a merge queue run, and guard the work folder before each delete",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4480-1",
+          "text": "tests.test_merge_queue's unit-seconds fall, measured with --workers 4 and run-tests.py --timings at the base and the head. The change records both numbers."
+        },
+        {
+          "id": "v26-4480-2",
+          "text": "A queue run runs guard_work_root once, and every WorkRootSafetyTests refusal holds. A checkout or link planted after the first guard is refused before start() deletes and before the hooks folder is emptied."
+        },
+        {
+          "id": "v26-4480-3",
+          "text": "A base move whose binding names a new workRoot that fails a refusal is refused before start() deletes. A new base whose binding names the same workRoot doesn't run the guard again."
+        },
+        {
+          "id": "v26-4480-4",
+          "text": "With nothing between prepared and its step, the step's load makes no git call."
+        },
+        {
+          "id": "v26-4480-5",
+          "text": "A base moved during start() is caught when the push is refused, and the candidate syncs again."
+        },
+        {
+          "id": "v26-4480-6",
+          "text": "A state write between prepared and its step makes the step load again."
+        },
+        {
+          "id": "v26-4480-7",
+          "text": "A base moved during start() is seen by release."
+        },
+        {
+          "id": "v26-4480-8",
+          "text": "A lane's hand-off during serve's wait is seen by the next read."
+        },
+        {
+          "id": "v26-4480-9",
+          "text": "A schema file replaced mid-run is read again, and a binding at a commit is read once."
+        },
+        {
+          "id": "v26-4480-10",
+          "text": "Each cache has decision 1's three tests:"
+        },
+        {
+          "id": "v26-4480-11",
+          "text": "a file replaced with a new inode is read again;"
+        },
+        {
+          "id": "v26-4480-12",
+          "text": "a file replaced during the read is read again;"
+        },
+        {
+          "id": "v26-4480-13",
+          "text": "a caller's change to its copy doesn't reach the next caller."
+        },
+        {
+          "id": "v26-4480-14",
+          "text": "No assertion is lost."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "On a record of at least 900 journal entries, an idle delivery's watcher averages under 2% of a core over ten minutes. The same watcher, on the same record, notices a new journal entry, a stop, a retry and a removed record no later than the watcher at `145d96fb`, measured in the same session. Both publish to a stub endpoint, not the hosted service.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "On a record of at least 900 journal entries",
+      "generatedLabel": "On a record of at least 900 journal entries"
+    },
+    {
+      "id": "finish-2",
+      "text": "`hosted-retry --pending` over archives of which some owe a final cut starts a watcher only for those. Each one exits when its cut publishes or its window ends, including one whose request can't be read, and none runs longer than its window.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "`hosted-retry --pending` over archives of which some owe a final cut starts…",
+      "generatedLabel": "`hosted-retry --pending` over archives of which some owe a final cut starts…"
+    },
+    {
+      "id": "finish-3",
+      "text": "A supervisor pass over a record that hasn't changed makes fewer `git` calls, child processes and record reads than at the base, and the counts at the base and the head are recorded. It still draws and publishes on every pass. The pass's `git` and child-process counts at the base and the head are recorded, and the head's are lower.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A supervisor pass over a record that hasn't changed makes fewer `git` calls",
+      "generatedLabel": "A supervisor pass over a record that hasn't changed makes fewer `git` calls"
+    },
+    {
+      "id": "finish-4",
+      "text": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take fewer unit-seconds at the head than at the base, with `--workers 4` and `run-tests.py --timings`, and the change records both numbers.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take…",
+      "generatedLabel": "`tests.test_run_delivery_supervisor` and `tests.test_merge_queue` each take…"
+    },
+    {
+      "id": "finish-5",
+      "text": "A queue run runs `guard_work_root` once, and every refusal it has holds. A checkout or link planted under `workRoot` after the first guard is refused before the next delete.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A queue run runs `guard_work_root` once, and every refusal it has holds",
+      "generatedLabel": "A queue run runs `guard_work_root` once, and every refusal it has holds"
+    },
+    {
+      "id": "finish-6",
+      "text": "In the pass and in the queue, each read that decision 2 and the paragraph after the table keep fresh has a test where it changes between two reads and the second sees it: the base head across the full-health wait and across a queue merge, the state after an earlier step's write, the seat roles after a hand-over, the posture after a base move, the full-health log after a launch, the state between `prepared` and its step when a write lies between, the base at `release`, and a lane's hand-off during serve's wait.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "In the pass and in the queue",
+      "generatedLabel": "In the pass and in the queue"
+    },
+    {
+      "id": "finish-7",
+      "text": "From the main checkout, the command that took 61.6 s asks the tracker about no delivery it has seen closed. Its second run makes no tracker call for one, and a reopened delivery is asked about again.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "From the main checkout",
+      "generatedLabel": "From the main checkout"
+    },
+    {
+      "id": "finish-8",
+      "text": "Every existing test passes, with only the pins each story lists re-derived, and no assertion is lost: each story's hand-off lists every test it changed with what that test asserted before and after, and the lead checks the list against the diff.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Every existing test passes",
+      "generatedLabel": "Every existing test passes"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Kwamina",
+    "grantedOn": "2026-12-25"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/less-work, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Kwamina"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
