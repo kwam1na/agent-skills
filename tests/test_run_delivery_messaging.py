@@ -417,6 +417,27 @@ class ListenerTests(Channel):
                 self.assertIs(messaging.lease_live(self.state, at), live)
                 self.assertIs(waits.run_delivery.lead_listener(self.state, at) is not None, live)
 
+    def test_every_kind_of_lease_reads_the_same_here_and_for_the_supervisor(self) -> None:
+        """The two readings can't share a module, so one table holds them together."""
+        at = self.loop(quietSeconds=60).started + 1000
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        for name, fields, live in (("a one-shot wait", {"follow": False, "host": "claude-code"}, True),
+                                   ("a one-shot wait on another host", {"follow": False, "host": None}, True),
+                                   ("a one-shot wait with no host", {"follow": False}, True),
+                                   ("Claude Code's follow", {"follow": True, "host": "claude-code"}, False),
+                                   ("another host's follow", {"follow": True, "host": None}, True),
+                                   ("a follow with no host", {"follow": True}, False),
+                                   ("a wait with neither field", {}, True),
+                                   ("a process that ended", {"follow": False, "host": None, "pid": ended.pid}, False),
+                                   ("an old lease", {"follow": False, "host": None, "updatedAt": stamp(at - 180)}, False),
+                                   ("one not yet old", {"follow": False, "host": None, "updatedAt": stamp(at - 179)}, True)):
+            with self.subTest(name):
+                (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(
+                    {"pid": os.getpid(), "updatedAt": stamp(at), **fields}))
+                self.assertIs(messaging.lease_live(self.state, at), live)
+                self.assertIs(waits.run_delivery.lead_listener(self.state, at) is not None, live)
+
     def test_a_restarted_loop_counts_from_its_restart_however_long_ago_the_last_lease(self) -> None:
         first = self.loop(quietSeconds=60)
         self.lease(first.started)

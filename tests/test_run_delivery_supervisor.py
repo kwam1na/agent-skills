@@ -5915,7 +5915,7 @@ class LeadListenerTests(unittest.TestCase):
         wait_for(lease_path.exists, "the lease")
         lease = json.loads(lease_path.read_text())
         self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent",
-                                      "session", "limits"})
+                                      "session", "limits", "host"})
         self.assertEqual(lease["parent"]["pid"], os.getpid())
         self.assertEqual((lease["pid"], lease["after"], lease["follow"]), (proc.pid, through, False))
         self.assertEqual(Path(lease["checkout"]).resolve(), fx.main.resolve())
@@ -8960,7 +8960,8 @@ print(json.dumps({"ran": ran, "returned": returned, "logged": len(flow.read_log(
 
 # The real supervisor, in its own interpreter, with one change: what it serves goes at an exact point of its first pass.
 # "install": the first step removes the install, then needs a module nothing has imported yet. "repository": the record
-# and the repository go as the pass reads the delivery again, before any step.
+# and the repository go as the pass reads the delivery again, before any step. "unreadable": nothing goes, but the pass
+# fails there and, as the supervisor exits, whether anything is gone can't be read.
 GONE_MID_PASS = r"""
 import shutil, sys
 from pathlib import Path
@@ -8976,8 +8977,15 @@ def load_delivery(key):
     shutil.rmtree(c.state)
     shutil.rmtree(c.root)
     load(key)
+def unreadable(key):
+    def refused(self):
+        raise PermissionError("the record can't be read")
+    flow.Supervisor.gone = refused
+    raise RuntimeError("what ended the pass")
 if sys.argv[2] == "install":
     flow.inputs_step = inputs
+elif sys.argv[2] == "unreadable":
+    c.load_delivery = unreadable
 else:
     c.load_delivery = load_delivery
 flow.Supervisor(c, once=False).run()
@@ -9254,7 +9262,8 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         return install / "generation"
 
     def gone_mid_pass(self, generation: Path, what: str) -> subprocess.CompletedProcess:
-        """Run a supervisor whose install or repository goes mid-pass, and check that its live view went with it."""
+        """Run a supervisor whose install or repository goes mid-pass, and check that its live view went with it; or,
+        for "unreadable", that it stayed, as it does whenever a supervisor ends with everything in place."""
         fx = Fixture(generation, self.receipt)
         self.addCleanup(fx.close)
         setup_delivery(fx)
@@ -9265,8 +9274,9 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         views = [child["pid"] for child in lock_of(fx)["children"] if child["name"] == "live"]
         self.addCleanup(stop_pids, [f"{pid} recorded" for pid in views])
         self.assertEqual(len(views), 1, done.stdout + done.stderr)
-        self.assertFalse((generation if what == "install" else fx.main).exists(), "the pass never removed it")
-        self.assertFalse(alive(views[0]), f"the live view outlived its supervisor\n{done.stdout}{done.stderr}")
+        kept = what == "unreadable"
+        self.assertIs((generation if what == "install" else fx.main).exists(), kept)
+        self.assertIs(alive(views[0]), kept, f"the live view: {done.stdout}{done.stderr}")
         return done
 
     def test_an_install_removed_before_a_steps_first_import_leaves_no_live_view_running(self) -> None:
@@ -9281,6 +9291,12 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
         self.assertIn("FileNotFoundError", done.stderr)
         self.assertIn("supervisor: stopping: its record", done.stdout)
         self.assertNotIn("the final", done.stdout, "it wrote to a record that is gone")
+
+    def test_a_look_that_fails_at_the_exit_hides_no_earlier_error_and_stops_nothing(self) -> None:
+        done = self.gone_mid_pass(self.generation, "unreadable")
+        self.assertEqual(done.stderr.strip().splitlines()[-1], "RuntimeError: what ended the pass", done.stderr)
+        self.assertNotIn("PermissionError", done.stderr)
+        self.assertNotIn("supervisor: stopping:", done.stdout)
 
     def test_a_module_missing_from_an_install_still_there_fails_its_step_and_ends_nothing(self) -> None:
         generation = self.copied_install()

@@ -242,8 +242,10 @@ checks may need no file at all.
                                               // quiet once no check has started or ended for this long, or for twice
                                               // the usual time of the check in hand when that is longer, and never
                                               // while it waits for machine slots. An ended run counts as a move
-    "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
+    "deafSeconds": 120,                       // a live lead-wait sitting behind an entry it should have woken for
                                               // longer is its `listenerDeaf` item
+    "unreadWakeSeconds": 1800                 // a wake unread longer, whatever listens, is overdue at the
+                                              // operator's level, until `lead-wake` reads it
   },
   "program": {                                // optional: the program session's wait (program-wait)
     "cards": true,                            // write member cards though no program plan here claims the plan: set
