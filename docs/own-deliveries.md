@@ -255,6 +255,34 @@ brings `tests.test_own_deliveries`, so a module added without its entry fails in
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.
 
+`tests.test_run_delivery` lists the files it needs, in its entry's `files`. In a delivery
+with an integration step the queue, and a lane's `check`, run it with those files and no
+others, so its pass stands when the base moves by a file it doesn't list. It is the one
+check with a list here: a list has to be kept current, and that pays only for a slow
+check. It names whole folders where the check reads most of one, such as `skills/**`,
+and single files elsewhere. What `prepare` reads is in it too, since that runs with the
+same files.
+
+A test that comes to need another file fails until the list has it. The run's output
+usually shows a missing file or an import error, and its last lines, like the stop's own,
+begin `tests.test_run_delivery ran with only the files it lists`. When the output names a
+file the commit holds, they add `Its output names <path>, which its list leaves out.` To
+extend the list:
+
+- Add the path to the entry's `files` on the delivery's base, since the queue reads the
+  binding there, then hand the candidate off again. A lane's own `check` reads the
+  binding at its head, so the lane can prove the change first.
+- Keep the list sorted. Name the exact path, or the folder with `/**` once the check
+  reads most of it. Never list `**`, `docs/**` or `.agents/deliveries/**`: those move
+  with almost every merge, and the pass would never stand.
+- A pattern may name a file before the change that adds it lands. `tests.test_own_deliveries`
+  prints each pattern that matches no tracked file, and doesn't fail for it.
+
+A list can fall short without a failure: a test that looks at every file in a folder
+passes on those listed. So the entry is marked `inFullHealth`, which says the full suite
+runs it too, and that suite's run in a whole checkout at the integration head has to pass
+before the change request into the default branch.
+
 A lane's gates are in `.agents/run-delivery.json`: corpus validation and the
 provenance check, both of which run on a fresh clone's standard library. The lane
 brief still bars a full suite in a lane.

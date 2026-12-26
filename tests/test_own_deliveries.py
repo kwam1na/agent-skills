@@ -69,6 +69,12 @@ READERS = ("hosted.install", "tests.test_compound_learning_corpus", "tests.test_
            "tests.test_declared_mechanics_corpus", "tests.test_delivery_views_adopter", "tests.test_journal_shape",
            "tests.test_needs_kinds_docs", "tests.test_own_deliveries", "tests.test_own_deliveries",
            "tests.test_run_delivery_tool_commits")
+# The catalogue checks that list the files they need, and so run with only those in a delivery with an integration step.
+LISTED_CHECKS = ("tests.test_run_delivery",)
+# Files that moved the base under a finished run of tests.test_run_delivery, by whether that run could have stood.
+MOVES_IT_NEVER_READ = (".agents/deliveries/V26-4285.json", "tests/test_workflow_observation.py")
+MOVES_IT_READS = ("scripts/run-tests.py", "tests/test_run_delivery.py")
+QUEUE = ".agent-skills/current/skills/orchestrate-work/scripts/merge_queue.py"
 STATE_TOOL = ".agent-skills/current/skills/orchestrate-work/scripts/delivery_state.py"
 PUBLISHER = ".agent-skills/current/skills/run-delivery/scripts/tracker_publisher.py"
 
@@ -87,6 +93,7 @@ def _generation_module(name: str, path: str):
     try:
         spec = importlib.util.spec_from_file_location(name, ROOT / path)
         module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # a dataclass looks its own module up while it is made
         spec.loader.exec_module(module)
     finally:
         sys.dont_write_bytecode = previous
@@ -125,6 +132,17 @@ def _files_named(source: str) -> set[str]:
             found = getattr(ROOT / joined(owner), node.func.attr)(joined(node.args[0]))
             named.update(path.relative_to(ROOT).as_posix() for path in found if path.is_file())
     return named
+
+
+def _listed(binding: dict) -> dict[str, dict]:
+    """The catalogue entries that list their files, by id."""
+    return {entry["id"]: entry for entry in binding["selection"]["catalogue"] if "files" in entry}
+
+
+def _unmatched(binding: dict, tracked: list[str], matches) -> list[str]:
+    """Each listed pattern that matches no tracked file, said with its check."""
+    return [f"{name} lists {pattern}, which matches no tracked file" for name, entry in _listed(binding).items()
+            for pattern in entry["files"] if not any(matches(path, [pattern]) for path in tracked)]
 
 
 def _section(heading: str, following: str) -> str:
@@ -994,6 +1012,85 @@ class FullHealthRerunMember(unittest.TestCase):
         self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
         self.assertRegex(passed.stdout + passed.stderr, member["ranPattern"])
         self.assertNotEqual(rerun(named).returncode, 0)
+
+
+class ListedChecks(unittest.TestCase):
+    """The checks that list their files, held to what the list is for: each file it needs, and no more that moves."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        cls.queue = _generation_module("own_merge_queue", QUEUE)
+        cls.tracked = _git(ROOT, "ls-files", "-z").split("\0")[:-1]
+
+    def test_the_slowest_check_lists_its_files_and_runs_in_full_health(self) -> None:
+        listed = _listed(self.binding)
+        self.assertEqual(tuple(sorted(listed)), LISTED_CHECKS)
+        self.assertEqual([name for name, entry in listed.items() if entry.get("inFullHealth") is not True], [])
+        for name, entry in listed.items():
+            self.assertEqual(entry["files"], sorted(set(entry["files"])), f"{name}'s list is sorted, each pattern once")
+        self.assertEqual(self.queue.binding_errors(self.binding), [])
+
+    def test_a_base_move_reruns_the_slowest_check_only_when_it_touches_what_the_check_reads(self) -> None:
+        files = _listed(self.binding)["tests.test_run_delivery"]["files"]
+        moved = lambda paths: [path for path in paths if self.queue.matches_any(path, files)]
+        self.assertEqual(moved(MOVES_IT_NEVER_READ), [])
+        self.assertEqual(moved(MOVES_IT_READS), list(MOVES_IT_READS))
+        # Nor does another delivery's setup, plan or review, or a test module it doesn't import.
+        self.assertEqual(moved([".agents/deliveries/V26-9999.json", "docs/plans/another/plan.md",
+                                "docs/plans/another/plan.lane-brief.md", "tests/test_brand_new.py", "docs/own-deliveries.md",
+                                "hosted/delivery-viewer/src/index.ts"]), [])
+
+    def test_a_listed_pattern_that_matches_no_file_is_printed_and_fails_nothing(self) -> None:
+        # A list may name a file before the change that adds it lands, so this only says so, for whoever reads the run.
+        for words in _unmatched(self.binding, self.tracked, self.queue.matches_any):
+            print(words, file=sys.stderr)
+        planted = {"selection": {"catalogue": [{"id": "a", "files": ["README.md", "no/such/**", "docs/*.md"]}, {"id": "b"}]}}
+        self.assertEqual(_unmatched(planted, self.tracked, self.queue.matches_any),
+                         ["a lists no/such/**, which matches no tracked file"])
+
+    def test_a_file_taken_out_of_the_list_fails_the_check_and_the_failure_names_it(self) -> None:
+        # The committed list, on one quick test of the module, prepared by this environment rather than one of its own.
+        needed = ".agents/run-delivery.json"
+        case = ("tests.test_run_delivery.RunDeliveryPlanFormatTests."
+                "test_this_repositorys_binding_reaches_the_registries_its_solution_note_lists")
+        with tempfile.TemporaryDirectory() as temporary:
+            clone = Path(os.path.realpath(temporary)) / "clone"
+            _git(ROOT, "clone", "-q", "--no-hardlinks", str(ROOT), str(clone))
+            said = {}
+            for name in ("whole list", "one short"):
+                binding = json.loads(json.dumps(self.binding))
+                binding.update(prepare=[])
+                entry = _listed(binding)["tests.test_run_delivery"]
+                entry["argv"] = [sys.executable, "-B", "-m", "unittest", case]
+                for member in ("report", "namedTests"):
+                    entry.pop(member, None)
+                if name == "one short":
+                    entry["files"].remove(needed)
+                (clone / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n", encoding="utf-8")
+                _git(clone, "commit", "-qam", name)
+                done = subprocess.run([sys.executable, "-B", str(ROOT / QUEUE), "--repo", str(clone), "--remote", "origin",
+                                       "--base", binding["base"]["ref"], "run-checks", "--head", "HEAD", "--checks",
+                                       "tests.test_run_delivery", "--sealed", "--now", "--why", "a test of one quick case"],
+                                      cwd=clone, capture_output=True, text=True, timeout=300)
+                self.assertTrue(done.stdout.strip(), done.stderr)
+                said[name] = (json.loads(done.stdout), done.stderr)
+        records, words = said["whole list"]
+        self.assertEqual([(record["result"], record["sealed"]) for record in records], [("passed", True)], words)
+        records, words = said["one short"]
+        self.assertEqual([(record["result"], record["sealed"]) for record in records], [("failed", True)], words)
+        self.assertIn("tests.test_run_delivery ran with only the files it lists", words)
+        self.assertRegex(words, rf"Its output names [^.]*{needed.replace('.', '[.]')}[^.]*, which its list leaves out")
+
+    def test_the_docs_say_how_to_extend_a_list_and_what_a_missing_file_looks_like(self) -> None:
+        section = _section("Checks", "Later deliveries")
+        for phrase in ("`tests.test_run_delivery` lists the files it needs",
+                       "`tests.test_run_delivery ran with only the files it lists`",
+                       "`Its output names <path>, which its list leaves out.`",
+                       "Add the path to the entry's `files` on the delivery's base",
+                       "marked `inFullHealth`"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
 
 
 class LeadSuite(unittest.TestCase):
