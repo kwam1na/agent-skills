@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -140,10 +142,12 @@ def _listed(binding: dict) -> dict[str, dict]:
     return {entry["id"]: entry for entry in binding["selection"]["catalogue"] if "files" in entry}
 
 
-def _unmatched(binding: dict, tracked: list[str], matches) -> list[str]:
-    """Each listed pattern that matches no tracked file, said with its check."""
-    return [f"{name} lists {pattern}, which matches no tracked file" for name, entry in _listed(binding).items()
-            for pattern in entry["files"] if not any(matches(path, [pattern]) for path in tracked)]
+def _print_unmatched(binding: dict, tracked: list[str], matches, stream) -> None:
+    """Print each listed pattern that matches no tracked file, with its check."""
+    for name, entry in _listed(binding).items():
+        for pattern in entry["files"]:
+            if not any(matches(path, [pattern]) for path in tracked):
+                print(f"{name} lists {pattern}, which matches no tracked file", file=stream)
 
 
 def _section(heading: str, following: str) -> str:
@@ -1049,15 +1053,23 @@ class ListedChecks(unittest.TestCase):
         # Nor does another delivery's setup, plan or review, or a test module it doesn't import.
         self.assertEqual(moved([".agents/deliveries/V26-9999.json", "docs/plans/another/plan.md",
                                 "docs/plans/another/plan.lane-brief.md", "tests/test_brand_new.py", "docs/own-deliveries.md",
+                                "docs/solutions/another/note.md", "scripts/release_channel.py",
                                 "hosted/delivery-viewer/src/index.ts"]), [])
 
-    def test_a_listed_pattern_that_matches_no_file_is_printed_and_fails_nothing(self) -> None:
-        # A list may name a file before the change that adds it lands, so this only says so, for whoever reads the run.
-        for words in _unmatched(self.binding, self.tracked, self.queue.matches_any):
-            print(words, file=sys.stderr)
-        planted = {"selection": {"catalogue": [{"id": "a", "files": ["README.md", "no/such/**", "docs/*.md"]}, {"id": "b"}]}}
-        self.assertEqual(_unmatched(planted, self.tracked, self.queue.matches_any),
-                         ["a lists no/such/**, which matches no tracked file"])
+    def test_a_listed_pattern_that_matches_no_file_is_printed(self) -> None:
+        # A list may name a file before the change that adds it lands, so this only says so, for whoever runs it.
+        _print_unmatched(self.binding, self.tracked, self.queue.matches_any, sys.stderr)
+
+    def test_a_pattern_that_matches_no_file_yet_prints_one_line_and_fails_nothing(self) -> None:
+        # The test above, run on the committed list with one more pattern in it.
+        case = type(self)("test_a_listed_pattern_that_matches_no_file_is_printed")
+        case.binding = json.loads(json.dumps(self.binding))
+        _listed(case.binding)["tests.test_run_delivery"]["files"].append("no/such/**")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            case.debug()  # raises what the test would fail with
+        lines = said.getvalue().splitlines()
+        self.assertIn("tests.test_run_delivery lists no/such/**, which matches no tracked file", lines)
+        self.assertEqual([line for line in lines if " lists skills/**," in line], [], "a pattern that matches is not said")
 
     def test_a_file_taken_out_of_the_list_fails_the_check_and_the_failure_names_it(self) -> None:
         # The committed list, on one quick test of the module, prepared by this environment rather than one of its own.
@@ -1098,6 +1110,7 @@ class ListedChecks(unittest.TestCase):
                        "`tests.test_run_delivery ran with only the files it lists`",
                        "`Its output names <path>, which its list leaves out.`",
                        "Add the path to the entry's `files` on the delivery's base",
+                       "`.venv/bin/python -B -m unittest tests.test_own_deliveries.ListedChecks` prints",
                        "marked `inFullHealth`"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, section)

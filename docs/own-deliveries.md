@@ -275,8 +275,11 @@ extend the list:
 - Keep the list sorted. Name the exact path, or the folder with `/**` once the check
   reads most of it. Never list `**`, `docs/**` or `.agents/deliveries/**`: those move
   with almost every merge, and the pass would never stand.
-- A pattern may name a file before the change that adds it lands. `tests.test_own_deliveries`
-  prints each pattern that matches no tracked file, and doesn't fail for it.
+- A pattern may name a file before the change that adds it lands, so one that matches no
+  tracked file fails nothing. After an edit,
+  `.venv/bin/python -B -m unittest tests.test_own_deliveries.ListedChecks` prints each
+  such pattern, which shows a mistyped or stale path. Run it directly: the catalogue
+  check runs the same test, but `scripts/run-tests.py` shows no output of a test that passed.
 
 A list can fall short without a failure: a test that looks at every file in a folder
 passes on those listed. So the entry is marked `inFullHealth`, which says the full suite
