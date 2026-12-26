@@ -25783,9 +25783,10 @@ class IntegrationStepTests(unittest.TestCase):
             with self.subTest(why):
                 self.suites(fx, around[0], run, *around[1:])
                 self.assertEqual(sorted(self.owed(fx)["owed"]), still)
-        # A run stopped at its limit says so, since what it names is only what it had reached.
+        # A run stopped at its limit says so, since what it names is only what it had reached. The limit also holds each
+        # prepare step, so it leaves a busy machine room for one.
         bound = fx.main / ".agents/orchestration.json"
-        bound.write_text(json.dumps({**json.loads(bound.read_text()), "fullHealthTimeoutSeconds": 1}))
+        bound.write_text(json.dumps({**json.loads(bound.read_text()), "fullHealthTimeoutSeconds": 5}))
         code, out = self.suite(fx, "wait")
         self.assertEqual(code, 1, out)
         self.assertEqual((self.lines(fx)[-1]["result"], self.lines(fx)[-1]["timedOut"]), ("failed", True))
