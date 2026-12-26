@@ -10894,6 +10894,108 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual({k: last.get(k) for k in ("kind", "criteria", "by", "before", "after")},
                          {"kind": "changed", "criteria": ["two-scrolls"], "by": "unrecorded", "before": "Thing two scrolls", "after": None})
 
+    PLAN_DECISIONS = ("\n## Decisions\n\n1. **What counts as code.** An import.\n2. **The halving**, at least.\n   - Or you accept it.\n"
+                      "4. **The replay.** Ten stories.\n\n## Sensors\n\nThe suite runs\non the **budget** machine:\n\n- once.\n\n"
+                      "### Deep\n\nMore.\n\n## Approval handoffs\n\nDecision 1 is settled.\n\n1. You accept the number, as\n"
+                      "   Decision 2 has it, or decision 12.\n")
+
+    def decided(self) -> tuple[Fixture, Path]:
+        """A delivery whose plan holds decisions, initialized, and the plan's path."""
+        fx = self.fixture()
+        plan_delivery(fx)
+        plan = fx.main / "docs/plan.md"
+        plan.write_text(re.sub(r"## Decisions\n.*?(?=## Stories)", "", plan.read_text(), flags=re.S) + self.PLAN_DECISIONS)
+        commit(fx.main, "FX-1: the plan's decisions")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return fx, plan
+
+    def config(self, fx: Fixture) -> types.SimpleNamespace:
+        """What reading the plan's decisions takes of a delivery's settings."""
+        return types.SimpleNamespace(root=fx.main, plan=Path("docs/plan.md"), state=fx.tmp / "record")
+
+    def test_the_plan_carries_its_decisions_what_the_approved_one_said_and_each_call_on_them(self) -> None:
+        fx, plan = self.decided()
+        code_, halving, replay = ({"n": 1, "head": "What counts as code.", "body": ["An import."]},
+                                  {"n": 2, "head": "The halving.", "body": ["At least.", {"items": ["Or you accept it."]}], "kept": True},
+                                  {"n": 4, "head": "The replay.", "body": ["Ten stories."]})
+        self.assertEqual(self.plan(fx)["decisions"], [code_, halving, replay])
+        self.assertFalse({"superseded", "wordsFrom"} & set(self.plan(fx)))
+        # Each refusal names what the plan does have, and writes nothing.
+        before = self.written(fx)
+        said = ("lead-decide", "--text", "Accepted at 38.", "--why", "It drops tests.")
+        for extra, words in ((("--decides", "2", "--decides", "3"), "docs/plan.md has no decision 3, so nothing was recorded; it numbers 1, 2, 4"),
+                             (("--outcome", "changed"), "so it needs --decides; nothing was recorded")):
+            code, out = fx.flow(*said, *extra, cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(words, " ".join(out.split()))
+            self.assertEqual(self.written(fx), before)
+        # A later edit to the plan takes back neither what it said nor what it kept, and a call rebuilds the chapter at once.
+        plan.write_text(plan.read_text().replace("Ten stories.", "Nine.").replace("The suite runs\n", "It runs\n")
+                        .replace("Decision 2 has it", "agreed") + "2. Decision 4 too.\n")
+        plan.write_text(plan.read_text().replace("\n## Sensors", "5. **Added.** Since.\n\n## Sensors"))
+        code, out = fx.flow(*said, "--decides", "2", "--decides", "2", "--outcome", "not-met", "--by", "lead", "--supersedes", "Sensors",
+                            "--supersedes", "Approval handoffs", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan: changed decisions, superseded", out)
+        entry = [e for e in self.record(fx)["journal"] if e["kind"] == "decision.recorded"][-1]
+        self.assertEqual(entry["data"], {"text": "Accepted at 38.", "why": "It drops tests.", "supersedes": ["Sensors", "Approval handoffs"],
+                                         "decides": [2], "outcome": "not-met", "by": "lead"})
+        built = self.plan(fx)
+        self.assertEqual(built["decisions"], [code_, halving, {"n": 4, "head": "The replay.", "body": ["Nine."], "kept": True, "said": ["Ten stories."]},
+                                              {"n": 5, "head": "Added.", "body": ["Since."], "said": []}])
+        self.assertEqual(built["superseded"], [
+            {"heading": "Sensors", "text": "The suite runs on the budget machine: once."},
+            {"heading": "Approval handoffs", "text": "Decision 1 is settled. You accept the number, as Decision 2 has it, or decision 12.",
+             "decisions": [2, 4, 12]}])
+        self.assertNotIn("wordsFrom", built)
+
+    def test_a_plan_git_cannot_give_as_approved_says_it_goes_by_its_current_words(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        fx, plan = self.decided()
+        c = self.config(fx)
+        started = next(e for e in self.record(fx)["journal"] if e["kind"] == "record.started")
+        self.assertEqual(tool.approved_plan(c, [started]), plan.read_text())
+        # A commit this machine lacks, one without the plan, and a record that names none.
+        empty = sh("git", "hash-object", "-t", "tree", "-w", "/dev/null", cwd=fx.main).stdout.strip()
+        first = sh("git", "commit-tree", empty, "-m", "no plan", cwd=fx.main).stdout.strip()
+        for base in ({"ref": "x", "head": "0" * 40}, {"ref": "x", "head": first}, {"ref": "x"}, None):
+            with self.subTest(base=base), mock.patch.object(tool, "read_journal_quietly", return_value=[{**started, "data": {"base": base}}]):
+                built = tool.plan_decided(c)
+                self.assertEqual((built["wordsFrom"], [d["n"] for d in built["decisions"] if d.get("kept")]), ("current", [2]))
+        # A plan with none of these parts carries none of these members.
+        plan.write_text("# A plan\n")
+        self.assertEqual(tool.plan_decided(c), {})
+
+    def test_a_failed_rebuild_leaves_the_call_recorded_once_and_a_seat_without_delivery_builds_nothing(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        fx, _ = self.decided()
+        c = self.config(fx)
+        args = types.SimpleNamespace(text="T", why="W", because=None, subject=None, decides=[1], by="operator")
+        journaled = []
+        done = types.SimpleNamespace(stdout='{"entry": {"id": 9}}')
+        with mock.patch.object(tool, "cfg", return_value=c), \
+                mock.patch.object(tool, "state_tool", lambda *argv, **_: journaled.append(argv) or done), \
+                mock.patch.object(tool, "rebuild_plan", side_effect=tool.Stop("the lock is held")) as rebuild, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            tool.lead_decide(args)
+            self.assertEqual(rebuild.call_count, 1)
+            seat = (types.SimpleNamespace(holds=lambda *_: False), [], "s-1")
+            with mock.patch.object(tool, "shared_seat", return_value=seat):
+                self.assertEqual(tool.chapter_rebuilt(c), "plan: the delivery holder's next pass rebuilds it")
+            self.assertEqual(rebuild.call_count, 1)
+        self.assertEqual([json.loads(argv[argv.index("--data") + 1]) for argv in journaled], [{"text": "T", "why": "W", "decides": [1], "by": "operator"}])
+        self.assertIn("plan: not rebuilt (the lock is held). The decision is recorded, so don't record it again: the supervisor's "
+                      "next pass rebuilds the plan", said.getvalue())
+
+    def test_decisions_are_numbered_as_their_list_numbers_them_or_by_their_place(self) -> None:
+        tool = fresh_tool("run_delivery_for_plan_decisions")
+        for body, numbers in (("3. **C.** c\n1. **A.** a\n", [3, 1]), ("1. **A.** a\n1. **B.** b\n", [1, 2]),
+                              ("- **A.** a\n- **B.** b\n", [1, 2]), ("1. **A.** a\n- **B.** b\n", [1, 2]), ("None yet.\n", [])):
+            with self.subTest(body=body):
+                self.assertEqual(list(tool.numbered_decisions("## Decisions\n\n" + body)), numbers)
+
     def test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild(self) -> None:
         fx = self.fixture()
         plan_delivery(fx)
@@ -24036,7 +24138,9 @@ class FactReaderTests(unittest.TestCase):
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
         for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY] "
-                       "[--supersedes HEADING]...` |",
+                       "[--supersedes HEADING]... [--decides N]... [--outcome settled\\|changed\\|not-met\\|widened] "
+                       "[--by lead\\|operator]` |",
+                       "It refuses, journalling nothing, a number the plan doesn't have and an `--outcome` with no `--decides`.",
                        "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
                        "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",

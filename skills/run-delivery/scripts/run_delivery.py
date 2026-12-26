@@ -10341,8 +10341,9 @@ def posture_said(posture: dict) -> dict:
 
 # -- the plan chapter's producer -------------------------------------------------------------------
 # plan.json, the delivery-views input `delivery-plan/1`, is a pure function of the delivery file at the base, the
-# append-only plan-changes.jsonl beside the lead's flow logs, the app-check and video flow logs, the acceptance log and
-# the full-health log. Only lead-side commands and the reconcile sweep rebuild it, under one lock; lanes only append their flow logs,
+# append-only plan-changes.jsonl beside the lead's flow logs, the app-check and video flow logs, the acceptance log,
+# the full-health log, the plan's text, as it stands and at the commit the record started from, and the headings the
+# journal's decisions supersede. Only lead-side commands and the reconcile sweep rebuild it, under one lock; lanes only append their flow logs,
 # and the file is never read back as a source.
 
 PLAN_FILE = "plan.json"
@@ -10747,6 +10748,7 @@ def build_plan(c, log: list[dict]) -> dict:
     for key in ("approvals", "outOfScope"):
         if key in c.raw:
             plan[key] = c.raw[key]
+    plan.update(plan_decided(c))
     if review:
         plan["planReview"] = review
     skip = full_health_skip(c)
@@ -16151,6 +16153,11 @@ def plan_decisions(body: str) -> list[dict]:
     """Each top-level list item of a plan's decisions section, before its first subheading, as a headed decision:
     `{head, body?}`. Its bold lead is the head, or without one its first sentence. The rest keeps its paragraphs and
     its bulleted lists, as text blocks and `{items}`; each block or bullet is one line of at most 600 characters."""
+    return [decision for decision in map(plan_decision, plan_decision_items(body)) if decision]
+
+
+def plan_decision_items(body: str) -> list[list[str]]:
+    """The lines of each top-level list item of a plan section, before its first subheading, its marker first."""
     decided: list[list[str]] = []
     for line in body.splitlines()[1:]:
         if line.startswith("#"):
@@ -16159,7 +16166,7 @@ def plan_decisions(body: str) -> list[dict]:
             decided.append([line])
         elif decided and (not line.strip() or line[:1] in (" ", "\t")):
             decided[-1].append(line)
-    return [decision for decision in map(plan_decision, decided) if decision]
+    return decided
 
 
 def plan_decision(lines: list[str]) -> dict | None:
@@ -16200,12 +16207,93 @@ def plan_decision(lines: list[str]) -> dict | None:
     said += blocks[1:]
 
     def plain(words: str) -> str:
-        return plan_line(re.sub(r"\*\*(.+?)\*\*", r"\1", words))
+        return plain_words(words)
 
     out: list[str | dict] = []
     for block in said[:PLAN_DECISION_BLOCKS]:
         out.append({"items": [plain(item) for item in block[:PLAN_DECISION_ITEMS]]} if isinstance(block, list) else plain(block))
     return {"head": plain(head), **({"body": out} if out else {})}
+
+
+def numbered_decisions(body: str) -> dict[int, dict]:
+    """The decisions of a plan's decisions section by number: the plan's own, where its list numbers each differently,
+    else each one's place in the list, as a preview shows it."""
+    marks = [re.match(r"^(\d+)[.)]\s", item[0]) for item in plan_decision_items(body)]
+    own = [int(mark.group(1)) for mark in marks if mark]
+    given = own if len(own) == len(marks) == len(set(own)) and 0 not in own else range(1, len(marks) + 1)
+    return {n: decision for n, item in zip(given, plan_decision_items(body)) if (decision := plan_decision(item))}
+
+
+def decisions_section(text: str) -> str:
+    """The plan's `## Decisions` section, however its heading goes on; empty without one."""
+    return next((body for level, name, body in plan_sections(text) if level == 2 and name.startswith("Decisions")), "")
+
+
+def kept_decisions(text: str) -> list[int]:
+    """The decisions a plan keeps for the operator: each number an item under its `## Approval handoffs` names as
+    "decision N", in order."""
+    body = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Approval handoffs"), "")
+    items = " \n".join(" ".join(" ".join(item).split()) for item in plan_decision_items(body))
+    return sorted({int(n) for n in re.findall(r"\bdecision (\d+)\b", items, re.I)})
+
+
+def plain_words(text: str) -> str:
+    """Plan text as one line the plan contract takes: no bold marks and no control characters, at most 600 characters."""
+    return plan_line(re.sub(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]", "", re.sub(r"\*\*(.+?)\*\*", r"\1", text)))
+
+
+def section_words(text: str, heading: str) -> str:
+    """What a plan says under one `## ` or `### ` heading, before its first subheading, as one line of plain words."""
+    body = next((body for level, name, body in plan_sections(text)
+                 if level in (2, 3) and " ".join(name.split()) == heading), "")
+    said = []
+    for line in body.splitlines()[1:]:
+        if line.startswith("#"):
+            break
+        said.append(re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line))
+    return plain_words(" ".join(said))
+
+
+def approved_plan(c, journal: list[dict]) -> str | None:
+    """The plan's text as approved: at the base commit the record says the delivery started from, so every machine that
+    has the commit reads the same words. None when the record names no commit, or git can't give the plan at it."""
+    base = next((entry.get("data") or {} for entry in journal if entry.get("kind") == "record.started"), {}).get("base")
+    head = base.get("head") if isinstance(base, dict) else None
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return None
+    shown = run(["git", "show", f"{head}:{c.plan.as_posix()}"], cwd=c.root, check=False)
+    return shown.stdout if shown.returncode == 0 and shown.stdout.strip() else None
+
+
+def plan_decided(c) -> dict:
+    """The plan's `decisions` as it stands, with what the approved plan said where that differs and `kept` on each it
+    kept for the operator, and `superseded`: what the plan said under each heading a journalled decision supersedes.
+    What it said and kept are read from the plan as approved, so a later edit takes neither back; a decision it kept
+    since then counts too. When git can't give the approved plan, `wordsFrom` says the current words stand in for it."""
+    path = c.root / c.plan
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not text:
+        return {}
+    journal = read_journal_quietly(c.state)
+    approved = approved_plan(c, journal)
+    then = text if approved is None else approved
+    kept = sorted({*kept_decisions(then), *kept_decisions(text)})
+    cap = PREVIEW_CAPS["decisions"][0]
+    before = numbered_decisions(decisions_section(then))
+    decisions = []
+    for n, decision in list(numbered_decisions(decisions_section(text)).items())[:cap]:
+        old = before.get(n)
+        said = {} if old == decision else {"said": [] if old is None else old.get("body") or [old["head"]]}
+        decisions.append({"n": n, **decision, **({"kept": True} if n in kept else {}), **said})
+    headings = dict.fromkeys(heading for entry in journal if entry.get("kind") == "decision.recorded"
+                             for heading in (entry.get("data") or {}).get("supersedes") or [] if len(heading) <= 600)
+    superseded = []
+    for heading in list(headings)[:cap]:
+        said = section_words(then, heading)
+        superseded.append({"heading": heading, **({"text": said} if said else {}),
+                           **({"decisions": kept} if heading == "Approval handoffs" and kept else {})})
+    return {**({"decisions": decisions} if decisions else {}), **({"superseded": superseded} if superseded else {}),
+            **({"wordsFrom": "current"} if approved is None and (decisions or superseded) else {})}
 
 
 def plan_line(text: str) -> str:
@@ -28169,24 +28257,61 @@ def superseded_headings(c, given: list[str]) -> list[str]:
     return list(dict.fromkeys(said))
 
 
+def acted_on(c, given: list[int]) -> list[int]:
+    """The plan decisions a call acts on, each a number the delivery's plan has; refused, naming it, for any other."""
+    path = c.root / c.plan
+    numbers = list(numbered_decisions(decisions_section(path.read_text(encoding="utf-8")))) if path.is_file() else []
+    unknown = [str(n) for n in given if n not in numbers]
+    if unknown:
+        raise Stop(f"{c.plan} has no decision {', '.join(unknown)}, so nothing was recorded; it numbers "
+                   f"{', '.join(map(str, numbers))}" if numbers else
+                   f"{c.plan} has no decisions for --decides to name, so nothing was recorded")
+    return list(dict.fromkeys(given))
+
+
+def chapter_rebuilt(c) -> str:
+    """plan.json rebuilt once a call on the plan is recorded, since the plan chapter reads from it what the plan said. On a
+    shared record only the delivery holder builds it. A failure never undoes the call, and the line says so, since running
+    the command again would record it twice."""
+    found = shared_seat(c)
+    if found is not None and not found[0].holds(found[1], found[2], "delivery"):
+        return "plan: the delivery holder's next pass rebuilds it"
+    try:
+        moved = rebuild_plan(c)
+    except Exception as error:  # noqa: BLE001 (the call is recorded, whatever stops the rebuild)
+        return (f"plan: not rebuilt ({error}). The decision is recorded, so don't record it again: the supervisor's next "
+                f"pass rebuilds the plan")
+    return f"plan: {moved}" if moved else "plan: unchanged"
+
+
 def lead_decide(args) -> None:
-    """Record what the lead decided and why, as decision.recorded, naming the entries it was decided because of."""
+    """Record what the lead decided and why, as decision.recorded, naming the entries it was decided because of, and the
+    plan decisions it acts on, what it did to them and who made it when given."""
     text, why = worded(args.text, "--text"), worded(args.why, "--why")
     carries, into = getattr(args, "carries", None), getattr(args, "into", None)
     supersedes = getattr(args, "supersedes", None)
+    decides, outcome, by = (getattr(args, name, None) for name in ("decides", "outcome", "by"))
+    if outcome and not decides:
+        raise Stop("--outcome says what the call did to the plan decisions --decides names, so it needs --decides; "
+                   "nothing was recorded")
     if supersedes:
         supersedes = superseded_headings(cfg(), supersedes)
-    if carries is not None or into is not None or supersedes:
+    if decides:
+        decides = acted_on(cfg(), decides)
+    if carries is not None or into is not None or supersedes or decides or by:
         if carries is not None or into is not None:
             check_carry(cfg(), args.subject, carries, into)
         data = {"text": text, "why": why, **({"carries": carries, "into": into} if carries is not None else {}),
-                **({"supersedes": supersedes} if supersedes else {})}
+                **({"supersedes": supersedes} if supersedes else {}), **({"decides": decides} if decides else {}),
+                **({"outcome": outcome} if outcome else {}), **({"by": by} if by else {})}
         done = state_tool("journal", "--kind", "decision.recorded", "--data", json.dumps(data), *causes(args.because),
                           *(["--subject", args.subject] if args.subject else []))
     else:
         done = state_tool("journal", "--kind", "decision.recorded", "--text", text, "--why", why, *causes(args.because), *(["--subject", args.subject] if args.subject else []))
     print(f"recorded decision {journal_id(done)}" + (f": {carries} is carried into {into}, and is filed as a follow-up "
                                                      f"only if {into} doesn't merge" if carries else ""))
+    if supersedes or decides:
+        print(chapter_rebuilt(cfg()))
     where = where_it_posts("decision.recorded", args.subject)
     if where:
         print(where)
@@ -31870,6 +31995,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--supersedes", action="append", metavar="HEADING",
                    help="a ## or ### heading of the delivery's plan this decision supersedes, which the plan chapter "
                    "marks; repeat it for each")
+    p.add_argument("--decides", action="append", type=int, metavar="N",
+                   help="the number of a decision of the delivery's plan this call acts on, under which the plan chapter "
+                   "shows it; repeat it for each")
+    p.add_argument("--outcome", choices=("settled", "changed", "not-met", "widened"),
+                   help="with --decides: what the call did to them")
+    p.add_argument("--by", choices=("lead", "operator"), help="who made the call; no one is named when absent")
     p.set_defaults(fn=lead_decide)
     p = command(sub, "lead-finish", help="mark a finish line the record can't prove met, with its evidence")
     p.add_argument("line", help="the finish line's id")
