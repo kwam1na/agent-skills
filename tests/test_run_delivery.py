@@ -25846,6 +25846,10 @@ class IntegrationStepTests(unittest.TestCase):
         # A check the catalogue doesn't mark inFullHealth is never covered by a suite, yet one that names it fails it.
         self.at_integration(fx, {"check": "apart", "at": at(4)})
         for run, still in ((failing("apart.Case.test_a", day=5), True), (failing(day=5), False),
+                           (failing("apart.Case.test_a", "lost.test_a", day=5), True),
+                           ({**failing("apart.Case.test_a", day=5), "timedOut": True}, True),
+                           (failing("apart.Case.test_a", day=5, more=3), True),
+                           (failing("lost.test_a", day=5), False),
                            (failing("apart.Case.test_a", day=3), False)):
             self.suites(fx, run)
             self.assertEqual("apart" in self.owed(fx)["owed"], still, run)

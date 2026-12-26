@@ -27219,29 +27219,28 @@ def sealed_passes(c, doc: dict) -> tuple[dict[str, str], list[str]]:
     return found, unread
 
 
-def suite_failed_checks(entry: dict, catalogue: list[str]) -> set[str] | None:
-    """The catalogue checks a full suite's failures, excused ones included, are in: the check whose report lists one,
-    and each whose id is a dotted prefix of the failure's. None when one can't be placed, or the run doesn't name every
-    failure it had, so any check could hold one."""
+def suite_failed_checks(entry: dict, catalogue: list[str], held: list[str]) -> set[str]:
+    """The catalogue checks a full suite failed, by its failures, excused ones included: the check whose report lists
+    one, and each whose id is a dotted prefix of the failure's. When one can't be placed, or the run doesn't name every
+    failure it had, any check could hold one, so each of `held`, the ones the suite says it holds, failed too."""
     if entry["result"] in ("passed", "over-budget"):
         return set()
-    if entry.get("timedOut"):
-        return None
     listed = [(run.get("check"), run.get("found") or {}) for run in entry.get("failed") or []]
     named = {failure["id"] for _, found in listed for failure in found.get("failures") or []}
     listed += [(None, {"failures": [flake]}) for flake in entry.get("flakes") or [] if flake["id"] not in named]
     failed: set[str] = set()
+    unplaced = bool(entry.get("timedOut")) or not listed
     for check, found in listed:
         if check in catalogue:
             failed.add(check)
             continue
-        ids = check_failures.complete_ids(found.get("failures") or [], found, False)
-        for identifier in ids or [""]:
-            owners = [name for name in catalogue if identifier.startswith(name + ".")]
-            if not owners:
-                return None
+        failures = found.get("failures") or []
+        unplaced |= check_failures.complete_ids(failures, found, False) is None
+        for failure in failures:
+            owners = [name for name in catalogue if failure["id"].startswith(name + ".")]
             failed.update(owners)
-    return failed or None
+            unplaced |= not owners
+    return failed | set(held) if unplaced else failed
 
 
 def whole_runs(commit: str) -> dict:
@@ -27275,9 +27274,9 @@ def whole_runs(commit: str) -> dict:
     for entry in suites:
         if entry.get("tree") != tree or not whole_suite(binding.get("fullHealth"), entry.get("argv")):
             continue
-        failed = suite_failed_checks(entry, list(catalogue))
+        failed = suite_failed_checks(entry, list(catalogue), held)
         for name in sealed:
-            if name in (held if failed is None else failed):
+            if name in failed:
                 runs.append((stamp_seconds(entry["at"]), name, False, suite_run_words(entry)))
             elif name in held and entry["result"] != "failed" and not unread:
                 runs.append((stamp_seconds(entry["at"]), name, True, suite_run_words(entry)))
