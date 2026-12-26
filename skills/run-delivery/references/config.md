@@ -791,7 +791,11 @@ and every lead command repeats it. It keeps the merge queue's `serve` and the li
    `<delivery>.full-health.lock` while it runs, recording its pid, head and start; the pass starts it and passes
    that follow see it running, so the supervisor keeps passing beside it and the run holds the close until it ends.
    A start that finds the lock held runs nothing, a run that outlives its supervisor is adopted by the next one, and
-   `lead-close` or `lead-init --replace` stops it, recording no result. Under the lock, once no result stands at the
+   `lead-close` or `lead-init --replace` stops it, recording no result. A queue give holds the same lock while it
+   hands the queue over, without writing it, so the last run's record stays as it was; it records itself beside it
+   in `<delivery>.full-health.give`. Meanwhile a pass says the queue is being handed over and names no run, a stop
+   signals nothing and refuses at once, naming the give, and a start runs nothing. A give killed mid-way leaves that
+   file, which counts for nothing once its lock is free, and the next run removes it. Under the lock, once no result stands at the
    head, the run claims machine slots (`fullHealth` / `fullHealth`) and records the claim's id in the lock, so a run
    waiting for the machine is the run the passes see; it waits with no cap while the machine is full, and holds the
    claim, not the supervisor, so a supervisor restart neither releases it nor blocks on it. `lead-run --once` waits for the run it

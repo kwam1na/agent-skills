@@ -618,7 +618,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "80c1712307c52f0ec1e134eefe522981e32aee7a46e34f8e3bad589d37e68153"
+          "sha256": "24e310d2dd30c2c79a8e9d7359a3485a80f3973e627ca5a569f352968f461bd0"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -1247,7 +1247,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "0300de1c01d4c895cada68e3e363edad0ab050764b42f62d73dd0212a2d976d5"
+          "sha256": "78c2ea6db7e8d07ca68c79609c3e9ac6b864ede78f501927e1cbb1f4284e2d41"
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
@@ -1327,7 +1327,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "2da5332a6fda4b5ff9e9c18cf1200653561700bbf3217f32e6221f4ec0054a80"
+          "sha256": "82026da0aa440aae9fd3b07fdb5be94449fc79322109fa7c12734d82d5552910"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

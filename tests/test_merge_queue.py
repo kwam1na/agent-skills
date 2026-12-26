@@ -7107,17 +7107,58 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         state_tool.accept_handoff(adopter.state, "feature")
         return head
 
-    def when(self, ready: Callable[[], bool], act: Callable[[], None]) -> threading.Thread:
-        """Run ``act`` beside the queue once ``ready`` holds."""
+    def when(self, ready: Callable[[], bool], act: Callable[[], None], what: str) -> threading.Thread:
+        """Run ``act`` beside the queue once ``ready`` holds. If it never holds within the deadline, ``act`` never
+        runs and the test fails, naming ``what`` it waited for: acting anyway would be acting before its condition."""
+        missed: list[str] = []
+
         def wait() -> None:
             deadline = time.monotonic() + self.DEADLINE
-            while time.monotonic() < deadline and not ready():
+            while not ready():
+                if time.monotonic() >= deadline:
+                    missed.append(f"waited {self.DEADLINE}s for {what}, which never held: it did not act")
+                    return
                 time.sleep(0.05)
             act()
+
+        def held() -> None:
+            if missed:
+                self.fail(missed[0])
         thread = threading.Thread(target=wait)
         thread.start()
-        self.addCleanup(thread.join, self.DEADLINE)
+        # Cleanups run last first: the thread is joined, then what it missed fails the test.
+        self.addCleanup(held)
+        self.addCleanup(thread.join, self.DEADLINE + 5)
         return thread
+
+    def test_a_wait_whose_condition_never_holds_fails_its_test_by_name_and_never_acts(self) -> None:
+        acted: list[str] = []
+        held = threading.Event()
+
+        class Row(type(self)):
+            DEADLINE = 0.3
+
+            def setUp(self) -> None:
+                pass
+
+            def test_never(self) -> None:
+                self.when(lambda: False, lambda: acted.append("never"), "a file that never comes")
+
+            def test_holds(self) -> None:
+                self.when(held.is_set, lambda: acted.append("held"), "the event")
+                held.set()
+
+        results = {}
+        for name in ("test_never", "test_holds"):
+            results[name] = unittest.TestResult()
+            Row(name).run(results[name])
+        # The wait ran in a thread, yet its test is red, naming what it waited for; its action never ran.
+        [(_, failure)] = results["test_never"].failures
+        self.assertIn("waited 0.3s for a file that never comes, which never held: it did not act", failure)
+        self.assertEqual(results["test_never"].errors, [])
+        # A condition that holds acts once and leaves its test green.
+        self.assertTrue(results["test_holds"].wasSuccessful(), results["test_holds"].failures)
+        self.assertEqual(acted, ["held"])
 
     def assertGone(self, pid: int) -> None:
         with self.assertRaises(ProcessLookupError):
@@ -7146,7 +7187,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         started = Path(str(adopter.log) + ".started")
         heads: list[str] = []
         self.when(lambda: started.exists() and self.journal(adopter, "check.failed"),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the slow check to start and unit's failure")
         began = time.monotonic()
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertLess(time.monotonic() - began, self.DEADLINE)
@@ -7169,7 +7210,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         retry = Path(str(adopter.log) + ".retry")
         heads: list[str] = []
-        self.when(retry.exists, lambda: heads.append(self.supersede(adopter)))
+        self.when(retry.exists, lambda: heads.append(self.supersede(adopter)), "the flaky check's retry to record its pid")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertGone(int(retry.read_text()))
         self.assertSuperseded(adopter, document, heads[0], "checks")
@@ -7228,7 +7269,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         heads: list[str] = []
         self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-2"))),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the base retry's pid file")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertSuperseded(adopter, document, heads[0], "base-rerun")
         [retried] = self.journal(adopter, "check.retried")
@@ -7242,7 +7283,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         pids = lambda: [path for path in adopter.log.parent.glob(adopter.log.name + ".pid-*")
                         if not path.name.endswith(".tmp")]
         heads: list[str] = []
-        self.when(lambda: bool(pids()), lambda: heads.append(self.supersede(adopter)))
+        self.when(lambda: bool(pids()), lambda: heads.append(self.supersede(adopter)), "the base re-run's pid file")
         began = time.monotonic()
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertLess(time.monotonic() - began, self.DEADLINE)
@@ -7281,7 +7322,7 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.lanes(adopter)
         heads: list[str] = []
         self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))),
-                  lambda: heads.append(self.supersede(adopter)))
+                  lambda: heads.append(self.supersede(adopter)), "the base re-run's pid file")
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertSuperseded(adopter, document, heads[0], "base-rerun")
         # Each check ran once on the candidate; only `stop` ran on the base.
@@ -7315,7 +7356,8 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                                                 why="it fails on main for the lead too", self_repair=True)
 
                 if name == "while it runs":
-                    self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))), broken)
+                    self.when(lambda: bool(list(adopter.log.parent.glob(adopter.log.name + ".pid-1"))), broken,
+                              "the base re-run's pid file")
                     results = self.run_queue(adopter, "feature")
                 else:
                     results = self.run_queue(adopter, "feature", seams={"before_stop_write": lambda *_: broken()})

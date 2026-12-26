@@ -32,14 +32,17 @@ that, so it counts as already seen.
 Read the journal's last id before starting the listener, and pass it as the starting point, as `lead-wait --after` takes.
 The event is then after that point whichever process gets there first.
 
+Where the default start is what the test is for, don't pass one: wait until the listener has read the journal, by a count
+of its reads, and only then write the event. `tests/test_lead_wait.py` does this for every wait it starts.
+
 ## Why This Works
 
-The order no longer depends on when the listener starts. A late listener finds the event waiting.
+The order no longer depends on when the listener starts: a late one finds the event waiting, or the event waits for it.
 
 ## Prevention
 
 - Make the failure repeatable before fixing it: delay the listener's start, and see the test fail every time.
-- Once a fixture passes the starting point, the default start has no test. Keep one, in order and in one process.
+- Once a fixture passes the starting point, it no longer tests the default start. Keep a test of that.
 
 ## Related Issues
 

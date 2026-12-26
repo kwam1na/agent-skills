@@ -1,0 +1,46 @@
+# Delivery-cost baseline
+
+The idle full suite that epics 2 and 6 measure against, taken under decision 5 of `../steady-tests.md` before any
+other story of the program merged. `timings.json` beside this file is the run's `--timings` output, unchanged but for
+its indentation.
+
+| | |
+| --- | --- |
+| Commit | `66059cfc96126ee6cdd165335c3c7fccd7db27f9`, the head of `integrate/steady-tests`: main at `ca9fdc08` with V26-4425's runner change (#880) and the delivery's setup |
+| Machine | Olorin: macOS 26.5.2 on a 10-core Apple M1 Pro with 32 GB, Python 3.11.18 |
+| Command | `scripts/run-tests.py --workers 4 --budget tests/suite-budget.json --timings ...`, run by `lead-suite` in a detached checkout |
+| Started | 2026-12-25T02:35:37Z, load 2.63 / 3.68 / 4.30, swap used 599 MB |
+| Ended | 2026-12-25T03:42:52Z, load 3.25 / 5.15 / 6.18, swap used 599 MB |
+| Exit | 3: every test passed and the run went over its budget |
+| Wall | 4,021s, 121s over `wallSeconds` 3,900 |
+| Units run alone | 69s of `serialSeconds` 90 |
+| Slowest unit | `tests.test_run_delivery.ApprovedAssignmentTests`, 374s of `unitSeconds` 450 |
+| Unit-seconds | 15,858 over 1,617 units, a floor of about 3,965s at four workers |
+| Tests | 6,307 discovered: 6,305 run, 2 skipped, 0 unreported |
+
+The two skipped tests and their reasons:
+
+- `tests.test_product_launcher.ProductLauncherTests.test_windows_cancellation_stops_real_descendants`: requires real
+  Windows taskkill and process handles.
+- `tests.test_test_environment.CredentialProbe.test_report_the_credentials_held_here`: started only by
+  `CredentialTests`.
+
+Before the run, the lead stopped every process left from earlier deliveries: the supervisors and hosted watchers of
+two integrated epics, a stale second seat, and orphaned test fixtures. What ran beside the suite was this delivery's
+own supervisor, its live view, queue and hosted watcher, three program hubs' hosted watchers, the repository's standing
+live view and the desktop app, together a few percent of one core when idle. The load readings include the suite's own
+four workers.
+
+The heaviest modules, in unit-seconds:
+
+| Module | Unit-seconds |
+| --- | --- |
+| `tests.test_run_delivery` | 3,050 |
+| `tests.test_run_delivery_supervisor` | 2,806 |
+| `tests.test_merge_queue` | 2,399 |
+| `tests.test_run_delivery_pr_review` | 536 |
+| `tests.test_run_delivery_plan_preview` | 380 |
+| `tests.test_run_delivery_tracker` | 376 |
+
+Against the program's decision 1: a 3,000s wall at four workers needs the unit-seconds below about 12,000, a quarter
+less than now, and the 3,300s budget about 13,200. The operator confirms or changes both numbers from this reading.
