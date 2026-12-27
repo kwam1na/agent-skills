@@ -26986,5 +26986,145 @@ class IntegrationStepTests(unittest.TestCase):
                     self.assertIn(f"proposed checks at {merge[:10]}: none for this diff\n{over}", out)
 
 
+# Logs each start of a process that names the state tool, from any process that runs with COUNT_LOG set.
+STATE_STARTS = """import json, os, sys
+log = os.environ.get("COUNT_LOG")
+if log:
+    def hook(event, args):
+        if event == "subprocess.Popen" and any(str(a).endswith("delivery_state.py") for a in (args[1] or [])):
+            with open(log, "a") as out:
+                out.write(json.dumps([str(a) for a in args[1]][-6:]) + "\\n")
+    sys.addaudithook(hook)
+"""
+
+
+class StateCallsInProcessTests(unittest.TestCase):
+    """The state commands the tool runs in its own process answer as a process of their own did, and an acceptance's
+    --note joins its hand-off check."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.release = installed_release()
+
+    def build_handed(self):
+        """A delivery with FX-2 handed off, whose lead-init and hand-off each logged the state-tool processes they
+        started; and the log of each."""
+        from tests.test_run_delivery_supervisor import hand_off, supervised
+
+        fx = Fixture(self.release.generation, self.release.receipt)
+        self.addCleanup(fx.close)
+        supervised(fx)
+        site = fx.tmp / "count-site"
+        site.mkdir()
+        (site / "sitecustomize.py").write_text(STATE_STARTS)
+        fx.env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(site), fx.env.get("PYTHONPATH"))))
+        logs = {name: fx.tmp / f"{name}.starts" for name in ("lead-init", "handoff")}
+        fx.env["COUNT_LOG"] = str(logs["lead-init"])
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        fx.env.pop("COUNT_LOG")
+        hand_off(fx, "FX-2", "lane-1", before=lambda wt, url: fx.env.update(COUNT_LOG=str(logs["handoff"])))
+        fx.env.pop("COUNT_LOG")
+        return fx, logs
+
+    def checked(self, fx) -> dict:
+        from tests.test_run_delivery_supervisor import kinds
+
+        [check] = kinds(fx, "handoff.checked")
+        return check
+
+    def test_an_acceptance_with_a_note_shows_it_in_the_record_the_page_and_the_line_map(self) -> None:
+        import render_state
+        from tests.test_run_delivery_supervisor import record
+
+        fx, logs = kept_fixture(self, self.build_handed)
+        note = "adds 3 tests, 4.2s measured, 0 not measured"
+        logs["lead-accept"] = fx.tmp / "lead-accept.starts"
+        code, out = fx.flow("lead-accept", "FX-2", "--note", f"  adds 3 tests,\n 4.2s measured, 0 not measured ",
+                            cwd=fx.main, env={**fx.env, "COUNT_LOG": str(logs["lead-accept"])})
+        self.assertEqual(code, 0, out)
+        # None of the three starts a state-tool process: the base started 4, 2 and 2.
+        for name, log in logs.items():
+            with self.subTest(command=name):
+                self.assertEqual(log.read_text() if log.exists() else "", "")
+        check = self.checked(fx)
+        self.assertEqual(check["data"]["notes"][-1], note)
+        document = record(fx)
+        story = render_state.render_markdown(render_state.with_story(document, fx.tmp / "story")).splitlines()
+        [at] = [index for index, line in enumerate(story) if "The lead checked the hand-off of FX-2" in line]
+        self.assertIn(f"  - {render_state._markdown_text(note)}", story[at + 1:at + 1 + len(check["data"]["notes"])])
+        page = render_state.render_static_page(document)
+        embedded = json.loads(re.search(r'<script type="application/json" id="delivery-state">(.*?)</script>', page,
+                                        re.S).group(1))
+        [shown] = [entry for entry in embedded["journal"] if entry["kind"] == "handoff.checked"]
+        self.assertEqual(render_state.folded_list(shown)[-1], note)
+        spec = importlib.util.spec_from_file_location("views_render", ROOT / "skills/delivery-views/scripts/render.py")
+        views = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(views)
+        bare = views.views_common.validate_config({"spec": views.views_common.CONFIG_SPEC})
+        drawn = views.line_map_data(document, {}, bare, theme_key="fx", history=None)
+        [folded] = [entry for entry in drawn["document"]["journal"] if entry["kind"] == "handoff.checked"]
+        self.assertEqual(render_state.folded_list(folded)[-1], note)
+
+    def test_an_acceptance_without_a_note_reads_as_before_and_a_note_with_nothing_to_join_is_refused(self) -> None:
+        fx, _ = kept_fixture(self, self.build_handed)
+        before = (fx.tmp / "record/journal.jsonl").read_bytes()
+        for argv, said in ((("FX-2", "--note", " \n "), "--note gives the line the lead adds"),
+                           (("--requeue", "FX-2", "--note", "a note"), "--note goes with an acceptance")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-accept", *argv, cwd=fx.main)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertEqual((fx.tmp / "record/journal.jsonl").read_bytes(), before)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.checked(fx)["data"]["notes"],
+                         ["review evidence captured at that head",
+                          "marked https://forge.test/pr/1 ready under the delivery's readyPullRequests grant"])
+
+    def test_a_refusal_a_stale_version_and_a_held_lock_read_as_a_process_of_its_own_did(self) -> None:
+        from tests.test_run_delivery_supervisor import record
+
+        fx, _ = kept_fixture(self, self.build_handed)
+        process = {**fx.env, "RUN_DELIVERY_STATE_CALLS": "process"}
+        version = record(fx)["state"]["version"]
+        finished = ("journal", "--kind", "finish.met", "--subject", "acs",
+                    "--data", json.dumps({"finish": "acs", "evidence": "the fixture", "by": "lead"}),
+                    "--element", "finish[id=acs]", "--patch", json.dumps({"met": True}))
+        refused = {"an unknown kind": ("journal", "--kind", "no.such.kind", "--data", "{}"),
+                   "arguments the tool's parser refuses": ("handoff", "--no-such-flag"),
+                   "a stale version": (*finished, "--version", str(version - 1))}
+        for name, args in refused.items():
+            with self.subTest(refused=name):
+                said = []
+                for env in (process, fx.env):
+                    with self.assertRaises(Stopped) as stopped:
+                        call(fx.tool, "state_tool", *args, cwd=fx.main, env=env, delivery="FX-1")
+                    said.append(str(stopped.exception))
+                self.assertEqual(said[1], said[0])
+                self.assertEqual(record(fx)["state"]["version"], version)
+        # A held state lock is waited for in this process as by a child, and the write lands once it is released.
+        for env in (process, fx.env):
+            with self.subTest(process=env is process):
+                descriptor = os.open(fx.tmp / "record/state.lock", os.O_RDWR | os.O_CREAT, 0o600)
+                self.addCleanup(os.close, descriptor)
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                written_while_held = []
+
+                def release() -> None:  # what the journal held while the lock was, then the lock let go
+                    written_while_held.append((fx.tmp / "record/journal.jsonl").read_text().count('"held"'))
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                releaser = threading.Timer(2.5, release)
+                releaser.start()
+                self.addCleanup(releaser.cancel)
+                done = call(fx.tool, "state_tool", "journal", "--kind", "decision.recorded", "--text", "held",
+                            "--why", "the lock", cwd=fx.main, env=env, delivery="FX-1")
+                releaser.join()
+                self.assertEqual(done["returncode"], 0, done)
+                self.assertEqual(json.loads(done["stdout"])["entry"]["kind"], "decision.recorded")
+                # Nothing was written while it was held: only the first pass's line is there on the second.
+                self.assertEqual(written_while_held, [0 if env is process else 1])
+
+
 if __name__ == "__main__":
     unittest.main()
