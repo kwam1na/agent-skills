@@ -966,6 +966,84 @@
       "assertion": "tracker = {**conf['tracker'], **backend.adapter(), 'transitions': {'start': ['Start work']} if transitions is None else transitions}",
       "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
       "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "commit(fx.main, 'FX-1: approvals')",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "commit(fx.main, \"FX-1: the record inside the lead's checkout\")",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "path = setup_delivery(fx)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
     }
   ]
 }
