@@ -20,7 +20,8 @@ import unittest
 from pathlib import Path
 
 from tests.test_run_delivery import (
-    CONTEXT_TODO, POSIX_ONLY, Fixture, bytecode_under, commit, installed_release, setup_delivery, sh, write_results,
+    CONTEXT_TODO, POSIX_ONLY, Fixture, bytecode_under, commit, installed_release, kept_fixture, setup_delivery, sh,
+    write_results,
 )
 
 
@@ -122,8 +123,19 @@ class PrReviewCase(unittest.TestCase):
         self.assertEqual(bytecode_under(self.generation), [], "the case left bytecode in the installed generation")
 
     def setUp(self) -> None:
-        fx = self.fx = Fixture(self.generation, self.receipt)
+        """The story ready to hand off, built once for the class and put back for each case: see `kept_fixture`."""
+        self.fx, self.wt, self.head, self.review = kept_fixture(self, self.build_ready)
+        fx = self.fx
+        self.forge_script = fx.tmp / "pr_forge.py"
+        self.reviews = fx.tmp / "reviews.json"
+        self.script = fx.tmp / "forge-script.json"
+        self.calls = fx.tmp / "forge-calls.log"
+        self.clock_file = fx.tmp / "clock.json"
+
+    def build_ready(self):
+        fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
+        self.fx = fx
         m = fx.main
         path = setup_delivery(fx)
         d = json.loads(path.read_text())
@@ -150,16 +162,11 @@ class PrReviewCase(unittest.TestCase):
         body = fx.tmp / "body.md"
         body.write_text("Summary\n")
         self.ok("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
-        self.review = review
-        self.forge_script = fx.tmp / "pr_forge.py"
-        self.forge_script.write_text(PR_FORGE)
-        self.reviews = fx.tmp / "reviews.json"
-        self.script = fx.tmp / "forge-script.json"
-        self.calls = fx.tmp / "forge-calls.log"
-        self.clock_file = fx.tmp / "clock.json"
-        fx.env.update(FAKE_FORGE_REVIEWS=str(self.reviews), FAKE_FORGE_SCRIPT=str(self.script),
-                      FAKE_FORGE_CALLS=str(self.calls), RUN_DELIVERY_CLOCK=str(self.clock_file))
-        self.clock(T0_EPOCH + 60)
+        (fx.tmp / "pr_forge.py").write_text(PR_FORGE)
+        fx.env.update(FAKE_FORGE_REVIEWS=str(fx.tmp / "reviews.json"), FAKE_FORGE_SCRIPT=str(fx.tmp / "forge-script.json"),
+                      FAKE_FORGE_CALLS=str(fx.tmp / "forge-calls.log"), RUN_DELIVERY_CLOCK=str(fx.tmp / "clock.json"))
+        (fx.tmp / "clock.json").write_text(json.dumps({"now": T0_EPOCH + 60, "sleeps": []}))
+        return fx, wt, self.head, review
 
     # -- helpers -------------------------------------------------------------------------------------------------
 
