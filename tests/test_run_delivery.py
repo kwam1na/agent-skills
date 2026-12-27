@@ -11455,6 +11455,17 @@ class RunDeliveryPlanTests(unittest.TestCase):
                   for kind in unit["proofs"]}
         self.assertEqual(set(states.values()), {"done"}, states)
 
+    def test_a_note_on_a_no_change_acceptance_follows_the_line_its_criteria_get(self) -> None:
+        fx, path, wt = self.no_change_lane()
+        code, out = fx.flow("handoff", "FX-2", "--no-change", "--evidence",
+                            "one-loads: test_one_loads passes at the base; one-fails: test_one_fails passes", cwd=wt)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("lead-accept", "FX-2", "--note", "adds no tests\n  of its own", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [check] = [e for e in self.record(fx)["journal"] if e["kind"] == "handoff.checked"]
+        self.assertEqual(check["data"]["notes"], ["its evidence names each of its criteria: one-loads, one-fails",
+                                                  "adds no tests of its own"])
+
     def test_a_base_that_moved_after_the_hand_off_still_settles_it(self) -> None:
         fx, path, wt = self.no_change_lane()
         m = fx.main
@@ -21204,7 +21215,7 @@ class LiveDeliveryOutOfReachTests(unittest.TestCase):
                     "RUN_DELIVERY_DELIVERY": PLANTED_KEY, "DELIVERY_FLOW_DELIVERY": PLANTED_KEY,
                     "RUN_DELIVERY_LOCAL": "1", "DELIVERY_FLOW_LOCAL": "1", "RUN_DELIVERY_SUPERVISOR": "on",
                     "RUN_DELIVERY_LIVE_PORT": "0", "RUN_DELIVERY_CLOCK": str(live / "clock.json"),
-                    "RUN_DELIVERY_HOSTED_FD": PLANTED_MARKER}
+                    "RUN_DELIVERY_HOSTED_FD": PLANTED_MARKER, "RUN_DELIVERY_STATE_CALLS": PLANTED_MARKER}
         (live / "clock.json").write_text(json.dumps({"now": 0, "poll": 0}))  # a clock no case's wait may read
         self.assertEqual(set(settings), set(TOOL_SETTINGS))
         return main, worktree, settings
@@ -27091,6 +27102,19 @@ class StateCallsInProcessTests(unittest.TestCase):
         finished = ("journal", "--kind", "finish.met", "--subject", "acs",
                     "--data", json.dumps({"finish": "acs", "evidence": "the fixture", "by": "lead"}),
                     "--element", "finish[id=acs]", "--patch", json.dumps({"met": True}))
+        starts = iter(range(1000))
+
+        def state_call(env: dict, *args: str):
+            """`state_tool(*args)` in a fresh interpreter, and how many state-tool processes it started: one under
+            RUN_DELIVERY_STATE_CALLS=process, and none without it, so the two arms are what they say."""
+            log = fx.tmp / f"call-{next(starts)}.starts"
+            try:
+                return call(fx.tool, "state_tool", *args, cwd=fx.main, env={**env, "COUNT_LOG": str(log)},
+                            delivery="FX-1")
+            finally:
+                started = len(log.read_text().splitlines()) if log.exists() else 0
+                self.assertEqual(started, 1 if env is process else 0, args)
+
         refused = {"an unknown kind": ("journal", "--kind", "no.such.kind", "--data", "{}"),
                    "arguments the tool's parser refuses": ("handoff", "--no-such-flag"),
                    "a stale version": (*finished, "--version", str(version - 1))}
@@ -27099,10 +27123,24 @@ class StateCallsInProcessTests(unittest.TestCase):
                 said = []
                 for env in (process, fx.env):
                     with self.assertRaises(Stopped) as stopped:
-                        call(fx.tool, "state_tool", *args, cwd=fx.main, env=env, delivery="FX-1")
+                        state_call(env, *args)
                     said.append(str(stopped.exception))
                 self.assertEqual(said[1], said[0])
                 self.assertEqual(record(fx)["state"]["version"], version)
+        # An error the tool doesn't refuse with, here a journal it can't open, ends in the same Stop as a child's crash:
+        # its traceback's last line, the exception and its message.
+        journal = fx.tmp / "record/journal.jsonl"
+        journal.chmod(0o444)
+        try:
+            said = []
+            for env in (process, fx.env):
+                with self.subTest(crashed=env is process), self.assertRaises(Stopped) as stopped:
+                    state_call(env, "journal", "--kind", "decision.recorded", "--text", "unwritable", "--why", "w")
+                said.append(str(stopped.exception).strip().splitlines()[-1])
+            self.assertEqual(said[1], said[0])
+            self.assertTrue(said[0].startswith("PermissionError: "), said)
+        finally:
+            journal.chmod(0o644)
         # A held state lock is waited for in this process as by a child, and the write lands once it is released.
         for env in (process, fx.env):
             with self.subTest(process=env is process):
@@ -27117,8 +27155,7 @@ class StateCallsInProcessTests(unittest.TestCase):
                 releaser = threading.Timer(2.5, release)
                 releaser.start()
                 self.addCleanup(releaser.cancel)
-                done = call(fx.tool, "state_tool", "journal", "--kind", "decision.recorded", "--text", "held",
-                            "--why", "the lock", cwd=fx.main, env=env, delivery="FX-1")
+                done = state_call(env, "journal", "--kind", "decision.recorded", "--text", "held", "--why", "the lock")
                 releaser.join()
                 self.assertEqual(done["returncode"], 0, done)
                 self.assertEqual(json.loads(done["stdout"])["entry"]["kind"], "decision.recorded")
