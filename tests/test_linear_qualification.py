@@ -19,6 +19,7 @@ from unittest import mock
 from agent_skills.catalog import resolve_profile
 from agent_skills.release import RUNTIME_FILES, _path_digest, _release_view, build_release, verify_release
 from corpus_copy import SharedCorpus, copy_corpus
+from lifecycle_support import kept_release
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -496,7 +497,7 @@ class LinearQualificationTests(unittest.TestCase):
     def _run_delivery_for(self, directory: Path) -> tuple[Path, Path]:
         archive, metadata = directory / "run-delivery.zip", directory / "run-delivery.release.json"
         if not archive.exists():
-            build_release(ROOT, archive, metadata, release_id="run-delivery-v1", profile_id="run-delivery")
+            kept_release(self, archive, metadata, release_id="run-delivery-v1", profile_id="run-delivery")
         return archive, metadata
 
     def _build_candidates(self, directory: Path) -> tuple[Path, Path, Path, Path]:
@@ -504,20 +505,9 @@ class LinearQualificationTests(unittest.TestCase):
         core_metadata = directory / "core.release.json"
         linear_archive = directory / "linear.zip"
         linear_metadata = directory / "linear.release.json"
-        build_release(
-            ROOT,
-            core_archive,
-            core_metadata,
-            release_id="core-v1",
-            profile_id="core",
-        )
-        build_release(
-            ROOT,
-            linear_archive,
-            linear_metadata,
-            release_id="linear-v2",
-            profile_id="linear",
-        )
+        # Built once for the class and copied for each case: see `kept_release`.
+        kept_release(self, core_archive, core_metadata, release_id="core-v1", profile_id="core")
+        kept_release(self, linear_archive, linear_metadata, release_id="linear-v2", profile_id="linear")
         return core_archive, core_metadata, linear_archive, linear_metadata
 
     def test_linear_cannot_inherit_qualification_for_different_shared_core(self) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -994,6 +995,59 @@ class ReportShapeTests(LifecycleFixture, unittest.TestCase):
         lifecycle.install(*self.v1, maintainer=True)
         same = lifecycle.diff(*self.v2)
         self.assertEqual(sorted(same), ["added", "changed", "hooks", "removed", "schemaVersion"])
+
+
+class KeptBuildRestoreTests(LifecycleFixture, unittest.TestCase):
+    """The fixture's releases and repository are built once for the class and copied for each case: a case that breaks
+    them, in whatever order the cases run, leaves the next case the ones built."""
+
+    def built(self) -> tuple[str, str, str, str]:
+        """The digests of the case's two releases, its repository's head and its working tree."""
+        return (
+            hashlib.sha256(self.v1[0].read_bytes() + self.v1[1].read_bytes()).hexdigest(),
+            hashlib.sha256(self.v2[0].read_bytes() + self.v2[1].read_bytes()).hexdigest(),
+            run_git(self.repository, "rev-parse", "HEAD"),
+            unrelated_digest(self.repository),
+        )
+
+    def assert_as_built(self) -> None:
+        kept = type(self).__dict__.get("kept_lifecycle_builds")
+        self.assertIsNotNone(kept, "the class keeps its builds")
+        # One folder for the builds, and one build each for the repository and the two releases.
+        self.assertEqual(sorted(name for name in kept if name), sorted([
+            "repository", repr(("release", "core-v1", "core")), repr(("release", "core-v2", "core"))]))
+        first = type(self).__dict__.get("first_built")
+        if first is None:
+            type(self).first_built = self.built()
+            self.addClassCleanup(delattr, type(self), "first_built")
+        else:
+            self.assertEqual(self.built(), first)
+        self.assertEqual(run_git(self.repository, "status", "--porcelain"), "")
+        self.assertEqual(run_git(self.repository, "rev-list", "--count", "HEAD"), "1")
+        verify_release(*self.v1)
+        verify_release(*self.v2)
+
+    def test_a_case_that_breaks_its_releases_leaves_the_next_the_built_ones(self) -> None:
+        self.assert_as_built()
+        forge_provenance_failure(*self.v1)
+        self.v2[0].write_bytes(b"not a release")
+        self.v2[1].unlink()
+        self.assertNotEqual(self.built()[0], type(self).first_built[0])
+
+    def test_a_case_that_changes_its_repository_leaves_the_next_the_built_one(self) -> None:
+        self.assert_as_built()
+        (self.repository / "planted.txt").write_text("planted by a case\n", encoding="utf-8")
+        run_git(self.repository, "add", ".")
+        run_git(self.repository, "commit", "-qm", "planted")
+        (self.repository / "untracked.txt").write_text("left behind\n", encoding="utf-8")
+        Lifecycle(self.repository).install(*self.v1, maintainer=True)
+        self.assertNotEqual(self.built()[2], type(self).first_built[2])
+
+    def test_a_case_that_removes_its_folder_leaves_the_next_the_built_one(self) -> None:
+        self.assert_as_built()
+        shutil.rmtree(self.repository)
+        self.v1[0].unlink()
+        self.assertFalse(self.repository.exists())
 
 
 if __name__ == "__main__":
