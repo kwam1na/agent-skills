@@ -21,11 +21,14 @@ tests' and their helpers'. An assertion is a call to ``self.assert*`` or
 helper that holds one: a function of the same module, or of a ``tests`` module
 it imports from, with one of these in its body or a call to such a helper,
 ``expect()`` among them. Its text is its statement as ``ast.unparse`` writes
-it, after the header of every loop, condition and ``with`` around it, a loop
-over a name bound to a literal in the function carrying the literal's rows. A
-function's assertions are counted by text. One removed or changed, a function
-removed with its assertions included, fails unless the list names it; one only
-added is no difference. A listed target must be a function at the head.
+it, after the header of every loop, condition and ``with`` around it. A loop
+carries the rows of each literal what it runs over names: one the function,
+its class (as ``self.``, ``cls.`` or the class's name, its bases in the module
+included) or its module binds, as in ``CASES``, ``self.ROWS`` or
+``table.items()``. A function's assertions are counted by text. One removed or
+changed, a function removed with its assertions included, fails unless the list
+names it; one only added is no difference. A listed target must be a function
+at the head, and its module is read wherever it is.
 
 Both print what they found, or that there was nothing, and exit 0 when
 nothing is unlisted, 1 when something is, and 2 on a usage error or a list
@@ -181,12 +184,24 @@ def assertion_nodes(statement: ast.AST, helpers: set[str]) -> int:
     return found
 
 
+def literal_name(node: ast.AST) -> str | None:
+    """The name a literal may be bound to: ``NAME``, or ``self.NAME``, ``cls.NAME`` or ``Class.NAME``."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return f"{node.value.id}.{node.attr}"
+    return None
+
+
 def header(node: ast.stmt, literals: dict[str, str]) -> str | None:
     """The header a loop, condition or ``with`` puts on what it holds."""
     if isinstance(node, (ast.For, ast.AsyncFor)):
         rows = ast.unparse(node.iter)
-        if isinstance(node.iter, ast.Name) and node.iter.id in literals:
-            rows = f"{node.iter.id} = {literals[node.iter.id]}"
+        # Each name in what it runs over that is bound to a literal carries the literal's rows: `CASES`,
+        # `self.CASES`, `cases.items()`.
+        bound = sorted({name for part in ast.walk(node.iter) if (name := literal_name(part)) in literals})
+        if bound:
+            rows += " with " + "; ".join(f"{name} = {literals[name]}" for name in bound)
         return f"for {ast.unparse(node.target)} in {rows}:"
     if isinstance(node, ast.While):
         return f"while {ast.unparse(node.test)}:"
@@ -197,9 +212,24 @@ def header(node: ast.stmt, literals: dict[str, str]) -> str | None:
     return None
 
 
-def function_assertions(function: ast.FunctionDef | ast.AsyncFunctionDef, helpers: set[str]) -> collections.Counter:
-    # Names the function binds to a literal: a loop over one runs over its rows.
+def bound_literals(body: list[ast.stmt]) -> dict[str, str]:
+    """The names a module's or a class's own statements bind to a literal."""
     literals = {}
+    for statement in body:
+        value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+        if isinstance(value, LITERALS):
+            targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    literals[target.id] = ast.unparse(value)
+    return literals
+
+
+def function_assertions(function: ast.FunctionDef | ast.AsyncFunctionDef, helpers: set[str],
+                        outer: dict[str, str] | None = None) -> collections.Counter:
+    # Names bound to a literal, the module's and its class's (``outer``) and then the function's own: a loop over one
+    # runs over its rows.
+    literals = dict(outer or {})
     for node in ast.walk(function):
         if isinstance(node, ast.Assign) and isinstance(node.value, LITERALS):
             for target in node.targets:
@@ -313,18 +343,19 @@ def calls_and_asserts(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple
     return called, asserts
 
 
-def own_helpers(tree: ast.Module) -> set[str]:
-    """The names of a module's functions that hold an assertion, directly or through another such function."""
+def own_helpers(tree: ast.Module, seed: set[str] = frozenset()) -> set[str]:
+    """The names of a module's functions that hold an assertion, directly or through another such function, a helper
+    in ``seed``, those of the modules it imports, included."""
     defined = functions(tree)
     read = {name.rsplit(".", 1)[-1]: [] for name in defined}
     for name, function in defined.items():
         read[name.rsplit(".", 1)[-1]].append(calls_and_asserts(function))
-    helpers = {name for name, found in read.items() if any(asserts for _, asserts in found)}
+    helpers = set(seed) | {name for name, found in read.items() if any(asserts for _, asserts in found)}
     while True:
         more = {name for name, found in read.items()
                 if name not in helpers and any(called & helpers for called, _ in found)}
         if not more:
-            return helpers
+            return helpers - (set(seed) - set(read))
         helpers |= more
 
 
@@ -337,19 +368,61 @@ def assertions_at(sources: dict[str, str], everything: dict[str, str] | None = N
         except SyntaxError:
             return None
     trees = {path: tree for path, source in sources.items() if (tree := parsed(path, source)) is not None}
-    helpers = {path: own_helpers(tree) for path, tree in trees.items()}
-    for tree in list(trees.values()):
-        for module in imported_modules(tree):
-            if module not in helpers and module in (everything or {}):
-                imported = parsed(module, everything[module])
-                helpers[module] = own_helpers(imported) if imported is not None else set()
+    imported = dict(trees)
+    waiting = list(trees.values())
+    while waiting:
+        for module in imported_modules(waiting.pop()):
+            if module not in imported and module in (everything or {}):
+                if (other := parsed(module, everything[module])) is not None:
+                    imported[module] = other
+                    waiting.append(other)
+    helpers: dict[str, set[str]] = {}
+
+    def helpers_of(path: str, seen: frozenset[str] = frozenset()) -> set[str]:
+        """A module's helpers, those of the modules it imports from seeding its own: a wrapper of ``expect()`` is one."""
+        if path in helpers:
+            return helpers[path]
+        tree = imported.get(path)
+        if tree is None or path in seen:
+            return set()
+        seed = set().union(*(helpers_of(module, seen | {path}) for module in imported_modules(tree)))
+        helpers[path] = own_helpers(tree, seed)
+        return helpers[path]
+
     found = {}
     for path, tree in trees.items():
-        known = set(helpers[path])
+        known = set(helpers_of(path))
         for module in imported_modules(tree):
-            known |= helpers.get(module, set())
+            known |= helpers_of(module)
+        module_literals = bound_literals(tree.body)
+        classes = {}
+
+        def visit_classes(body: list[ast.stmt], prefix: str) -> None:
+            for statement in body:
+                if isinstance(statement, ast.ClassDef):
+                    classes[f"{prefix}{statement.name}"] = statement
+                    visit_classes(statement.body, f"{prefix}{statement.name}.")
+
+        visit_classes(tree.body, "")
+
+        def class_literals(qualified: str) -> dict[str, str]:
+            """A class's literals as ``self.``, ``cls.`` and its own name see them, its bases in the module first."""
+            node = classes.get(qualified)
+            if node is None:
+                return {}
+            literals = {}
+            for base in node.bases:
+                if isinstance(base, ast.Name) and base.id in classes and base.id != qualified:
+                    literals.update(class_literals(base.id))
+            for name, value in bound_literals(node.body).items():
+                for owner in ("self", "cls", node.name):
+                    literals[f"{owner}.{name}"] = value
+            return literals
+
         for name, function in functions(tree).items():
-            found[f"{path}::{name}"] = function_assertions(function, known)
+            owner = name.rsplit(".", 1)[0] if "." in name else ""
+            found[f"{path}::{name}"] = function_assertions(function, known,
+                                                           {**module_literals, **class_literals(owner)})
     return found
 
 
@@ -413,6 +486,8 @@ def run_assertions(arguments: argparse.Namespace) -> int:
                            if any(name in source for name in names) or any(f"import {name}" in source or
                                                                            f".{name} import" in source
                                                                            for name in short)}
+    # A listed target's module is read too, so a target in a module the range leaves alone is still found.
+    read |= {entry["to"].split("::", 1)[0] for entry in listed if "to" in entry}
     base = assertions_at({path: source for path, source in every[arguments.base].items() if path in read}, every[arguments.base])
     head = assertions_at({path: source for path, source in every[arguments.head].items() if path in read}, every[arguments.head])
     lost, refused = compare(base, head, listed)

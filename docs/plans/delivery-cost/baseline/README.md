@@ -56,14 +56,24 @@ runs.
 | --- | --- |
 | Commit | `691e93858`, main with epic 2 |
 | Machine | Olorin, as above, Python 3.11.18 |
-| Command | `scripts/run-tests.py --workers 4 --timings ...` |
-| Started, ended, load | not recorded with the run |
+| Command | `.venv/bin/python -B scripts/run-tests.py --workers 4 --budget tests/suite-budget.json --timings ...`, run directly, not by `lead-suite`, in a fresh detached checkout of `691e93858` with a newly bootstrapped `.venv`. The unit timeout was the runner's own 1,800s, with no `--timings-from` |
+| Tree | clean: a fresh detached checkout, with only the untracked `.venv` in it |
+| Started | 2026-12-26T22:13:50Z, from the log file's creation, load 1.90 / 3.24 / 5.42 at 22:13. The higher 5- and 15-minute figures were the tail of epic 2's close-out |
+| Ended | 2026-12-26T23:17:13Z, when the timings file was written; no load reading was taken |
 | Exit | 0 |
 | Wall | 3,799s |
 | Slowest unit | `tests.test_run_delivery.BaseMoveTests`, 218s |
 | Unit-seconds | 14,968 over 1,693 units, a floor of about 3,742s at four workers |
 | Test bodies alone | 13,812 |
 | Tests | 6,669 discovered: 6,667 run, the same 2 skipped, 0 unreported |
+
+Epic 2's supervisor, queue and live view had been stopped at its close, so no delivery ran beside it. What did was
+the desktop app and the lead session, which read files and sent messages and ran no tests. Spotlight was indexing
+the new checkout, at about 13% of one core at the start. The repository's standing live view and the program hubs'
+hosted watchers may have been up; they weren't listed. From about 22:50, the last 25 minutes, a release candidate's
+work ran in other checkouts: its tag push and publish, which builds a release in a fresh environment, its verification
+and product apply, one test module of 52 tests for about 68s, a registry validation and a cut. That may have slowed
+the run's tail a little.
 
 Its file records no commit of its own: the runner writes `commit` and `clean` in each `--timings` file from now on, so
 a later run says which tree it timed and whether that tree had a change.

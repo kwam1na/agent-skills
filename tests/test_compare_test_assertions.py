@@ -115,7 +115,7 @@ class AssertionComparisonTests(unittest.TestCase):
         self.assertNotEqual(head, BASE)
         lost = compared(head)[0]
         self.assertEqual(len(lost), 1, lost)
-        self.assertIn("for (name, value) in cases = (('a', 1), ('b', 2)): | with self.subTest(name): | "
+        self.assertIn("for (name, value) in cases with cases = (('a', 1), ('b', 2)): | with self.subTest(name): | "
                       "self.assertEqual(len(name), value)", lost[0])
 
     def test_a_changed_condition_header_fails(self) -> None:
@@ -143,6 +143,66 @@ class AssertionComparisonTests(unittest.TestCase):
         self.assertNotEqual(head, BASE)
         self.assertEqual(compared(head)[0], [f"{MOVED_TEST}: 1 of self.assertEqual(g(), 3)"])
 
+    def test_a_row_removed_from_a_module_or_class_table_or_a_dict_s_items_fails(self) -> None:
+        tables = textwrap.dedent('''
+            import unittest
+
+            CASES = (("a", 1), ("b", 2))
+
+
+            class Tables(unittest.TestCase):
+                ROWS = (("c", 3), ("d", 4))
+
+                def test_module(self):
+                    for name, value in CASES:
+                        self.assertTrue(name)
+
+                def test_class(self):
+                    for name, value in self.ROWS:
+                        self.assertTrue(name)
+
+                def test_items(self):
+                    table = {"e": 5, "f": 6}
+                    for name, value in table.items():
+                        self.assertTrue(name)
+        ''')
+        for removed, kept, test in (('("b", 2)', '', "test_module"), ('("d", 4)', '', "test_class"),
+                                    ('"f": 6', '', "test_items")):
+            with self.subTest(test):
+                head = tables.replace(f", {removed}", kept)
+                self.assertNotEqual(head, tables)
+                lost = compared(head, base=tables)[0]
+                self.assertEqual(len(lost), 1, lost)
+                self.assertTrue(lost[0].startswith(f"{PATH}::Tables.{test}: 1 of for "), lost)
+
+    def test_a_call_to_a_module_s_own_wrapper_of_an_imported_helper_is_an_assertion(self) -> None:
+        for imported in ("from tests.helpers import expect", "from .helpers import expect"):
+            with self.subTest(imported):
+                base = textwrap.dedent(f'''
+                    import unittest
+                    {imported}
+
+
+                    class Wrapped(unittest.TestCase):
+                        def check(self, value):
+                            expect(value, "x")
+
+                        def test_wrapped(self):
+                            self.check(1)
+                            self.check(2)
+                ''')
+                head = base.replace("        self.check(2)\n", "")
+                self.assertNotEqual(head, base)
+                self.assertEqual(compared(head, base=base)[0], [f"{PATH}::Wrapped.test_wrapped: 1 of self.check(2)"])
+
+    def test_a_listed_count_allows_that_many_and_no_more(self) -> None:
+        head = BASE.replace("        self.assertEqual(f(), 2)\n        self.assertEqual(f(), 2)\n", "        pass\n")
+        self.assertNotEqual(head, BASE)
+        entry = {"function": f"{PATH}::Sample.test_duplicate", "assertion": "self.assertEqual(f(), 2)",
+                 "removed": "the duplicate and its twin"}
+        self.assertEqual(compared(head, [{**entry, "count": 2}]), ([], []))
+        self.assertEqual(compared(head, [entry])[0], [f"{PATH}::Sample.test_duplicate: 1 of self.assertEqual(f(), 2)"])
+
     def test_the_command_compares_two_commits_and_says_when_nothing_was_lost(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -167,6 +227,20 @@ class AssertionComparisonTests(unittest.TestCase):
                                    "HEAD~2"], capture_output=True, text=True, timeout=120)
             self.assertEqual((same.returncode, same.stdout.strip()),
                              (0, "assertions: none removed or changed from HEAD~2 to HEAD but those listed"))
+            # A lost `expect()` is found with its helper's module unchanged, as it usually is.
+            (root / PATH).write_text(BASE.replace('        expect(True, "said")\n', "        pass\n"))
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-am", "expect")
+            expect_lost = run()
+            self.assertEqual((expect_lost.returncode, expect_lost.stdout.splitlines()),
+                             (1, [f"LOST: {PATH}::Sample.test_forms: 1 of expect(True, 'said')"]))
+            # Listed, with its target in a module the range leaves alone, it passes: the target is read.
+            (root / "moved.json").write_text(json.dumps({"schemaVersion": "suite-moved/1", "assertions": [
+                {"function": f"{PATH}::Sample.test_forms", "assertion": "expect(True, 'said')",
+                 "to": "tests/helpers.py::expect"}]}))
+            listed = subprocess.run([sys.executable, "-B", str(SCRIPT), "--root", str(root), "--moved", "moved.json",
+                                     "assertions", "--base", "HEAD~1"], capture_output=True, text=True, timeout=120)
+            self.assertEqual((listed.returncode, listed.stdout.strip()),
+                             (0, "assertions: none removed or changed from HEAD~1 to HEAD but those listed"))
 
 
 class IdCheckTests(unittest.TestCase):
@@ -188,6 +262,10 @@ class IdCheckTests(unittest.TestCase):
         self.assertEqual(compare.check_ids(self.NOW, {"baseline": {"tests.test_a.A.test_old"}}, listed),
                          ([], ["tests.test_a.A.test_old: its target tests.test_a.A.test_nowhere is not in the suite"]))
 
+    def test_a_gone_id_listed_with_its_removed_behaviour_passes(self) -> None:
+        listed = [{"id": "tests.test_a.A.test_old", "removed": "the old wait, no longer made"}]
+        self.assertEqual(compare.check_ids(self.NOW, {"baseline": {"tests.test_a.A.test_old"}}, listed), ([], []))
+
     def test_an_entry_whose_id_is_still_there_is_refused(self) -> None:
         listed = [{"id": "tests.test_a.A.test_kept", "removed": "nothing, it turns out"}]
         self.assertEqual(compare.check_ids(self.NOW, {"baseline": {"tests.test_a.A.test_kept"}}, listed),
@@ -203,6 +281,16 @@ class IdCheckTests(unittest.TestCase):
                     with self.assertRaises(compare.Refused):
                         compare.read_moved(root, Path("moved.json"))
             self.assertEqual(compare.read_moved(root, Path("absent.json")), {"ids": [], "assertions": []})
+            good = {"ids": [{"id": "x", "to": "y"}],
+                    "assertions": [{"function": "f", "assertion": "a", "removed": "why", "count": 2}]}
+            (root / "moved.json").write_text(json.dumps({"schemaVersion": "suite-moved/1", **good}))
+            self.assertEqual(compare.read_moved(root, Path("moved.json")), good)
+            (root / "moved.json").write_text(json.dumps({"schemaVersion": "suite-moved/2", **good}))
+            with self.assertRaises(compare.Refused):
+                compare.read_moved(root, Path("moved.json"))
+            # The list this epic keeps is read as it is checked in.
+            checked_in = compare.read_moved(ROOT, None)
+            self.assertEqual(len(checked_in["ids"]), 15)
 
 
 if __name__ == "__main__":

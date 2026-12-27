@@ -91,6 +91,12 @@ class AddedTestsTests(unittest.TestCase):
         self.assertEqual(added_tests.summary(self.added, self.timings({NEW[1]: 0.25}), self.head),
                          "adds 3 tests: 0.2s measured over 1, 2 not measured")
 
+    def test_an_added_test_the_run_skipped_is_not_measured(self) -> None:
+        timings = self.timings(dict.fromkeys(NEW, 0.5))
+        timings["skippedTests"] = {NEW[0]: "not here"}
+        self.assertEqual(added_tests.summary(self.added, timings, self.head),
+                         "adds 3 tests: 1.0s measured over 2, 1 not measured")
+
     def test_a_file_from_another_commit_measures_nothing(self) -> None:
         timings = self.timings(dict.fromkeys(NEW, 0.5), commit=self.base)
         self.assertEqual(added_tests.summary(self.added, timings, self.head),
