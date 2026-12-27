@@ -1194,6 +1194,42 @@
       "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
       "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
       "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorCloseHoldTests.closable_fixture",
+      "assertion": "return kept_fixture(self, self.build_closable)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorCloseHoldTests.closable_fixture",
+      "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | commit(fx.main, 'FX-1: a binding based elsewhere')",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | self.closable(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
     }
   ]
 }
