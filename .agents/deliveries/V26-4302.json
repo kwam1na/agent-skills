@@ -325,6 +325,10 @@
         {
           "id": "v26-4511-1",
           "text": "In one suite run the release is built and installed once for each distinct source and profile, and every unit that asks for it gets that install, or its own copy where a case writes to it."
+        },
+        {
+          "id": "v26-4511-2",
+          "text": "An edit to any file the release is built from, a same-size edit with its modification time put back included, gives a new build at the next run."
         }
       ],
       "after": [
