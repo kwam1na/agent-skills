@@ -4,12 +4,17 @@
   "plan": "docs/plans/delivery-cost/suite-budget.md",
   "program": "docs/plans/delivery-cost/plan.md",
   "slug": "delivery-cost-suite-budget",
-  "phase": "running",
+  "phase": "closed",
   "page": "https://deliveries.v26technologies.com/d/58d2b66acc9c9692be7613b6ecd559d5391be4fb2e25cd76d325cbca8f880407",
-  "at": "2026-12-26T23:50:40.210817Z",
+  "at": "2026-12-27T19:31:13.466958Z",
   "stops": [
-    0,
-    6
+    9,
+    9
   ],
-  "integration": "integrate/suite-time"
+  "integration": "integrate/suite-time",
+  "closedAt": "2026-12-27T19:29:08.625568Z",
+  "finishMet": true,
+  "archive": {
+    "locator": "16a71eded8af6285"
+  }
 }
