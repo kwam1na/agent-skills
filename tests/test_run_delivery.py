@@ -1189,40 +1189,101 @@ def find_node22(tool: Path) -> str | None:
 RELEASE_CACHE: dict[str, types.SimpleNamespace] = {}
 
 
-def installed_release() -> types.SimpleNamespace:
-    """The run-delivery release built from this tree and installed once, shared by every class in the module."""
-    if "release" in RELEASE_CACHE and RELEASE_CACHE["release"].receipt.exists():
-        return RELEASE_CACHE["release"]
-    # Not built yet, or built for another module whose cleanup has since removed it: build one for this module.
-    built = types.SimpleNamespace()
-    built.build = Path(tempfile.mkdtemp(prefix="run-delivery-release-"))
-    unittest.addModuleCleanup(shutil.rmtree, built.build, True)
+def release_key(root: Path, profile: str) -> str:
+    """What a built release is kept under in a run: the sha256 of every byte it is built from, by content alone. That is
+    the profile's files, the stored runtime, the code that builds and installs it, and the steps below."""
+    view = release._release_view(root, profile)
+    parts = [(f"view/{path}", view[path]) for path in sorted(view)]
+    parts += [(f"runtime/{name}", (root / "product-runtime" / name).read_bytes()) for name in sorted(release.RUNTIME_FILES)]
+    parts += [(f"code/{path.relative_to(root).as_posix()}", path.read_bytes())
+              for path in sorted((root / "agent_skills").rglob("*.py"))]
+    parts.append(("steps", (inspect.getsource(build_installed) + inspect.getsource(seal)).encode()))
+    digest = hashlib.sha256(profile.encode() + b"\0")
+    for name, data in parts:
+        digest.update(f"{name}\0{hashlib.sha256(data).hexdigest()}\0".encode())
+    return digest.hexdigest()
+
+
+def build_installed(home: Path) -> None:
+    """Build the run-delivery release from this tree into `home`, and install it once there, as `home / "install"`."""
     # The stored runtime, with only its descriptor's workflow digest rebound to this profile's workflow projection.
-    runtime = built.build / "runtime"
-    runtime.mkdir()
+    runtime = home / "runtime"
+    runtime.mkdir(parents=True)
     for name in release.RUNTIME_FILES:
         (runtime / name).write_bytes((RUNTIME_SOURCE / name).read_bytes())
     descriptor_text = (runtime / "runtime.json").read_text(encoding="utf-8")
-    built.descriptor = json.loads(descriptor_text)
+    view = release._release_view(ROOT, PROFILE)
+    workflow_digest = release._path_digest(sorted(view), view)
+    original = json.loads(descriptor_text)["workflowContentSha256"]
+    (runtime / "runtime.json").write_text(descriptor_text.replace(original, workflow_digest), encoding="utf-8")
+    build_release(ROOT, home / f"{PROFILE}.zip", home / f"{PROFILE}.release.json",
+                  release_id="run-delivery-characterization", profile_id=PROFILE, runtime_directory=runtime)
+    # One installed generation every fixture repository links to, as `.agent-skills/current`.
+    install = home / "install"
+    install.mkdir()
+    sh("git", "init", "-q", cwd=install)
+    quieten(install)
+    (install / "README.md").write_text("install\n")
+    commit(install, "Initial")
+    with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
+        Lifecycle(install).install(home / f"{PROFILE}.zip", home / f"{PROFILE}.release.json", maintainer=True)
+
+
+def seal(home: Path, *, writable: bool = False) -> None:
+    """Take the write bits off every file and folder under `home`, so no case can change the build a run's units share,
+    or give the owner's back, to a copy or to a build being removed. Links are left as they are."""
+    for folder, _, files in os.walk(home):
+        for path in (folder, *(os.path.join(folder, name) for name in files)):
+            if not os.path.islink(path):
+                mode = os.lstat(path).st_mode & 0o7777
+                os.chmod(path, mode | 0o200 if writable else mode & ~0o222)
+
+
+def remove_release(path: Path) -> None:
+    seal(path, writable=True)
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def installed_release() -> types.SimpleNamespace:
+    """The run-delivery release built from this tree and installed once, shared by every class in the module. Under
+    `scripts/run-tests.py` the build is the run's, made once for each source it is built from and kept read-only, and
+    each unit installs it by copying the installed tree the run keeps beside it, which needs no absolute path."""
+    if "release" in RELEASE_CACHE and RELEASE_CACHE["release"].receipt.exists():
+        return RELEASE_CACHE["release"]
+    from tests import SHARED_RELEASES
+    # Not built yet, or built for another module whose cleanup has since removed it.
+    built = types.SimpleNamespace()
+    # The module's own folder, which its cases may write in: a newer build beside this one, say.
+    built.build = Path(tempfile.mkdtemp(prefix="run-delivery-release-"))
+    unittest.addModuleCleanup(remove_release, built.build)
+    built.shared = None
+    if SHARED_RELEASES is None:
+        home = built.build
+        build_installed(home)
+    else:
+        key = release_key(ROOT, PROFILE)
+        home = SHARED_RELEASES / key
+        with open(SHARED_RELEASES / f"{key}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not (home / "built").exists():
+                # One left part-built by a unit that stopped while it built.
+                if home.exists():
+                    remove_release(home)
+                build_installed(home)
+                (home / "built").write_text("")
+                seal(home)
+        built.shared = home
+        for name in ("runtime", "install"):
+            shutil.copytree(home / name, built.build / name, symlinks=True)
+            seal(built.build / name, writable=True)
+    built.descriptor = json.loads((RUNTIME_SOURCE / "runtime.json").read_text(encoding="utf-8"))
     view = release._release_view(ROOT, PROFILE)
     built.workflow_digest = release._path_digest(sorted(view), view)
-    rebound = descriptor_text.replace(built.descriptor["workflowContentSha256"], built.workflow_digest)
-    (runtime / "runtime.json").write_text(rebound, encoding="utf-8")
-    built.rebound = json.loads(rebound)
-    built.archive = built.build / f"{PROFILE}.zip"
-    built.metadata = built.build / f"{PROFILE}.release.json"
-    build_release(ROOT, built.archive, built.metadata, release_id="run-delivery-characterization",
-                  profile_id=PROFILE, runtime_directory=runtime)
+    built.rebound = json.loads((home / "runtime/runtime.json").read_text(encoding="utf-8"))
+    built.archive = home / f"{PROFILE}.zip"
+    built.metadata = home / f"{PROFILE}.release.json"
     built.verified = verify_release(built.archive, built.metadata)
-    # One installed generation every fixture repository links to, as `.agent-skills/current`.
     built.install = built.build / "install"
-    built.install.mkdir()
-    sh("git", "init", "-q", cwd=built.install)
-    quieten(built.install)
-    (built.install / "README.md").write_text("install\n")
-    commit(built.install, "Initial")
-    with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
-        Lifecycle(built.install).install(built.archive, built.metadata, maintainer=True)
     built.generation = (built.install / ".agent-skills/current").resolve()
     built.receipt = built.install / ".agent-skills/active.json"
     built.tool = built.generation / TOOL_RELATIVE

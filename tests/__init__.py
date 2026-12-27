@@ -29,6 +29,11 @@ if _RUN_CODE and os.path.isdir(_RUN_CODE):
 else:
     CODE_CACHE = os.environ["AGENT_SKILLS_CODE_CACHE"] = tempfile.mkdtemp(prefix="agent-skills-code-")
     atexit.register(shutil.rmtree, CODE_CACHE, True)
+# The releases a unit's tests build and install, built once in a run and shared by its units, read-only. Under
+# `scripts/run-tests.py` the folder is the run's, and the runner removes it as the run ends; otherwise there is none, and
+# each test process builds its own.
+_RUN_RELEASES = os.environ.get("AGENT_SKILLS_RUN_RELEASES")
+SHARED_RELEASES = Path(_RUN_RELEASES) if _RUN_RELEASES and os.path.isdir(_RUN_RELEASES) else None
 
 
 TESTS = Path(__file__).resolve().parent

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,8 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from tests.corpus_copy import copy_corpus
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bootstrap-test-environment.py"
@@ -501,6 +504,140 @@ class CachedMainTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(json.loads(done.stdout)["main_is_own"])
         self.assertEqual(self.kept(), [])
+
+
+RELEASE_PROBE = """
+import json, os, sys, unittest
+from tests.test_run_delivery import installed_release
+built = installed_release()
+skill = built.generation / "skills/run-delivery/SKILL.md"
+unchanged = not skill.read_text().endswith("changed")
+attempts = {}
+shared = built.shared or built.build
+for name, path, write in (
+        ("its installed file", skill, lambda p: open(p, "a").write("changed")),
+        ("a new file in its generation", built.generation / "new.txt", lambda p: p.write_text("new")),
+        ("a new file in its install", built.install / "new.txt", lambda p: p.write_text("new")),
+        ("the archive", built.archive, lambda p: open(p, "ab").write(b"changed")),
+        ("the shared install", shared / "install/README.md", lambda p: open(p, "a").write("changed")),
+        ("a new file beside the archive", built.archive.parent / "new.txt", lambda p: p.write_text("new")),
+        ("a file removed from the shared install", shared / "install/README.md", os.unlink)):
+    try:
+        write(path)
+        attempts[name] = "written"
+    except OSError as error:
+        attempts[name] = type(error).__name__
+archive = os.stat(built.archive)
+print(json.dumps({"generation": str(built.generation), "archive": str(built.archive), "build": str(built.build),
+                  "shared": built.shared and str(built.shared), "unchanged": unchanged,
+                  "archiveStamp": [archive.st_ino, archive.st_mtime_ns, archive.st_ctime_ns], "attempts": attempts,
+                  "tool": built.tool.is_file()}))
+if os.environ.get("PROBE_CLEANUP"):
+    unittest.case.doModuleCleanups()
+"""
+
+
+class SharedReleaseTests(unittest.TestCase):
+    """`installed_release()` in `tests/test_run_delivery.py`: built once in a run, kept by what it is built from."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="shared-release-")).resolve()
+        self.addCleanup(self.remove, self.root)
+        self.releases = self.root / "releases"
+        self.releases.mkdir()
+
+    @staticmethod
+    def remove(path: Path) -> None:
+        for folder, _, _ in os.walk(path):
+            os.chmod(folder, 0o700)
+        shutil.rmtree(path, ignore_errors=True)
+
+    def environment(self, releases: Path | None, **extra: str) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items() if key != "AGENT_SKILLS_RUN_RELEASES"}
+        if releases is not None:
+            env["AGENT_SKILLS_RUN_RELEASES"] = str(releases)
+        return {**env, **extra}
+
+    def probe(self, env: dict[str, str]) -> subprocess.Popen:
+        return subprocess.Popen([sys.executable, "-B", "-c", RELEASE_PROBE], cwd=TESTS.parent, env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def finish(self, started: subprocess.Popen) -> dict:
+        out, err = started.communicate(timeout=300)
+        self.assertEqual(started.returncode, 0, err)
+        return json.loads(out)
+
+    def test_the_units_of_a_run_share_one_build_that_no_case_can_change(self) -> None:
+        env = self.environment(self.releases, PROBE_CLEANUP="1")
+        # Two units asking at once, and a third after them.
+        first, second = self.probe(env), self.probe(env)
+        reports = [self.finish(first), self.finish(second)]
+        reports.append(self.finish(self.probe(env)))
+        # One build, the run's: the archive each saw is the one still there.
+        self.assertEqual({report["shared"] for report in reports}, {reports[0]["shared"]})
+        self.assertTrue(Path(reports[0]["shared"]).is_relative_to(self.releases))
+        self.assertEqual({report["archive"] for report in reports}, {reports[0]["archive"]})
+        archive = os.stat(reports[0]["archive"])
+        stamp = [archive.st_ino, archive.st_mtime_ns, archive.st_ctime_ns]
+        self.assertEqual([report["archiveStamp"] for report in reports], [stamp] * 3)
+        self.assertEqual(len([entry for entry in self.releases.iterdir() if entry.is_dir()]), 1)
+        # Each unit installs it in a folder of its own, which its cases may change, and which no other unit sees: each
+        # found its install unchanged although the units before it wrote into theirs. The shared build refuses a write.
+        self.assertEqual(len({report["generation"] for report in reports}), 3)
+        self.assertTrue(all(Path(report["generation"]).is_relative_to(Path(report["build"]).resolve()) for report in reports))
+        self.assertEqual([report["unchanged"] for report in reports], [True] * 3)
+        attempts = {"its installed file": "written", "a new file in its generation": "written",
+                    "a new file in its install": "written", "the archive": "PermissionError",
+                    "the shared install": "PermissionError", "a new file beside the archive": "PermissionError",
+                    "a file removed from the shared install": "PermissionError"}
+        self.assertEqual([report["attempts"] for report in reports], [attempts] * 3)
+        self.assertTrue(all(report["tool"] for report in reports))
+        # Each unit's own copy goes with it, and the run's build stays for the runner to remove.
+        self.assertEqual([Path(report["build"]).exists() for report in reports], [False] * 3)
+        self.assertTrue(Path(reports[0]["archive"]).is_file())
+
+    def test_a_build_a_stopped_unit_left_half_done_is_built_again(self) -> None:
+        import tests.test_run_delivery as harness
+        half = self.releases / harness.release_key(harness.ROOT, harness.PROFILE)
+        (half / "runtime").mkdir(parents=True)
+        (half / "runtime/stray.txt").write_text("left by a unit stopped mid-build")
+        report = self.finish(self.probe(self.environment(self.releases, PROBE_CLEANUP="1")))
+        self.assertEqual(report["shared"], str(half))
+        self.assertTrue((half / "built").is_file())
+        self.assertFalse((half / "runtime/stray.txt").exists())
+        self.assertTrue(report["tool"])
+
+    def test_a_unit_without_the_runner_builds_its_own_release_and_removes_it(self) -> None:
+        report = self.finish(self.probe(self.environment(None, PROBE_CLEANUP="1")))
+        self.assertTrue(report["tool"])
+        self.assertIsNone(report["shared"])
+        self.assertTrue(Path(report["generation"]).is_relative_to(Path(report["build"]).resolve()))
+        self.assertFalse(Path(report["build"]).exists())
+        self.assertFalse(Path(report["generation"]).exists())
+        self.assertEqual(list(self.releases.iterdir()), [])
+
+    def test_a_same_size_edit_with_its_time_put_back_keys_a_new_build(self) -> None:
+        import tests.test_run_delivery as harness
+        corpus = copy_corpus(self.root / "corpus")
+        key = harness.release_key(corpus, harness.PROFILE)
+        # Kept by content alone: the copy at another path has the source's key.
+        self.assertEqual(key, harness.release_key(harness.ROOT, harness.PROFILE))
+        for relative in ("skills/run-delivery/SKILL.md", "product-runtime/kernel.mjs", "agent_skills/release.py"):
+            with self.subTest(relative=relative):
+                path = corpus / relative
+                before = os.stat(path)
+                data = path.read_bytes()
+                edited = data[:-2] + bytes([data[-2] ^ 1]) + data[-1:]
+                path.write_bytes(edited)
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                self.assertEqual(os.stat(path).st_size, before.st_size)
+                self.assertNotEqual(harness.release_key(corpus, harness.PROFILE), key)
+                path.write_bytes(data)
+                self.assertEqual(harness.release_key(corpus, harness.PROFILE), key)
+        # The steps that build and seal it are part of what it is built from too.
+        for step in ("build_installed", "seal"):
+            with self.subTest(step=step), mock.patch.object(harness, step, harness.remove_release):
+                self.assertNotEqual(harness.release_key(corpus, harness.PROFILE), key)
 
 
 class CredentialTests(unittest.TestCase):
