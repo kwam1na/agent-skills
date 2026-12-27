@@ -294,6 +294,10 @@
         {
           "id": "v26-4510-1",
           "text": "Each converted class builds its releases once for each set of settings, and each case starts from a restored copy."
+        },
+        {
+          "id": "v26-4510-2",
+          "text": "A case that changes its release or its repository leaves nothing for the next, shown by a case that breaks its fixture on purpose."
         }
       ]
     }
