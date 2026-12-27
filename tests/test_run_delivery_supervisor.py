@@ -2586,9 +2586,24 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         self.as_built(fx)
         self.leave_running_and_break(fx)
 
-    def test_a_short_lived_child_that_exits_before_the_check_is_left_out_of_what_the_restore_checks(self):
-        fx = self.fixture()
-        self.as_built(fx)
+    def test_each_pass_of_a_loop_finds_the_delivery_as_built_whatever_the_pass_before_left(self):
+        """Three passes of one case, through `kept_again`. The first leaves a supervisor running and a short-lived
+        child of the folder that exits before the check, which the check leaves out. The second finds the delivery as
+        built, then changes it with nothing running to close. The third finds it as built again, in the same folder."""
+        folders = []
+        for turn in (1, 2, 3):
+            with self.subTest(turn=turn):
+                fx = self.fixture()
+                folders.append(fx.tmp)
+                self.as_built(fx)
+                if turn == 1:
+                    self.leave_running_with_a_short_lived_child(fx)
+                elif turn == 2:
+                    self.assertEqual(case_processes(fx.tmp), [])
+                    self.break_it(fx)  # changed, with nothing running to close
+        self.assertEqual(len(set(folders)), 1, "a later pass got a new build beside the first")
+
+    def leave_running_with_a_short_lived_child(self, fx: Fixture) -> None:
         # As a supervisor pass's own render is: a child in the case's folder, named as one, that exits on its own.
         go = fx.tmp / "child-may-exit"
         child = subprocess.Popen([sys.executable, "-c", "import os, sys, time\nwhile not os.path.exists(sys.argv[1]): "
@@ -2603,27 +2618,6 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         self.leave_running_and_break(fx, before_check=exits)
         self.assertNotIn(child.pid, type(self).left[-1][1])
         self.assertTrue(type(self).left[-1][1], "the supervisor's own pids are still what the restore checks")
-
-    def test_each_pass_of_a_loop_finds_the_delivery_as_built_after_the_one_before_left_it_running_and_broken(self):
-        folders = []
-        for turn in (1, 2):
-            with self.subTest(turn=turn):
-                fx = self.fixture()
-                folders.append(fx.tmp)
-                self.as_built(fx)
-                self.leave_running_and_break(fx)
-        self.assertEqual(folders[0], folders[1], "the later pass got a new build beside the first")
-
-    def test_a_pass_after_one_that_left_nothing_running_still_finds_the_delivery_as_built(self):
-        folders = []
-        for turn in (1, 2):
-            with self.subTest(turn=turn):
-                fx = self.fixture()
-                folders.append(fx.tmp)
-                self.as_built(fx)
-                self.assertEqual(case_processes(fx.tmp), [])
-                self.break_it(fx)  # changed, with nothing running to close
-        self.assertEqual(folders[0], folders[1], "the later pass got a new build beside the first")
 
 
 class SupervisorNodeTests(unittest.TestCase):
