@@ -316,6 +316,20 @@
           "text": "The modules' unit-seconds at the base and the head are recorded, on Olorin, in one session."
         }
       ]
+    },
+    "V26-4511": {
+      "title": "Build the installed run-delivery release once per suite run, not once per unit",
+      "lane": "lane-1",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4511-1",
+          "text": "In one suite run the release is built and installed once for each distinct source and profile, and every unit that asks for it gets that install, or its own copy where a case writes to it."
+        }
+      ],
+      "after": [
+        "V26-4505"
+      ]
     }
   },
   "finish": [

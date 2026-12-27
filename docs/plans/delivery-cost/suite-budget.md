@@ -316,6 +316,10 @@ Done when:
 
 Lane 4, tier 4, not blocked. Added mid-delivery: The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target
 
+### V26-4511. Build the installed run-delivery release once per suite run, not once per unit
+
+Lane 1, tier 4, after V26-4505. Added mid-delivery: The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target
+
 ## Shared resources
 
 - **Olorin.** V26-4504 and V26-4509 need it with nothing else running, each for about an hour. V26-4509 needs it again, busy, for finish
