@@ -1,6 +1,7 @@
 ---
 title: "Find the files a check reads by taking the undeclared ones away"
 date: 2026-12-26
+last_updated: 2026-12-27
 category: best-practices
 module: orchestrate-work
 problem_type: best_practice
@@ -66,6 +67,15 @@ With only the declared files, `hosted.typecheck` failed on
 `tests/delivery_views_page/program-fixtures.mjs` and `machine-hosted.json`, and
 `hosted.conformance-node` on `scripts/cut-release.py`. The hook then showed the six
 `agent_skills` modules that script imports, which its first failure didn't name.
+
+A list goes stale without a word when a test module gains an import. Once the queue
+ran each check sealed, a later delivery's `tests.test_run_delivery` failed 65 of 641
+tests on one `ImportError`: `tests/test_run_delivery_supervisor.py`, which it imports,
+had come to import `tests/test_collab_colead_runtime.py`, and neither check's `files`
+listed it or the test modules it imports in turn. The change that added the import
+passed, because nothing then ran it sealed. Following each `from tests import` and
+`from tests.X import` from a check's own module, through every test module it reaches,
+gave the whole missing set at once, rather than one per failed run.
 
 ## Related
 
