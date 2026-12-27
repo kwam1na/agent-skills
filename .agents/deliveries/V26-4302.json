@@ -341,6 +341,10 @@
         {
           "id": "v26-4511-5",
           "text": "No case can change the shared install for another: a case that writes into it on purpose fails or is given its own copy."
+        },
+        {
+          "id": "v26-4511-6",
+          "text": "Decision 2's id and assertion checks pass."
         }
       ],
       "after": [
