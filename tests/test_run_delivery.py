@@ -13642,7 +13642,8 @@ class LiveLeadChangesTests(unittest.TestCase):
     def held_check(self, failures: list[str]):
         """A delivery whose FX-2 is accepted and synced, with the queue's check of it started and held until the case
         touches the third value it returns; the check then fails `failures`. The delivery up to the sync is built once
-        for the class and put back for each case: see `kept_fixture`."""
+        for the class and put back for each case: see `kept_fixture`. A case that calls this again, as a subTest loop
+        does, gets a delivery built afresh: its earlier check still runs until the case's cleanup."""
         from tests.test_run_delivery_supervisor import record
 
         fx, argv = kept_fixture(self, self.build_held)
