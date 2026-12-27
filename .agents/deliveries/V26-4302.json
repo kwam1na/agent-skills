@@ -302,6 +302,10 @@
         {
           "id": "v26-4510-3",
           "text": "Each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds."
+        },
+        {
+          "id": "v26-4510-4",
+          "text": "Decision 2's id and assertion checks pass, and their output, an empty one included, is in the hand-off."
         }
       ]
     }
