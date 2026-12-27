@@ -363,6 +363,10 @@
         {
           "id": "v26-4512-1",
           "text": "Each converted class builds a set-up once for each set of settings, through kept_fixture() or the same restore-per-case pattern."
+        },
+        {
+          "id": "v26-4512-2",
+          "text": "Each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds."
         }
       ],
       "after": [
