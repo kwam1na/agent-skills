@@ -345,6 +345,10 @@
         {
           "id": "v26-4511-6",
           "text": "Decision 2's id and assertion checks pass."
+        },
+        {
+          "id": "v26-4511-7",
+          "text": "The unit-seconds at the base and the head are recorded."
         }
       ],
       "after": [
