@@ -10617,9 +10617,22 @@ class RunDeliveryPlanTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        """A bare fixture, built once for the class and put back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.fresh)
+
+    def fresh(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         return fx
+
+    def planned(self) -> tuple[Fixture, Path]:
+        """The fixture delivery with the plan chapter on (`plan_delivery`), and its path, built once for the class and
+        put back for each case."""
+        return kept_fixture(self, self.build_planned)
+
+    def build_planned(self) -> tuple[Fixture, Path]:
+        fx = self.fresh()
+        return fx, plan_delivery(fx)
 
     def record(self, fx: Fixture) -> dict:
         return json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
@@ -10643,9 +10656,50 @@ class RunDeliveryPlanTests(unittest.TestCase):
         return (read(fx.tmp / "record/plan.json"), read(fx.tmp / "record/journal.jsonl"),
                 read(fx.tmp / "flow-log/plan-changes.jsonl"))
 
+    def test_a_case_that_breaks_its_kept_fixture_leaves_nothing_for_the_next(self) -> None:
+        """Two cases of one class share the planned fixture: the first breaks it in every way a case can (its delivery
+        file deleted, committed and pushed; a stray file; its environment and an attribute changed) and the second, run
+        after it, finds it as built. Run the other way round too, the second's checks pass on the first build."""
+        delivery = Path(".agents/deliveries/FX-1.json")
+
+        class Shared(type(self)):
+            def test_breaks_it(inner) -> None:
+                fx, path = inner.planned()
+                path.unlink()
+                commit(fx.main, "FX-1: no delivery")
+                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+                (fx.main / "stray.txt").write_text("left by the first case\n")
+                fx.env["FX_LEFT_BEHIND"] = "1"
+                fx.left_behind = True
+
+            def test_finds_it_as_built(inner) -> None:
+                fx, path = inner.planned()
+                inner.assertEqual(path, fx.main / delivery)
+                inner.assertTrue(path.exists(), "the delivery file another case deleted is back")
+                inner.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
+                inner.assertEqual(sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout,
+                                  sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout)
+                inner.assertEqual(sh("git", "show", f"origin/feature/FX-1:{delivery}", cwd=fx.main).stdout,
+                                  path.read_text())
+                inner.assertNotIn("FX_LEFT_BEHIND", fx.env)
+                inner.assertFalse(hasattr(fx, "left_behind"))
+
+        # Each case runs alone, with the class's set-up and cleanup by hand: a suite's run would end with the module's
+        # cleanups, which remove the release every class here shares.
+        for order in (("test_breaks_it", "test_finds_it_as_built"), ("test_finds_it_as_built", "test_breaks_it")):
+            with self.subTest(order=order):
+                result = unittest.TestResult()
+                Shared.setUpClass()
+                try:
+                    for name in order:
+                        Shared(name).run(result)
+                finally:
+                    Shared.doClassCleanups()
+                self.assertEqual((result.testsRun, result.failures, result.errors), (2, [], []))
+                self.assertNotIn("kept_builds", vars(Shared), "the class's kept builds outlived it")
+
     def test_lead_init_keeps_only_id_text_and_met_in_the_record_and_writes_the_approved_plan(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         code, out = fx.flow("lead-init", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["state"]["finish"], [{"id": "acs", "text": "AC1-AC2 met", "met": False}])
@@ -10666,8 +10720,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                          [(None, {"updated": plan["updated"], "changed": []}, None, None)])
 
     def test_two_sweeps_with_no_change_write_nothing(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         fx.flow("lead-init", cwd=fx.main)
         before = self.written(fx)
         self.assertIsNotNone(before[0])
@@ -10712,8 +10765,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(plan["changes"], [], "the late snapshot's own criteria read as changes")
 
     def test_lead_plan_change_records_before_and_after_and_commits_the_delivery_file(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         code, out = fx.flow("lead-plan", "change", "--kind", "relaxed", "--subjects", "FX-2", "--criterion", "one-fails",
@@ -10758,8 +10810,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual((path.read_text(), self.written(fx)), before)
 
     def test_a_finish_change_adds_the_line_to_the_record_and_the_plan(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         covers = {"criteria": "all", "proofs": ["review"]}
@@ -10780,8 +10831,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                                                                 "proofs": ["merged"]}, narrower))
 
     def test_a_finish_change_with_text_rewords_the_line_in_the_delivery_file_the_plan_and_the_record(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         covers = json.loads(path.read_text())["finish"][0]["covers"]
@@ -10826,8 +10876,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertIn("--kind finish takes --finish <id> and --covers <JSON>", out)
 
     def test_a_removed_story_leaves_the_record_and_stays_in_the_plan_marked_removed(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         code, out = fx.flow("lead-plan", "change", "--kind", "removed", "--subjects", "FX-3", "--why", "Folded into FX-2.", cwd=m)
@@ -10842,8 +10891,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertIn("FX-3", [u["subject"] for u in plan["approved"]["snapshot"]["units"]])
 
     def test_a_story_registered_mid_delivery_records_an_added_change_with_its_why_and_lead_plan_why_can_restate_it(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         d = json.loads(path.read_text())
@@ -10866,8 +10914,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertIn("no recorded change c9", out)
 
     def test_a_hand_edit_to_a_criterion_appears_as_unrecorded(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         d = json.loads(path.read_text())
@@ -10910,8 +10957,12 @@ class RunDeliveryPlanTests(unittest.TestCase):
                       "   Decision 2 has it, or decision 12.\n")
 
     def decided(self) -> tuple[Fixture, Path]:
-        """A delivery whose plan holds decisions, initialized, and the plan's path."""
-        fx = self.fixture()
+        """A delivery whose plan holds decisions, initialized, and the plan's path, built once for the class and put back
+        for each case."""
+        return kept_fixture(self, self.build_decided)
+
+    def build_decided(self) -> tuple[Fixture, Path]:
+        fx = self.fresh()
         plan_delivery(fx)
         plan = fx.main / "docs/plan.md"
         plan.write_text(re.sub(r"## Decisions\n.*?(?=## Stories)", "", plan.read_text(), flags=re.S) + self.PLAN_DECISIONS)
@@ -11067,8 +11118,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(tool.same_decisions({1: twin, 2: twin}, {1: twin, 5: twin, 6: twin}), {1: 1, 5: 2})
 
     def test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
@@ -11093,8 +11143,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(update["data"], {"updated": self.plan(fx)["updated"], "changed": ["evidence"]})
 
     def test_evidence_is_waived_only_for_the_items_the_lead_accepted_as_blocked(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         head = "a" * 40
@@ -11146,8 +11195,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         raise AssertionError(f"no pass {after + 1} within 60s")
 
     def test_a_running_supervisor_builds_from_the_delivery_file_as_it_stands(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         self.supervise(fx)
@@ -11161,8 +11209,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(plan["units"][0]["criteria"][1]["text"], "Eased")
 
     def test_a_running_supervisor_outlives_a_delivery_file_saved_mid_edit(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         proc = self.supervise(fx)
@@ -11177,8 +11224,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertIsNone(proc.poll(), "the supervisor ended on a delivery file that isn't JSON")
 
     def test_a_plan_the_view_cant_read_is_refused_before_anything_is_kept(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         d = json.loads(path.read_text())
         d["stories"]["FX-3"]["criteria"][0]["id"] = "two renders"
@@ -11214,8 +11260,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(self.plan(fx2)["approved"]["snapshot"]["units"][0]["criteria"], [{"id": "good-id", "text": "x"}])
 
     def test_a_story_added_before_any_registering_command_is_never_an_unrecorded_edit(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         d = json.loads(path.read_text())
@@ -11231,8 +11276,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                          [("relaxed", ["FX-2"], "lead"), ("added", ["FX-4"], "lead")])
 
     def test_a_clip_counts_only_through_the_next_lead_rebuild_and_only_at_a_current_head(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         d = json.loads(path.read_text())
         d["stories"]["FX-2"]["evidence"] = "video"
@@ -11260,8 +11304,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual((clip["state"], clip["head"], clip["items"]), ("done", head, ["loading"]))
 
     def test_a_requirement_naming_adapter_arguments_matches_the_logged_ones(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         d = json.loads(path.read_text())
         d["stories"]["FX-2"]["inApp"] = [{"mode": "loaded", "args": ["--fixture-user", "reader"]}]
@@ -11288,8 +11331,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(self.plan(fx)["evidence"]["FX-2"]["in-app-loaded"]["state"], "todo")
 
     def test_a_second_separator_reaches_the_adapter_as_given(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         fx.flow("lead-init", cwd=fx.main)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
@@ -11301,8 +11343,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(record["passthrough"], ["--", "--fixture-user", "reader"], out)
 
     def test_a_check_stays_current_through_commits_that_change_no_shipped_file(self) -> None:
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         wt = fx.lane("FX-2")
@@ -11325,8 +11366,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
             self.assertEqual((state, self.plan(fx)["evidence"]["FX-2"]["in-app-hold"]["state"]), (state, state))
 
     def test_lead_plan_change_adds_criteria_and_refuses_what_it_cant_keep(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         code, out = fx.flow("lead-plan", "change", "--kind", "added", "--subjects", "FX-3", "--criterion", "two-scrolls",
@@ -11358,8 +11398,12 @@ class RunDeliveryPlanTests(unittest.TestCase):
             self.assertEqual(sh("git", "status", "--porcelain", cwd=m).stdout, "", argv)
 
     def no_change_lane(self) -> tuple[Fixture, Path, Path]:
-        """FX-2, whose two criteria already hold, assigned and started in its lane's checkout from the base."""
-        fx = self.fixture()
+        """FX-2, whose two criteria already hold, assigned and started in its lane's checkout from the base, built once
+        for the class and put back for each case."""
+        return kept_fixture(self, self.build_no_change_lane)
+
+    def build_no_change_lane(self) -> tuple[Fixture, Path, Path]:
+        fx = self.fresh()
         path = plan_delivery(fx)
         m = fx.main
         fx.flow("lead-init", cwd=m)
@@ -11483,8 +11527,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                          "one-loads: test_one_loads passes\ntest_one_fails proves one-fails.")
 
     def test_a_no_change_story_with_no_criteria_is_refused_naming_it_and_the_fix(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         d = json.loads(path.read_text())
         del d["stories"]["FX-3"]["criteria"]
@@ -11514,8 +11557,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(next(p for p in self.record(fx)["state"]["planned"] if p["subject"] == "FX-2")["stage"], "planned")
 
     def test_lead_assign_rebuilds_for_a_story_it_registers(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         d = json.loads(path.read_text())
@@ -11537,8 +11579,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         return (*self.written(fx), (fx.tmp / "record/state.json").read_bytes())
 
     def test_a_story_added_after_lead_init_without_a_why_is_refused_by_every_registering_command(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         add_story(fx, path, "FX-4")
@@ -11580,8 +11621,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                          [("added", ["FX-4"], "A lane found the gap.", "registration")])
 
     def test_lead_plan_adds_a_whole_story_in_one_command_which_lead_assign_then_accepts(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         # The tracker reconcile already filed the ticket as a follow-up: the add moves it out.
@@ -11626,8 +11666,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual([e["data"] for e in added], [{"title": "Thing four", "why": "A lane found the gap."}])
 
     def test_registration_waits_for_the_plans_lock_so_a_whole_story_add_is_never_registered_twice(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         # As lead-plan's add leaves it mid-way: the story in the delivery file, not yet planned, the lock held.
@@ -11660,8 +11699,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual([(c["kind"], c["subjects"]) for c in self.plan(fx)["changes"]], [("added", ["FX-4"])])
 
     def test_lead_plans_added_heading_takes_the_lanes_latest_tier_and_never_repeats_one(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         plan = m / "docs/plan.md"
         plan.write_text(plan.read_text() + "\n## Units and order\n\n| Tier | Lane | Items, in order | Owns |\n"
@@ -11684,8 +11722,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text())["stories"]["FX-5"]["why"], "Found mid-way.")
 
     def test_lead_plan_refuses_a_whole_story_it_cant_add_and_writes_nothing(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         story = ["lead-plan", "change", "--kind", "added", "--subjects", "FX-4", "--title", "Thing four", "--text", "It works"]
@@ -11718,8 +11755,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
 
     def test_lead_plan_takes_an_after_key_a_sibling_holds_and_still_refuses_one_held_by_nothing(self) -> None:
         """Scenario 24: an added story may come after a sibling delivery's story the record has read."""
-        fx = self.fixture()
-        plan_delivery(fx)
+        fx, _ = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         read_sibling_into(fx.tmp / "record", "MOB-7")
@@ -11743,8 +11779,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(planned.get("after"), ["MOB-7"])
 
     def test_lead_plan_removes_a_story_added_without_a_why_and_records_no_added_change_for_it(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         add_story(fx, path, "FX-4")
@@ -11786,8 +11821,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                                  "the changes log itself lacks the reason")
 
     def test_the_supervisors_sweep_leaves_a_story_with_no_why_unregistered_and_goes_on(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         add_story(fx, path, "FX-4")
@@ -11800,8 +11834,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertNotIn("FX-4", [p["subject"] for p in self.record(fx)["state"]["planned"]])
 
     def test_a_story_added_between_lead_setup_and_lead_init_is_frozen_with_the_plan_and_needs_no_why(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         add_story(fx, path, "FX-4")
         code, out = fx.flow("lead-init", cwd=m)
@@ -11818,8 +11851,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         """lead-init writes a story's `after` keys and `Files:` paths into its planned entry; lead-brief, the reconcile
         sweep and lead-assign each fill an entry found without them. The waits are derived from what they wrote.
         lead-hold journals the lead's reason, refuses with the record unchanged, and ends by a clear or an assignment."""
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         d = json.loads(path.read_text())
         d["stories"]["FX-4"] = {"title": "Thing FX-4", "lane": "lane-1", "after": ["FX-2", "FX-3"],
@@ -12003,8 +12035,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual(state_tool.standing_waits(read()["journal"]), [])
 
     def test_concurrent_rebuilds_lose_no_update(self) -> None:
-        fx = self.fixture()
-        path = plan_delivery(fx)
+        fx, path = self.planned()
         m = fx.main
         fx.flow("lead-init", cwd=m)
         d = json.loads(path.read_text())
@@ -13607,21 +13638,42 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertEqual(sorted(path.name for path in bare.iterdir()), [".agents", ".git"])
 
     def held_check(self, failures: list[str]):
-        from tests.test_run_delivery_supervisor import hand_off, record, supervised
+        """A delivery whose FX-2 is accepted and synced, with the queue's check of it started and held until the case
+        touches the third value it returns; the check then fails `failures`. The delivery up to the sync is built once
+        for the class and put back for each case: see `kept_fixture`."""
+        from tests.test_run_delivery_supervisor import record
+
+        fx, argv = kept_fixture(self, self.build_held)
+        m = fx.main
+        started, released = fx.tmp / "started", fx.tmp / "released"
+        (fx.tmp / "failures.json").write_text(json.dumps(failures))
+        runner = subprocess.Popen([*argv, "check", "FX-2"], cwd=m, env=fx.env, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, start_new_session=True)
+        self.addCleanup(stop_and_reap, runner)
+        self.addCleanup(released.touch)
+        deadline = time.monotonic() + 20
+        while not started.exists() and runner.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists(), "the check did not signal that it started")
+        self.assertEqual(record(fx)["state"]["queue"][0]["stage"], "checking")
+        return fx, runner, released
+
+    def build_held(self):
+        from tests.test_run_delivery_supervisor import hand_off, supervised
 
         fx = Fixture(self.release.generation, self.release.receipt)
         self.addCleanup(fx.close)
         supervised(fx)
         m = fx.main
         started, released = fx.tmp / "started", fx.tmp / "released"
-        (m / "tools/check.py").write_text(f"""import time
+        (m / "tools/check.py").write_text(f"""import json, time
 from pathlib import Path
 started = Path({str(started)!r})
 if Path.cwd().name.endswith("-check") and not started.exists():
     started.touch()
     while not Path({str(released)!r}).exists():
         time.sleep(0.05)
-    failures = {failures!r}
+    failures = json.loads(Path({str(fx.tmp / "failures.json")!r}).read_text())
     for failure in failures:
         print(f"FAIL: {{failure}}")
     raise SystemExit(bool(failures))
@@ -13640,16 +13692,7 @@ if Path.cwd().name.endswith("-check") and not started.exists():
                 "--repo", str(m), "--state", str(fx.tmp / "record"), "--remote", "origin", "--base", "feature/FX-1"]
         synced = sh(*argv, "sync", "FX-2", cwd=m, env=fx.env)
         self.assertEqual(json.loads(synced.stdout)["outcome"], "synced")
-        runner = subprocess.Popen([*argv, "check", "FX-2"], cwd=m, env=fx.env, text=True, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, start_new_session=True)
-        self.addCleanup(stop_and_reap, runner)
-        self.addCleanup(released.touch)
-        deadline = time.monotonic() + 20
-        while not started.exists() and runner.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue(started.exists(), "the check did not signal that it started")
-        self.assertEqual(record(fx)["state"]["queue"][0]["stage"], "checking")
-        return fx, runner, released
+        return fx, argv
 
     def test_lead_push_waits_for_a_started_sensor_and_publishes_after_it_passes(self) -> None:
         from tests.test_run_delivery_supervisor import kinds, record
@@ -16673,6 +16716,10 @@ class RunDeliverySetupTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        """A bare fixture, built once for the class and put back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.fresh)
+
+    def fresh(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         return fx
@@ -20278,7 +20325,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     def delivery(self, updates: str | None = "manual", transitions: dict | None = None, assign: bool = True,
                  init: bool = True):
         """FX-3 (lane-2) planned, with in-app checks off, and the tracker settings given; initialized and assigned unless
-        told not."""
+        told not. Built once for each set of settings and put back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.build_delivery, updates, transitions, assign=assign, init=init)
+
+    def build_delivery(self, updates: str | None = "manual", transitions: dict | None = None, assign: bool = True,
+                       init: bool = True):
         from tests.test_run_delivery_tracker import FileBackend  # here, so neither module imports the other at load
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
