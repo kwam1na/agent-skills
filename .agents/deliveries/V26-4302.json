@@ -333,6 +333,10 @@
         {
           "id": "v26-4511-3",
           "text": "A unit run without the runner still builds its own release and passes."
+        },
+        {
+          "id": "v26-4511-4",
+          "text": "The folder is removed after a pass, a failure and an interrupt, and two suites at once neither share nor remove each other's."
         }
       ],
       "after": [
