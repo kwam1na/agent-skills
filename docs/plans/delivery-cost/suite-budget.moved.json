@@ -1236,6 +1236,18 @@
       "assertion": "return kept_fixture(self, self.build_fixture, updates=updates, transitions=transitions, **declared)",
       "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
       "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.leave_running_and_break",
+      "assertion": "self.assertTrue(all((pid_alive(pid) for pid in pids)), rows)",
+      "removed": "that every pid the folder search found while the planted supervisor ran was still running at the check; a pass's short-lived render can exit in between, so the check now keeps the rows still running and requires the lock's pids among them, as test_a_short_lived_child_that_exits_before_the_check_is_left_out_of_what_the_restore_checks proves",
+      "why": "the race made the case fail on a render that exited between the search and the check, under load"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.fixture",
+      "assertion": "with mock.patch.object(shutil, 'copytree', checked): | return kept_fixture(self, self.build_fixture)",
+      "to": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.fixture",
+      "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
     }
   ]
 }
