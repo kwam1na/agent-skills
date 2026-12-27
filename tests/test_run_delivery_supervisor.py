@@ -2555,9 +2555,11 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         recorded = [lock_of(fx)["pid"], *(child["pid"] for child in children)]
         # What the restore checks are the pids the folder found, not the ones the lock records: the cleanup reads the
         # lock, and a check that read it too would miss what the cleanup misses.
+        # A pass also starts short-lived renders, so a row the table showed may have exited since. The restore checks
+        # every pid still running now, and the lock's three must be among them.
+        rows = [row for row in rows if pid_alive(int(row.split(" ", 1)[0]))]
         pids = [int(row.split(" ", 1)[0]) for row in rows]
         self.assertTrue(set(recorded) <= set(pids), (recorded, rows))
-        self.assertTrue(all(pid_alive(pid) for pid in pids), rows)
         type(self).left.append((fx.tmp, pids, rows))
         self.break_it(fx)
 
