@@ -44,3 +44,45 @@ The heaviest modules, in unit-seconds:
 
 Against the program's decision 1: a 3,000s wall at four workers needs the unit-seconds below about 12,000, a quarter
 less than now, and the 3,300s budget about 13,200. The operator confirms or changes both numbers from this reading.
+
+## The run at a main that holds epic 2
+
+The idle full suite at main with epic 2, which epic 6 restates its estimates from. `timings-691e938.json` beside this
+file is that run's `--timings` output, unchanged but for its indentation, from the measurement-only branch
+`measure/suite-691e938` (commit `af12bbad0`). `unit-seconds-by-module.json` sums each run's units by module, for both
+runs.
+
+| | |
+| --- | --- |
+| Commit | `691e93858`, main with epic 2 |
+| Machine | Olorin, as above, Python 3.11.18 |
+| Command | `scripts/run-tests.py --workers 4 --timings ...` |
+| Started, ended, load | not recorded with the run |
+| Exit | 0 |
+| Wall | 3,799s |
+| Slowest unit | `tests.test_run_delivery.BaseMoveTests`, 218s |
+| Unit-seconds | 14,968 over 1,693 units, a floor of about 3,742s at four workers |
+| Test bodies alone | 13,812 |
+| Tests | 6,669 discovered: 6,667 run, the same 2 skipped, 0 unreported |
+
+Its file records no commit of its own: the runner writes `commit` and `clean` in each `--timings` file from now on, so
+a later run says which tree it timed and whether that tree had a change.
+
+Every id the baseline discovered is in this run but 15, and each of those is listed, with where its assertion went, in
+`../suite-budget.moved.json`. Ten moved unchanged into a second class, two were restated in sync-loop passes, and three
+were restated when no host was offered a follow listener. `scripts/compare-test-assertions.py ids` checks both runs'
+ids against the suite and that list.
+
+The heaviest modules, in unit-seconds, each unit's seconds summed by module:
+
+| Module | `66059cfc` | `691e9385` |
+| --- | --- | --- |
+| `tests.test_run_delivery` | 3,157 | 3,069 |
+| `tests.test_run_delivery_supervisor` | 2,914 | 2,791 |
+| `tests.test_merge_queue` | 2,462 | 2,027 |
+| `tests.test_run_delivery_pr_review` | 567 | 548 |
+| `tests.test_run_delivery_plan_preview` | 412 | 403 |
+| `tests.test_run_delivery_tracker` | 394 | 376 |
+
+The table above for the baseline counts test bodies alone; these count each unit's start, imports and class fixtures
+too, about 1,160 unit-seconds over each run.
