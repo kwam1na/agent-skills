@@ -310,6 +310,10 @@
         {
           "id": "v26-4510-5",
           "text": "A class left unconverted is named with the reason."
+        },
+        {
+          "id": "v26-4510-6",
+          "text": "The modules' unit-seconds at the base and the head are recorded, on Olorin, in one session."
         }
       ]
     }
