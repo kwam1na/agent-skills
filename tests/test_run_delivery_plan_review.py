@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -114,6 +115,64 @@ def with_slug(fx: Fixture, path: str, slug: str, body: str | None = None) -> Non
     plan.parent.mkdir(parents=True, exist_ok=True)
     plan.write_text(f"---\nreviewSlug: {slug}\n---\n\n" + (body if body is not None else plan.read_text()))
     commit(fx.main, f"{path}: its review slug")
+
+
+class KeptCaseGuardTests(unittest.TestCase):
+    """This module's `kept_case_fixture` fails the case that leaves a process running in its folder, and passes one
+    that stops what it starts or starts nothing. Each is a throwaway case on a bare folder kept the same way."""
+
+    class Folder:
+        """The least a kept fixture is: a folder of its own, an environment, and a close that removes the folder."""
+
+        def __init__(self) -> None:
+            self.tmp = Path(tempfile.mkdtemp(prefix="kept-guard-"))
+            self.env: dict = {}
+
+        def close(self) -> None:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_case(self, start: bool, stop: bool) -> unittest.TestResult:
+        started: list = []
+        folder_class = self.Folder
+
+        class Case(unittest.TestCase):
+            def build(self) -> object:
+                folder = folder_class()
+                self.addCleanup(folder.close)
+                return folder
+
+            def test_it(self) -> None:
+                fx = kept_case_fixture(self, self.build)
+                if start:
+                    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                                os.path.realpath(fx.tmp / "left")])
+                    started.append(process)
+                    if stop:
+                        self.addCleanup(lambda: (process.kill(), process.wait()))
+
+        result = unittest.TestResult()
+        try:
+            Case("test_it").run(result)
+        finally:
+            for process in started:  # never left behind, whatever the case did
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+            Case.doClassCleanups()
+        return result
+
+    def test_a_case_that_leaves_its_process_running_fails(self) -> None:
+        result = self.run_case(start=True, stop=False)
+        self.assertEqual((len(result.failures), len(result.errors)), (1, 0), result.errors)
+        self.assertIn("a process the case started outlived its cleanup", result.failures[0][1])
+
+    def test_a_case_that_stops_what_it_started_passes(self) -> None:
+        result = self.run_case(start=True, stop=True)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+    def test_a_case_that_starts_nothing_passes(self) -> None:
+        result = self.run_case(start=False, stop=False)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
 
 
 class PlanReviewCase(unittest.TestCase):

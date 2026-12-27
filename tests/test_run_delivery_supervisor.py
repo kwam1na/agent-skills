@@ -2475,7 +2475,8 @@ class KeptFixtureRestoreTests(unittest.TestCase):
     view running, and breaks the delivery. Before the next case's copy goes back into the folder, the processes the
     case left, found by the folder from the process table rather than from the locks the cleanup reads, are gone,
     and so is every pid the process table showed for the folder while the case ran. The cases are alike, so they hold
-    in any order."""
+    in any order. A case's later passes get the same build put back again through `kept_again`, closing what the pass
+    before left running, or closing nothing when it left nothing running."""
 
     run_quietly = True
     # (folder, the pids `case_processes` found, its rows) for each case that left a supervisor running.
@@ -2498,7 +2499,8 @@ class KeptFixtureRestoreTests(unittest.TestCase):
             raise AssertionError(f"the last case left its supervisor running: {still} {found}")
 
     def fixture(self) -> Fixture:
-        """Put back over the folder the last case used, through `kept_fixture`: the check runs as its copy starts."""
+        """Put back over the folder the last case or pass used, through `kept_again`: the check runs as its copy
+        starts."""
         real = shutil.copytree
 
         def checked(source, destination, *args, **kwargs):
@@ -2512,7 +2514,7 @@ class KeptFixtureRestoreTests(unittest.TestCase):
             return real(source, destination, *args, **kwargs)
 
         with mock.patch.object(shutil, "copytree", checked):
-            return kept_fixture(self, self.build_fixture)
+            return kept_again(self, self.build_fixture)
 
     def build_fixture(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
@@ -2557,6 +2559,9 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         self.assertTrue(set(recorded) <= set(pids), (recorded, rows))
         self.assertTrue(all(pid_alive(pid) for pid in pids), rows)
         type(self).left.append((fx.tmp, pids, rows))
+        self.break_it(fx)
+
+    def break_it(self, fx: Fixture) -> None:
         (fx.main / "src/broken.txt").write_text("broken\n")
         (fx.main / ".agents/run-delivery.json").unlink()
         fx.env["FX_BROKEN"] = "1"
@@ -2575,6 +2580,27 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         fx = self.fixture()
         self.as_built(fx)
         self.leave_running_and_break(fx)
+
+    def test_each_pass_of_a_loop_finds_the_delivery_as_built_after_the_one_before_left_it_running_and_broken(self):
+        folders = []
+        for turn in (1, 2):
+            with self.subTest(turn=turn):
+                fx = self.fixture()
+                folders.append(fx.tmp)
+                self.as_built(fx)
+                self.leave_running_and_break(fx)
+        self.assertEqual(folders[0], folders[1], "the later pass got a new build beside the first")
+
+    def test_a_pass_after_one_that_left_nothing_running_still_finds_the_delivery_as_built(self):
+        folders = []
+        for turn in (1, 2):
+            with self.subTest(turn=turn):
+                fx = self.fixture()
+                folders.append(fx.tmp)
+                self.as_built(fx)
+                self.assertEqual(case_processes(fx.tmp), [])
+                self.break_it(fx)  # changed, with nothing running to close
+        self.assertEqual(folders[0], folders[1], "the later pass got a new build beside the first")
 
 
 class SupervisorNodeTests(unittest.TestCase):
@@ -6194,8 +6220,9 @@ class SupervisorCloseHoldTests(unittest.TestCase):
     once = SupervisorPassTests.once
 
     def closable_fixture(self) -> Fixture:
-        """The closable delivery, built once and put back for each case: see `kept_fixture`."""
-        return kept_fixture(self, self.build_closable)
+        """The closable delivery, built once and put back for each case and each pass of its subTest loop, after what
+        the case or the pass before left running is stopped: see `kept_again`."""
+        return kept_again(self, self.build_closable)
 
     def build_closable(self) -> Fixture:
         fx = self.build_fixture()
@@ -7360,11 +7387,12 @@ class SupervisorTrackerTests(unittest.TestCase):
 
     def fixture(self, backend_class=FileBackend, updates: str | None = None, transitions: dict | None = None,
                 **declared) -> tuple[Fixture, object]:
-        """Built once for each set of settings and put back for each case: see `kept_fixture`. A fake Jira keeps its
-        store in this process rather than in the case's folder, so a case with one builds its own."""
+        """Built once for each set of settings and put back for each case, and for each pass of a case's subTest loop:
+        see `kept_again`. A fake Jira keeps its store in this process rather than in the case's folder, so a case with
+        one builds its own."""
         if backend_class is not FileBackend:
             return self.build_fixture(backend_class, updates, transitions, **declared)
-        return kept_fixture(self, self.build_fixture, updates=updates, transitions=transitions, **declared)
+        return kept_again(self, self.build_fixture, updates=updates, transitions=transitions, **declared)
 
     def build_fixture(self, backend_class=FileBackend, updates: str | None = None, transitions: dict | None = None,
                       **declared) -> tuple[Fixture, object]:
@@ -8379,28 +8407,33 @@ class SupervisorPostureTipTests(unittest.TestCase):
         self.assertEqual(health_runs(fx), 1, "fullHealth didn't run under the base's gate")
         self.assertEqual(skips(fx), [])
 
+    def build_based_elsewhere(self) -> Fixture:
+        """A closable delivery on feature/FX-1 whose binding is based on main."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        path = supervised(fx)
+        fix_criteria(path)
+        d = json.loads(path.read_text())
+        d["baseBranch"] = "feature/FX-1"
+        path.write_text(json.dumps(d, indent=2))
+        binding_path = fx.main / ".agents/orchestration.json"
+        binding = json.loads(binding_path.read_text())
+        binding["base"]["ref"] = "main"
+        binding["bases"] = ["feature/FX-1"]
+        binding_path.write_text(json.dumps(binding, indent=2))
+        commit(fx.main, "FX-1: a binding based elsewhere")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.closable(fx)
+        return fx
+
     def test_the_delivery_s_base_decides_when_the_binding_names_another(self) -> None:
         for delivery_says, binding_says, runs in (("gate", "focused", 1), ("focused", "gate", 0)):
             with self.subTest(delivery=delivery_says, binding=binding_says):
-                fx = Fixture(self.generation, self.receipt)
-                self.addCleanup(fx.close)
-                self.addCleanup(stop_supervisors, fx.tmp)
-                path = supervised(fx)
-                fix_criteria(path)
-                d = json.loads(path.read_text())
-                d["baseBranch"] = "feature/FX-1"
-                path.write_text(json.dumps(d, indent=2))
-                binding_path = fx.main / ".agents/orchestration.json"
-                binding = json.loads(binding_path.read_text())
-                binding["base"]["ref"] = "main"
-                binding["bases"] = ["feature/FX-1"]
-                binding_path.write_text(json.dumps(binding, indent=2))
-                commit(fx.main, "FX-1: a binding based elsewhere")
-                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
-                fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
-                code, out = fx.flow("lead-init", cwd=fx.main)
-                self.assertEqual(code, 0, out)
-                self.closable(fx)
+                fx = kept_again(self, self.build_based_elsewhere)
                 declare(fx, declaration(delivery_says, "Said on the delivery's base."))
                 declare(fx, declaration(binding_says, "Said on the binding's base."), branch="main")
                 self.once(fx)
@@ -10396,6 +10429,24 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+
+
+def kept_again(case: unittest.TestCase, build, *args, **settings):
+    """`kept_fixture`'s fixture, and for a case that already holds it, as a subTest loop's later pass does, the same
+    build put back again rather than a new one built beside it. What the earlier pass left running in the folder is
+    closed first, as the case's own cleanup would close it, and then the kept copy goes back over the same folder. The
+    case's cleanup, already registered, closes the last pass's copy."""
+    builds = type(case).__dict__.get("kept_builds") or {}
+    key = repr((build.__name__, args, sorted(settings.items())))
+    if key not in builds or builds[key][4][0] is not case:
+        return kept_fixture(case, build, *args, **settings)
+    made, original, env, kept, _ = builds[key]
+    original.close()
+    shutil.copytree(kept, original.tmp, symlinks=True)
+    watch_case(original.tmp)
+    fx = copy.copy(original)
+    fx.env = dict(env)
+    return (fx, *made[1:]) if isinstance(made, tuple) else fx
 
 
 def stop_pids(rows: list[str]) -> None:

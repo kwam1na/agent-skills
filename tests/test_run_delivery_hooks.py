@@ -993,6 +993,64 @@ class ThroughTheDispatcherTests(HookCase):
         self.assertEqual(bytecode_under(fx.main / ".agent-skills/current"), [])
 
 
+class KeptCaseGuardTests(unittest.TestCase):
+    """This module's `kept_case_fixture` fails the case that leaves a process running in its folder, and passes one
+    that stops what it starts or starts nothing. Each is a throwaway case on a bare folder kept the same way."""
+
+    class Folder:
+        """The least a kept fixture is: a folder of its own, an environment, and a close that removes the folder."""
+
+        def __init__(self) -> None:
+            self.tmp = Path(tempfile.mkdtemp(prefix="kept-guard-"))
+            self.env: dict = {}
+
+        def close(self) -> None:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_case(self, start: bool, stop: bool) -> unittest.TestResult:
+        started: list = []
+        folder_class = self.Folder
+
+        class Case(unittest.TestCase):
+            def build(self) -> object:
+                folder = folder_class()
+                self.addCleanup(folder.close)
+                return folder
+
+            def test_it(self) -> None:
+                fx = kept_case_fixture(self, self.build)
+                if start:
+                    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                                os.path.realpath(fx.tmp / "left")])
+                    started.append(process)
+                    if stop:
+                        self.addCleanup(lambda: (process.kill(), process.wait()))
+
+        result = unittest.TestResult()
+        try:
+            Case("test_it").run(result)
+        finally:
+            for process in started:  # never left behind, whatever the case did
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+            Case.doClassCleanups()
+        return result
+
+    def test_a_case_that_leaves_its_process_running_fails(self) -> None:
+        result = self.run_case(start=True, stop=False)
+        self.assertEqual((len(result.failures), len(result.errors)), (1, 0), result.errors)
+        self.assertIn("a process the case started outlived its cleanup", result.failures[0][1])
+
+    def test_a_case_that_stops_what_it_started_passes(self) -> None:
+        result = self.run_case(start=True, stop=True)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+    def test_a_case_that_starts_nothing_passes(self) -> None:
+        result = self.run_case(start=False, stop=False)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class KeptDeliveryRestoreTests(HookCase):
     """Three alike cases on the class's one kept delivery. Each finds it as built, then leaves a process running in its
@@ -1036,10 +1094,13 @@ class KeptDeliveryRestoreTests(HookCase):
         self.assertEqual(self.held(fx), [])
 
     def leave_running_and_break(self, fx: Fixture) -> None:
-        planted = subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(60)", str(fx.tmp / "planted")])
-        self.addCleanup(lambda: (planted.poll() is None and planted.kill(), planted.wait()))
-        self.assertEqual([row.split(":", 1)[0] for row in folder_processes(fx.tmp)], [str(planted.pid)])
-        type(self).left.append((fx.tmp, planted.pid))
+        # One names the folder as the case was handed it, the other by its resolved path (/var is /private/var here).
+        for named in (str(fx.tmp / "planted"), os.path.realpath(fx.tmp / "planted")):
+            planted = subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(60)", named])
+            self.addCleanup(lambda planted=planted: (planted.poll() is None and planted.kill(), planted.wait()))
+            type(self).left.append((fx.tmp, planted.pid))
+        found = sorted(int(row.split(":", 1)[0]) for row in folder_processes(fx.tmp))
+        self.assertEqual(found, sorted(pid for folder, pid in self.left[-2:]))
         self.mode(fx, lead_may_stop="enforce")
         self.stop(fx)
         self.assertEqual(len(self.held(fx)), 1)  # the stop it held, journalled in the record
