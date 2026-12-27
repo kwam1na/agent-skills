@@ -312,6 +312,10 @@ Done when:
 - inside 3,000s, `wallSeconds` and its ceiling go to 3,300 in this change;
 - over 3,000s, nothing is lowered: the lead records the gap and the heaviest remaining classes, and asks the operator.
 
+### V26-4510. Build the lifecycle tests' small releases once per class, not per test
+
+Lane 4, tier 4, not blocked. Added mid-delivery: The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target
+
 ## Shared resources
 
 - **Olorin.** V26-4504 and V26-4509 need it with nothing else running, each for about an hour. V26-4509 needs it again, busy, for finish

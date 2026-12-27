@@ -285,6 +285,17 @@
           "text": "If it is over 3,000 s, nothing is lowered. The lead records the gap and the heaviest remaining classes, and asks the operator."
         }
       ]
+    },
+    "V26-4510": {
+      "title": "Build the lifecycle tests' small releases once per class, not per test",
+      "lane": "lane-4",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4510-1",
+          "text": "Each converted class builds its releases once for each set of settings, and each case starts from a restored copy."
+        }
+      ]
     }
   },
   "finish": [
