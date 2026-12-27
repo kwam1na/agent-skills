@@ -379,6 +379,10 @@
         {
           "id": "v26-4512-5",
           "text": "Decision 2's id and assertion checks pass, and their output is in the hand-off."
+        },
+        {
+          "id": "v26-4512-6",
+          "text": "A module or class left unconverted is named with the reason."
         }
       ],
       "after": [
