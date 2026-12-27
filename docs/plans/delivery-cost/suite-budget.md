@@ -70,6 +70,39 @@ brings the operator the gap before tier 2 starts. The operator then adds the wor
 to go on knowing it is expected to miss. After each tier merges, the whole suite's unit-seconds are compared with the
 target again. The target isn't met by dropping assertions or by raising a limit.
 
+### Restated from the run at `691e9385`
+
+The idle run on Olorin at `691e9385`, main with epic 2, is checked in beside the baseline
+(`baseline/timings-691e938.json`, `baseline/README.md`): 3,799s, 14,968 unit-seconds at four workers, 6,669 tests and
+the baseline's two skips. Both runs took about 57s more than their unit-seconds over four, so a 3,000s wall needs about
+11,770 unit-seconds: 3,200 have to go, not 3,600. The rows below are the table above, the other modules' profile
+(`suite-budget.profile.md`) and the merge queue's own set-up, measured for this restatement, each saving counted once:
+
+| Saving | Estimate, unit-seconds | Rests on |
+| --- | --- | --- |
+| The stories above, overlap taken out | 1,150 to 1,800 | the table above |
+| The same small releases built for each test, with the core leakage scan inside them | 250 to 350 | the profile: two release builds a `lifecycle_support` test, about 1.1s, and 97 builds in `test_linear_qualification` |
+| The installed release built once in each unit | 0 to 200 | the profile: 103 units, about 2.1s each. V26-4505 already counts the compile half of a unit's install |
+| Other modules' deliveries set up by the real commands | 150 to 280 | the profile: `lead-init` 173s, `review-prepare` 111s, `review-reduce` 62s, `handoff` 51s, `lead-assign` 50s |
+| Other modules' tool starts | 100 to 140 | the profile: the same 40 ms a start, for V26-4505 |
+| The merge queue's adopters and candidates, built in each test body | 50 to 100 | below: 216s of the module's 2,009s |
+| Overlap among the rows | -50 to -100 | a shared delivery set-up starts no tool and builds no release, and the installed release's build is a release build |
+| Total | 1,650 to 2,770 | |
+
+The merge queue's own set-up, profiled at `15bc246f` on Olorin, four workers, for all 641 tests: `setUp` is 1.2s and
+`setUpClass` nothing. The fixture is built in each test body: 462 adopters in 46s (2,772 child processes), 793
+candidates in 144s (7,403) and 330 kept copies in 27s (1,268), 216s in all. The other 1,783s of its bodies are the
+queue's own commands. In a sample of three classes, 131 tests and 19,917 child processes, 71% are the queue's own git
+calls: 3,885 `rev-parse --verify`, 2,706 `worktree add`, `remove`, `prune` and `list`, and 1,657 fetches. Fewer would
+need a change to the merge queue itself, which no story here holds, so they are counted at nothing. Where the
+candidates that two cases of a class build are the same, a class can build them once and restore them as decision 3
+says, which is the 50 to 100 above.
+
+**The upper end, 2,770, misses the 3,000s target.** It leaves 12,200 unit-seconds, about 3,107s, and the lower end leaves
+13,320, about 3,387s, over the 3,300s budget. The target needs about 430 unit-seconds more than any saving found. The
+merge queue's own git calls are the largest repeat left: 71% of the sample's child processes, in a module of 2,009s. Only
+a change to the queue reaches them. The lead brings this to the operator before tier 2 starts.
+
 ## Decisions recorded here
 
 1. **Unit-seconds decide a story, wall time decides the epic.** Each story records its modules' unit-seconds at its base
