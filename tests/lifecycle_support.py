@@ -63,8 +63,8 @@ def _kept(case: object, name: str, build) -> Path:
         cls.addClassCleanup(shutil.rmtree, kept[""], True)
         cls.addClassCleanup(delattr, cls, "kept_lifecycle_builds")
     if name not in kept:
-        folder = kept[""] / str(len(kept))
-        folder.mkdir()
+        # A folder of its own each time, so a build that failed leaves the next case its own error, not this one's folder.
+        folder = Path(tempfile.mkdtemp(dir=kept[""]))
         build(folder)
         kept[name] = folder
     return kept[name]

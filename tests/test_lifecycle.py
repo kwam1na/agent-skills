@@ -1001,13 +1001,18 @@ class KeptBuildRestoreTests(LifecycleFixture, unittest.TestCase):
     """The fixture's releases and repository are built once for the class and copied for each case: a case that breaks
     them, in whatever order the cases run, leaves the next case the ones built."""
 
-    def built(self) -> tuple[str, str, str, str]:
-        """The digests of the case's two releases, its repository's head and its working tree."""
+    def built(self) -> tuple[str, str, str, str, list]:
+        """The digests of the case's two releases, its repository's head and its working tree, and what identifies each
+        kept build's files on disk: a build that ran again writes them anew."""
+        kept = type(self).kept_lifecycle_builds
+        files = sorted(path for name, folder in kept.items() if name for path in folder.rglob("*") if path.is_file()
+                       and ".git" not in path.relative_to(folder).parts)
         return (
             hashlib.sha256(self.v1[0].read_bytes() + self.v1[1].read_bytes()).hexdigest(),
             hashlib.sha256(self.v2[0].read_bytes() + self.v2[1].read_bytes()).hexdigest(),
             run_git(self.repository, "rev-parse", "HEAD"),
             unrelated_digest(self.repository),
+            [(str(path), path.stat().st_ino, path.stat().st_mtime_ns) for path in files],
         )
 
     def assert_as_built(self) -> None:
@@ -1050,6 +1055,21 @@ class KeptBuildRestoreTests(LifecycleFixture, unittest.TestCase):
         shutil.rmtree(self.repository)
         self.v1[0].unlink()
         self.assertFalse(self.repository.exists())
+
+    def test_the_class_cleanup_removes_what_the_class_kept(self) -> None:
+        kept = []
+
+        class Throwaway(LifecycleFixture, unittest.TestCase):
+            def test_kept(case) -> None:
+                kept.append(type(case).kept_lifecycle_builds[""])
+                case.assertTrue(kept[0].is_dir())
+
+        result = unittest.TestResult()
+        unittest.TestSuite([Throwaway("test_kept")]).run(result)
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        self.assertEqual(len(kept), 1)
+        self.assertFalse(kept[0].exists())
+        self.assertNotIn("kept_lifecycle_builds", Throwaway.__dict__)
 
 
 if __name__ == "__main__":
