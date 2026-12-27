@@ -372,7 +372,7 @@
     {
       "id": "s1-gate",
       "text": "If V26-4504's restated estimates miss 3,000s, the operator answers before tier 2 starts",
-      "state": "waiting",
+      "state": "done",
       "who": "Kwamina"
     },
     {
