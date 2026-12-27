@@ -1903,8 +1903,57 @@ def state_script() -> Path:
     return script
 
 
+# The state commands run in this process, through the tool's own `main`, where a process of their own adds nothing.
+# Each takes its locks through the tool's file_lock, which an open file holds as well in this process as in a child;
+# exits as main returns; has no timeout of its own; starts no process; and names its writer from the file it was
+# loaded from, which is the file a child would run. Any other command, a "-" that reads stdin, and any call while another
+# thread runs or a hosted token is in the environment, which a child is started without, still starts a process.
+STATE_IN_PROCESS = frozenset({"init", "journal", "handoff", "capture-review"})
+
+
+def state_in_process(args: tuple[str, ...]):
+    """The loaded state tool that runs `args` in this process, or None when they start a process: see above."""
+    if not args or args[0] not in STATE_IN_PROCESS or "-" in args:
+        return None
+    if os.environ.get("RUN_DELIVERY_STATE_CALLS") == "process" or threading.active_count() > 1:
+        return None
+    quarantine_hosted_checkout(None)  # as run does: it learns the token names a child is started without
+    if any(name in os.environ for name, _, _ in HOSTED_TOKENS):
+        return None
+    tool = state_reader(state_script())
+    return tool if tool is not None and callable(getattr(tool, "main", None)) else None
+
+
 def state_tool(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return run([sys.executable, "-B", str(state_script()), "--dir", str(cfg().state), *args], check=check)
+    argv = [sys.executable, "-B", str(state_script()), "--dir", str(cfg().state), *args]
+    tool = state_in_process(args)
+    if tool is None:
+        return run(argv, check=check)
+    if PASS_READS is not None:
+        PASS_READS.ran(argv)  # a write: the base head is read again, as after a child
+    out, err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+    named = sys.argv[0]
+    sys.argv[0] = argv[2]  # a usage line names the tool, as a child's does
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = tool.main([str(arg) for arg in argv[3:]])
+            except Terminated:
+                raise
+            except SystemExit as error:  # argparse's refusal of the arguments
+                code = error.code if isinstance(error.code, int) else 1 if error.code else 0
+                if isinstance(error.code, str):
+                    print(error.code, file=sys.stderr)
+            except Exception:
+                traceback.print_exc()
+                code = 1
+            sys.stdout.flush()
+    finally:
+        sys.argv[0] = named
+    done = subprocess.CompletedProcess(argv, code or 0, out.buffer.getvalue().decode("utf-8"), err.getvalue())
+    if check and done.returncode != 0:
+        raise Stop(f"{' '.join(map(str, argv[:4]))} ... failed: {(done.stderr or done.stdout).strip()[-600:]}")
+    return done
 
 
 # What a read takes from the state tool as a module: the three calls its `show` command makes, and its refusal.
@@ -19984,7 +20033,18 @@ def handed_entry(doc: dict, key: str) -> int:
     raise Stop(f"{key} has no hand-off or merge in the journal for its check to name")
 
 
-def accept_no_change(c, key: str, entry: dict) -> None:
+def lead_note(args) -> str | None:
+    """`--note`'s text, one line the lead adds to the hand-off check's notes; None without one. Refused when empty."""
+    note = getattr(args, "note", None)
+    if note is None:
+        return None
+    note = " ".join(note.split())
+    if not note:
+        raise Stop("--note gives the line the lead adds to the hand-off check: it can't be empty")
+    return note
+
+
+def accept_no_change(c, key: str, entry: dict, note: str | None = None) -> None:
     """Accept a no-change hand-off: its evidence ran at a head the base still holds, and names every one of the story's
     criteria. The record then holds the story settled: never queued, never removed, counted as done."""
     if entry["stage"] == "settled":
@@ -20012,7 +20072,8 @@ def accept_no_change(c, key: str, entry: dict) -> None:
     # The check is journaled first, naming the hand-off, so the acceptance after it can name the check.
     state_tool("journal", "--kind", "handoff.checked", "--subject", key, "--because", str(handed_entry(load_state(), key)), "--data", json.dumps(
                    {"head": base_head, "rounds": 0, "afterMerge": False, "noChange": True,
-                    "notes": [f"its evidence names each of its criteria: {', '.join(criteria)}"]}))
+                    "notes": [f"its evidence names each of its criteria: {', '.join(criteria)}",
+                              *([note] if note is not None else [])]}))
     state_tool("handoff", "--accept", key)
     append_log("acceptance", key, {"head": base_head, "noChange": True, "ready": False, "blocked": {}})
     rebuild_plan(c)
@@ -20199,10 +20260,13 @@ def accept_named(c, args) -> None:
         raise Stop("the binding names a provider, so a candidate with no lead selection runs the provider's answer, "
                    "and the fallback only when the provider can't give one: --full-suite can't promise the fallback; "
                    "choose the checks with --checks")
+    note = lead_note(args)
     if args.requeue:
         if takes:
             raise Stop("--take goes with an acceptance: a re-queue takes back a stopped candidate whose hand-off was "
                        "already accepted")
+        if note is not None:
+            raise Stop("--note goes with an acceptance: a re-queue writes no hand-off check for it to join")
         requeue(c, key, args)
         return
     doc = load_state()
@@ -20218,7 +20282,7 @@ def accept_named(c, args) -> None:
                        "to take")
         if args.checks is not None:
             check_ids(c, args.checks, "--checks")  # refused as before; a no-change story runs no checks
-        accept_no_change(c, key, waiting)
+        accept_no_change(c, key, waiting, note)
         return
     if not item:
         raise Stop(f"{key} is not in the queue; the lane has not handed it off")
@@ -20515,7 +20579,7 @@ def accept_named(c, args) -> None:
     # The check is journaled first, naming the hand-off, so the acceptance after it can name the check.
     state_tool("journal", "--kind", "handoff.checked", "--subject", key, "--because", str(handed_entry(load_state(), key)), "--data", json.dumps(
                    {"head": head, "rounds": len(set(numbers)), "afterMerge": merged, "noChange": False,
-                    "notes": [review_note, *decisions]}))
+                    "notes": [review_note, *decisions, *([note] if note is not None else [])]}))
     if not merged:
         # Read again after a --take's grants, which the authorization's ownership then holds.
         authorization = _validator().handoff_authorization(load_state()["state"] if takes else doc["state"], item)
@@ -32986,7 +33050,10 @@ def main(argv: list[str] | None = None) -> None:
                    "whole-file claim on it, then accept; repeatable, and needs --why. Before hand-off, review-prepare "
                    "and handoff refuse an out-of-lane file, and lead-own --grant clears it")
     p.add_argument("--why", help="with --reuse: why that reuse is safe; with --take: why the lane takes each file, "
-                   "journalled as the lead's decision"); p.set_defaults(fn=lead_accept)
+                   "journalled as the lead's decision")
+    p.add_argument("--note", help="one line the lead adds to the hand-off check's notes, which the record and the line "
+                   "map show beside the acceptance, such as what the story's tests add")
+    p.set_defaults(fn=lead_accept)
     p = command(sub, "lead-base-broken", help="name the base broken before a base re-run's verdict, ending a re-run at "
                 "that head")
     p.add_argument("--head", required=True, help="the base head that is broken")
