@@ -59,6 +59,24 @@ still names its own path. Over two of the run-delivery modules, 780 unit-seconds
 workers, that saved 30 of them, about 4%: the start still pays for the interpreter and
 the work, and only the compile went.
 
+A seventh was the installed release the run-delivery tests share. `installed_release()`
+built and installed it once per test process, about 2 seconds, and a run starts one
+process per unit. It is now built once in a run, in a folder the runner makes beside the
+kept code and removes as the run ends. It is kept under the sha256 of what it is built
+from, read by content: the profile's files, the stored runtime, the code that builds and
+installs it, and the build steps themselves. An edit, even one that keeps the size and
+modification time, gives a new build. A lock on the key lets the first unit to ask build
+it while the others wait, and a marker written last tells a finished build from one a
+stopped unit left half done. The shared build is read-only, so a write into it fails
+rather than changing what another unit sees. Making the install itself read-only broke
+two dozen cases: some write into their install on purpose, and every copy a case made of
+a file kept its read-only mode. So the run shares the archive and one installed tree,
+which holds only relative links, and each unit installs by copying that tree into a
+writable folder of its own. Removing the run's folder makes it writable again first,
+since a read-only folder's files cannot be removed. Each unit that uses the release
+saves about 2.2 seconds, 59 of 1,387 unit-seconds over seven of the run-delivery
+modules.
+
 ## Why This Matters
 
 The suite is the gate, so its time is every delivery's time. The work then grew back
