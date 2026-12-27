@@ -383,6 +383,10 @@
         {
           "id": "v26-4512-6",
           "text": "A module or class left unconverted is named with the reason."
+        },
+        {
+          "id": "v26-4512-7",
+          "text": "The modules' unit-seconds at the base and the head are recorded."
         }
       ],
       "after": [
