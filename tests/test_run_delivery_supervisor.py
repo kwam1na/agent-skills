@@ -8847,6 +8847,7 @@ class CloseMarkedOnEachPathTests(unittest.TestCase):
     closing_entry = CloseStoppedPartwayTests.closing_entry
     drawn = CloseStoppedPartwayTests.drawn
     finish_with_resume = CloseStoppedPartwayTests.finish_with_resume
+    build_fixture = CloseStoppedPartwayTests.build_fixture
     fixture = CloseStoppedPartwayTests.fixture
     marks = CloseStoppedPartwayTests.marks
     once = CloseStoppedPartwayTests.once
