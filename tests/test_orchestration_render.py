@@ -2129,6 +2129,16 @@ class LiveProgramHubTests(unittest.TestCase):
         listed = mock.patch.object(render_state, "verified_entries", return_value=entries)
         listed.start()
         self.addCleanup(listed.stop)
+        # The hub's tag holds the minute, so every draw is given the same one: only the records can move it.
+        ran, real = [], subprocess.run
+
+        def run(argv, *args, **kwargs):
+            ran.append("--stamp" in argv)
+            return real([*argv, "--now", "2026-12-03T12:30:00Z"], *args, **kwargs)
+
+        drawing = mock.patch.object(render_state.subprocess, "run", run)
+        drawing.start()
+        self.addCleanup(drawing.stop)
         status, headers, body = self.get(f"{address}/program/admin")
         page = body.decode("utf-8")
         self.assertEqual(status, 200)
@@ -2140,17 +2150,11 @@ class LiveProgramHubTests(unittest.TestCase):
         self.assertEqual(doc["lines"][0]["stops"], [0, 1])
         tag = headers["ETag"]
         # A 304 asks only for the stamp: the page is never drawn for it.
-        ran, real = [], subprocess.run
-
-        def run(argv, *args, **kwargs):
-            ran.append("--stamp" in argv)
-            return real(argv, *args, **kwargs)
-
-        with mock.patch.object(render_state.subprocess, "run", run):
-            self.assertEqual(self.get(f"{address}/program/admin/", {"If-None-Match": tag})[0], 304)
-            self.assertEqual(ran, [True])
-            self.assertEqual(self.get(f"{address}/program/admin", {"If-None-Match": '"other"'})[0], 200)
-            self.assertEqual(ran, [True, True, False])
+        ran.clear()
+        self.assertEqual(self.get(f"{address}/program/admin/", {"If-None-Match": tag})[0], 304)
+        self.assertEqual(ran, [True])
+        self.assertEqual(self.get(f"{address}/program/admin", {"If-None-Match": '"other"'})[0], 200)
+        self.assertEqual(ran, [True, True, False])
         # The member's record moves: its story lands and it closes. The next check draws it so.
         (member / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "merged"}],
                                                        "finish": [{"met": True}]}), encoding="utf-8")
