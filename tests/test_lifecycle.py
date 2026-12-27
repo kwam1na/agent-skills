@@ -1032,7 +1032,9 @@ class KeptBuildRestoreTests(LifecycleFixture, unittest.TestCase):
         forge_provenance_failure(*self.v1)
         self.v2[0].write_bytes(b"not a release")
         self.v2[1].unlink()
-        self.assertNotEqual(self.built()[0], type(self).first_built[0])
+        broken = hashlib.sha256(self.v1[0].read_bytes() + self.v1[1].read_bytes()).hexdigest()
+        self.assertNotEqual(broken, type(self).first_built[0])
+        self.assertFalse(self.v2[1].exists())
 
     def test_a_case_that_changes_its_repository_leaves_the_next_the_built_one(self) -> None:
         self.assert_as_built()
