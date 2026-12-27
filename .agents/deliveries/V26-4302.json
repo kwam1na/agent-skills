@@ -306,6 +306,10 @@
         {
           "id": "v26-4510-4",
           "text": "Decision 2's id and assertion checks pass, and their output, an empty one included, is in the hand-off."
+        },
+        {
+          "id": "v26-4510-5",
+          "text": "A class left unconverted is named with the reason."
         }
       ]
     }
