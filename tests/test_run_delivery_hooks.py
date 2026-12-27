@@ -2,7 +2,8 @@
 session in a delivery its role and next command.
 
 Every role row runs the hook with a working directory different from the payload's cwd: the role comes from the
-payload, never from the process. Each case builds its own delivery in a temporary folder and starts no host session.
+payload, never from the process. Each class builds the delivery once for each lane-checkout setting, by the real
+commands, and puts it back in the same folder for each case, which starts no host session.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import fcntl
 import importlib.util
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.test_run_delivery import (POSIX_ONLY, TOOL_RELATIVE, Fixture, bytecode_under, commit, installed_release,
-                                     setup_delivery, sh)
+                                     kept_fixture, setup_delivery, sh)
 from tests.quiet_git import quieten
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +45,39 @@ def dead_pid() -> int:
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
     return proc.pid
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # it exists, but isn't ours to signal
+        return True
+
+
+def folder_processes(folder: Path) -> list[str]:
+    """Each process, other than this one, whose command line names the case's folder, as "pid: command"."""
+    names = (str(folder), os.path.realpath(folder))
+    rows = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+    return [f"{pid}: {command}" for pid, _, command in (row.strip().partition(" ") for row in rows)
+            if int(pid) != os.getpid() and any(name in command for name in names)]
+
+
+def kept_case_fixture(case: unittest.TestCase, build, *args, **settings):
+    """kept_fixture's copy of the delivery `build` makes, and a check that it holds for every case: whatever the case
+    left running in its folder, found there as the case ends, is gone by the pid it ran as once the case's cleanup has
+    run, and nothing runs there, before the next case gets the folder back."""
+    ran: list[str] = []
+    folder: list[Path] = []
+    case.addCleanup(lambda: case.assertEqual(
+        ([row for row in ran if pid_alive(int(row.split(":", 1)[0]))], folder_processes(folder[0])), ([], []),
+        "a process the case started outlived its cleanup"))
+    made = kept_fixture(case, build, *args, **settings)
+    folder.append((made[0] if isinstance(made, tuple) else made).tmp)
+    case.addCleanup(lambda: ran.extend(folder_processes(folder[0])))
+    return made
 
 
 def module_at(path: Path, name: str):
@@ -65,6 +101,9 @@ class HookCase(unittest.TestCase):
         self.assertEqual(bytecode_under(self.generation), [], "the case left bytecode in the installed generation")
 
     def fixture(self, lane_checkout: str = "lanes/{key}") -> Fixture:
+        return kept_case_fixture(self, self.build_fixture, lane_checkout)
+
+    def build_fixture(self, lane_checkout: str) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         # The lead's commands run in a session of their own, never the one running this test.
@@ -952,6 +991,76 @@ class ThroughTheDispatcherTests(HookCase):
         self.assertIn("Delivery FX-1: the lead isn't listening", output["systemMessage"])
         self.assertEqual(len(self.held(fx)), 1)
         self.assertEqual(bytecode_under(fx.main / ".agent-skills/current"), [])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class KeptDeliveryRestoreTests(HookCase):
+    """Three alike cases on the class's one kept delivery. Each finds it as built, then leaves a process running in its
+    folder, which its cleanup stops by the pid it recorded, and breaks the delivery. Before the next case's copy goes
+    back, that pid is gone and nothing runs in the folder. The last case's pid is checked at class cleanup."""
+
+    left: list = []
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.left = []
+        cls.addClassCleanup(cls.assert_nothing_left)
+
+    @classmethod
+    def assert_nothing_left(cls) -> None:
+        alive = [pid for _, pid in cls.left if pid_alive(pid)]
+        for pid in alive:  # never leave one behind, even when the check below fails
+            os.kill(pid, signal.SIGKILL)
+        assert alive == [], f"a planted process outlived its case: {alive}"
+
+    def fixture(self, lane_checkout: str = "lanes/{key}") -> Fixture:
+        copy = shutil.copytree
+
+        def checked(source, destination, *args, **kwargs):
+            for folder, pid in self.left:
+                if Path(destination) == folder:
+                    self.assertEqual((pid_alive(pid), folder_processes(folder)), (False, []),
+                                     "an earlier case's process still runs where its copy goes back")
+            return copy(source, destination, *args, **kwargs)
+
+        with mock.patch.object(shutil, "copytree", checked):
+            return super().fixture(lane_checkout)
+
+    def as_built(self, fx: Fixture) -> None:
+        self.assertFalse((fx.main / "src/broken.txt").exists())
+        self.assertTrue((fx.main / ".agents/run-delivery.json").is_file())
+        self.assertNotIn("FX_BROKEN", fx.env)
+        self.assertEqual(folder_processes(fx.tmp), [])
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
+        self.assertEqual(self.held(fx), [])
+
+    def leave_running_and_break(self, fx: Fixture) -> None:
+        planted = subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(60)", str(fx.tmp / "planted")])
+        self.addCleanup(lambda: (planted.poll() is None and planted.kill(), planted.wait()))
+        self.assertEqual([row.split(":", 1)[0] for row in folder_processes(fx.tmp)], [str(planted.pid)])
+        type(self).left.append((fx.tmp, planted.pid))
+        self.mode(fx, lead_may_stop="enforce")
+        self.stop(fx)
+        self.assertEqual(len(self.held(fx)), 1)  # the stop it held, journalled in the record
+        (fx.main / "src/broken.txt").write_text("broken\n")
+        (fx.main / ".agents/run-delivery.json").unlink()
+        fx.env["FX_BROKEN"] = "1"
+
+    def test_a_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
+
+    def test_a_second_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
+
+    def test_a_third_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
 
 
 class HookDocumentationTests(unittest.TestCase):

@@ -9,6 +9,7 @@ commit as they were, and a dropped criterion leaves its story and its other crit
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,10 +17,43 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.test_run_delivery import (Fixture, add_story, commit, doctor_lines, installed_release, plan_delivery,
-                                     setup_delivery, sh, write_results)
+from tests.test_run_delivery import (Fixture, add_story, commit, doctor_lines, installed_release, kept_fixture,
+                                     plan_delivery, setup_delivery, sh, write_results)
 
 RUN_QUIETLY = True
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # it exists, but isn't ours to signal
+        return True
+
+
+def folder_processes(folder: Path) -> list[str]:
+    """Each process, other than this one, whose command line names the case's folder, as "pid: command"."""
+    names = (str(folder), os.path.realpath(folder))
+    rows = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+    return [f"{pid}: {command}" for pid, _, command in (row.strip().partition(" ") for row in rows)
+            if int(pid) != os.getpid() and any(name in command for name in names)]
+
+
+def kept_case_fixture(case: unittest.TestCase, build, *args, **settings):
+    """kept_fixture's copy of the delivery `build` makes, and a check that it holds for every case: whatever the case
+    left running in its folder, found there as the case ends, is gone by the pid it ran as once the case's cleanup has
+    run, and nothing runs there, before the next case gets the folder back."""
+    ran: list[str] = []
+    folder: list[Path] = []
+    case.addCleanup(lambda: case.assertEqual(
+        ([row for row in ran if pid_alive(int(row.split(":", 1)[0]))], folder_processes(folder[0])), ([], []),
+        "a process the case started outlived its cleanup"))
+    made = kept_fixture(case, build, *args, **settings)
+    folder.append((made[0] if isinstance(made, tuple) else made).tmp)
+    case.addCleanup(lambda: ran.extend(folder_processes(folder[0])))
+    return made
 
 
 class LeadPlanChangeTests(unittest.TestCase):
@@ -30,17 +64,22 @@ class LeadPlanChangeTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def lead(self) -> tuple[Fixture, object]:
-        """The fixture delivery, started, and what a refused change must leave as it was."""
-        fx = Fixture(self.generation, self.receipt)
-        self.addCleanup(fx.close)
-        path = plan_delivery(fx)
-        code, out = fx.flow("lead-init", cwd=fx.main)
-        self.assertEqual(code, 0, out)
+        """The fixture delivery, started, and what a refused change must leave as it was. The class builds it once and
+        puts it back in the same folder for each case."""
+        fx, path = kept_case_fixture(self, self.build_lead)
         read = lambda p: p.read_bytes() if p.exists() else None
         held = lambda: (path.read_bytes(), (fx.main / "docs/plan.md").read_bytes(), read(fx.tmp / "record/plan.json"),
                         read(fx.tmp / "record/journal.jsonl"), read(fx.tmp / "flow-log/plan-changes.jsonl"),
                         sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout)
         return fx, held
+
+    def build_lead(self) -> tuple[Fixture, Path]:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        path = plan_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return fx, path
 
     def refused(self, fx: Fixture, held, argv: list[str], words: str) -> None:
         before = held()
@@ -676,7 +715,11 @@ class ApprovalWaitTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def gated(self, *gating: dict) -> Fixture:
-        """The fixture delivery, started, with two waiting approvals that gate nothing yet, and `gating` after them."""
+        """The fixture delivery, started, with two waiting approvals that gate nothing yet, and `gating` after them. The
+        class builds each once and puts it back in the same folder for each case."""
+        return kept_case_fixture(self, self.build_gated, *gating)
+
+    def build_gated(self, *gating: dict) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         path = plan_delivery(fx)

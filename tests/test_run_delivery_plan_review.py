@@ -19,13 +19,46 @@ import unittest
 from pathlib import Path
 
 from tests.test_run_delivery import POSIX_ONLY, ROOT, Fixture, call, commit, doctor_binding, installed_release, \
-    plan_delivery, sh
+    kept_fixture, plan_delivery, sh
 
 RUN_QUIETLY = True
 
 OC, AT = "lens.outcome-correctness", "lens.adversarial-testing"
 FLOW = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
 SHORT = {OC: "outcome-correctness", AT: "adversarial-testing"}
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # it exists, but isn't ours to signal
+        return True
+
+
+def folder_processes(folder: Path) -> list[str]:
+    """Each process, other than this one, whose command line names the case's folder, as "pid: command"."""
+    names = (str(folder), os.path.realpath(folder))
+    rows = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+    return [f"{pid}: {command}" for pid, _, command in (row.strip().partition(" ") for row in rows)
+            if int(pid) != os.getpid() and any(name in command for name in names)]
+
+
+def kept_case_fixture(case: unittest.TestCase, build, *args, **settings):
+    """kept_fixture's copy of the delivery `build` makes, and a check that it holds for every case: whatever the case
+    left running in its folder, found there as the case ends, is gone by the pid it ran as once the case's cleanup has
+    run, and nothing runs there, before the next case gets the folder back."""
+    ran: list[str] = []
+    folder: list[Path] = []
+    case.addCleanup(lambda: case.assertEqual(
+        ([row for row in ran if pid_alive(int(row.split(":", 1)[0]))], folder_processes(folder[0])), ([], []),
+        "a process the case started outlived its cleanup"))
+    made = kept_fixture(case, build, *args, **settings)
+    folder.append((made[0] if isinstance(made, tuple) else made).tmp)
+    case.addCleanup(lambda: ran.extend(folder_processes(folder[0])))
+    return made
 
 
 def store(fx: Fixture) -> Path:
@@ -84,7 +117,8 @@ def with_slug(fx: Fixture, path: str, slug: str, body: str | None = None) -> Non
 
 
 class PlanReviewCase(unittest.TestCase):
-    """A fixture repository and the installed release, shared by the cases below."""
+    """A fixture repository and the installed release, shared by the cases below: each class builds the repository
+    once and puts it back in the same folder for each case."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -92,6 +126,9 @@ class PlanReviewCase(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        return kept_case_fixture(self, self.build_fixture)
+
+    def build_fixture(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         return fx
