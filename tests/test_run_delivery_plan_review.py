@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_run_delivery import POSIX_ONLY, ROOT, Fixture, call, commit, doctor_binding, installed_release, \
     kept_fixture, plan_delivery, sh
@@ -40,11 +41,12 @@ def pid_alive(pid: int) -> bool:
 
 
 def folder_processes(folder: Path) -> list[str]:
-    """Each process, other than this one, whose command line names the case's folder, as "pid: command"."""
+    """Each process, other than this one, whose command line names the case's folder, as "pid: command". A row
+    that starts with no pid, the rest of a command line holding a newline, is not a process of its own."""
     names = (str(folder), os.path.realpath(folder))
     rows = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
     return [f"{pid}: {command}" for pid, _, command in (row.strip().partition(" ") for row in rows)
-            if int(pid) != os.getpid() and any(name in command for name in names)]
+            if pid.isdigit() and int(pid) != os.getpid() and any(name in command for name in names)]
 
 
 def kept_case_fixture(case: unittest.TestCase, build, *args, **settings):
@@ -173,6 +175,22 @@ class KeptCaseGuardTests(unittest.TestCase):
     def test_a_case_that_starts_nothing_passes(self) -> None:
         result = self.run_case(start=False, stop=False)
         self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+    def test_a_process_table_row_that_starts_with_no_pid_breaks_no_check(self) -> None:
+        # As ps prints the rest of a command line that holds a newline, as a row of its own, on a busy machine.
+        real = subprocess.run
+
+        def table(argv, *args, **kwargs):
+            done = real(argv, *args, **kwargs)
+            if argv[:2] == ["ps", "-A"]:
+                done.stdout += "next line of another process's command\n"
+            return done
+
+        with mock.patch.object(subprocess, "run", table):
+            for start, stop in ((False, False), (True, True)):
+                with self.subTest(start=start):
+                    result = self.run_case(start=start, stop=stop)
+                    self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
 
 
 class PlanReviewCase(unittest.TestCase):
