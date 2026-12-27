@@ -1244,6 +1244,15 @@ def remove_release(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+class InstalledRelease(types.SimpleNamespace):
+    """A built release. Classes copy its `vars()` onto themselves, so the run's shared folder is read through a
+    property, not held as a field: copied, it would hide a class's own method of that name."""
+
+    @property
+    def shared(self) -> Path | None:
+        return self._shared
+
+
 def installed_release() -> types.SimpleNamespace:
     """The run-delivery release built from this tree and installed once, shared by every class in the module. Under
     `scripts/run-tests.py` the build is the run's, made once for each source it is built from and kept read-only, and
@@ -1252,11 +1261,11 @@ def installed_release() -> types.SimpleNamespace:
         return RELEASE_CACHE["release"]
     from tests import SHARED_RELEASES
     # Not built yet, or built for another module whose cleanup has since removed it.
-    built = types.SimpleNamespace()
+    built = InstalledRelease()
     # The module's own folder, which its cases may write in: a newer build beside this one, say.
     built.build = Path(tempfile.mkdtemp(prefix="run-delivery-release-"))
     unittest.addModuleCleanup(remove_release, built.build)
-    built.shared = None
+    built._shared = None
     if SHARED_RELEASES is None:
         home = built.build
         build_installed(home)
@@ -1272,7 +1281,7 @@ def installed_release() -> types.SimpleNamespace:
                 build_installed(home)
                 (home / "built").write_text("")
                 seal(home)
-        built.shared = home
+        built._shared = home
         for name in ("runtime", "install"):
             shutil.copytree(home / name, built.build / name, symlinks=True)
             seal(built.build / name, writable=True)
