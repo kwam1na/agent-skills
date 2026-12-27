@@ -20,6 +20,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.quiet_git import quieten
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run-tests.py"
 READER = ROOT / "skills" / "orchestrate-work" / "scripts" / "check_failures.py"
@@ -1052,6 +1054,7 @@ class ParallelRunnerTests(unittest.TestCase):
                                             "user.email=t@example.com", *args], check=True, capture_output=True,
                                            text=True).stdout.strip()
         git("init", "--quiet")
+        quieten(self.root)
         git("add", "-A")
         git("commit", "--quiet", "-m", "suite")
         head = git("rev-parse", "HEAD")

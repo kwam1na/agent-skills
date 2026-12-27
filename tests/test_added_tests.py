@@ -15,6 +15,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from tests.quiet_git import quieten
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "added-tests.py"
 RUNNER = ROOT / "scripts" / "run-tests.py"
@@ -50,6 +52,7 @@ class AddedTestsTests(unittest.TestCase):
         kept = "import unittest\n\nclass Kept(unittest.TestCase):\n    def test_kept(self): pass\n"
         (cls.root / "tests" / "test_kept.py").write_text(kept)
         cls.git("init", "--quiet", "--initial-branch=main")
+        quieten(cls.root)
         cls.git("add", "-A")
         cls.git("commit", "--quiet", "-m", "base")
         cls.base = cls.git("rev-parse", "HEAD")

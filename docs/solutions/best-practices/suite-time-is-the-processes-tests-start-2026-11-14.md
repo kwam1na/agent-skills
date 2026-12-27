@@ -76,6 +76,18 @@ writable folder of its own. Removing the run's folder makes it writable again fi
 since a read-only folder's files cannot be removed. Each unit that uses the release
 saves about 2.2 seconds, 59 of 1,387 unit-seconds over seven of the run-delivery
 modules.
+Its folder is read through a property, not held as a field: several classes copy
+the release's fields onto themselves, and a field named `shared` hid a method of that
+name.
+
+Together these took the idle suite on the reference machine from 15,858 unit-seconds and
+a 4,021s wall to 12,997 and 3,299s. A 3,000s wall would have needed about 11,800, so
+the wall budget came down to 3,600s rather than 3,000.
+
+A shared set-up saves only the build it skips. Where each case's own processes cost more
+than the build, sharing saves little: one module's restore helper was estimated at 80 to
+120 unit-seconds and measured 9, and the work as a whole was estimated at about 3,000 and
+measured about 2,000. So time a case's own run against its set-up before estimating.
 
 ## Why This Matters
 

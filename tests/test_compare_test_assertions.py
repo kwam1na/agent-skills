@@ -15,6 +15,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from tests.quiet_git import quieten
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "compare-test-assertions.py"
 
@@ -209,6 +211,7 @@ class AssertionComparisonTests(unittest.TestCase):
             (root / "tests").mkdir()
             git = lambda *args: subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
             git("init", "--quiet", "--initial-branch=main")
+            quieten(root)
             (root / "tests" / "helpers.py").write_text(HELPERS)
             (root / PATH).write_text(BASE)
             git("add", "-A")
