@@ -367,6 +367,10 @@
         {
           "id": "v26-4512-2",
           "text": "Each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds."
+        },
+        {
+          "id": "v26-4512-3",
+          "text": "A case that changes its delivery leaves nothing for the next, shown by a case that breaks its fixture on purpose."
         }
       ],
       "after": [
