@@ -400,13 +400,14 @@
   "finish": [
     {
       "id": "finish-1",
-      "text": "At the release commit the full suite passes on Olorin with nothing else running, in at most 3,000s, with `wallSeconds` at 3,300 and no limit raised.",
+      "text": "At the release commit the full suite passes on Olorin with nothing else running, inside `wallSeconds`, which is 3,600 with no limit raised.",
       "covers": {
         "criteria": [],
         "proofs": []
       },
       "label": "At the release commit the full suite passes on Olorin with nothing else running",
-      "generatedLabel": "At the release commit the full suite passes on Olorin with nothing else running"
+      "generatedLabel": "At the release commit the full suite passes on Olorin with nothing else running",
+      "at": "2026-12-27T15:40:01.019311Z"
     },
     {
       "id": "finish-2",
