@@ -2474,10 +2474,11 @@ class KeptFixtureRestoreTests(unittest.TestCase):
     next. Each case finds the delivery as it was built, starts a supervisor that keeps its queue's serve and its live
     view running, and breaks the delivery. Before the next case's copy goes back into the folder, the processes the
     case left, found by the folder from the process table rather than from the locks the cleanup reads, are gone,
-    and so is every pid their lock recorded. The cases are alike, so they hold in any order."""
+    and so is every pid the process table showed for the folder while the case ran. The cases are alike, so they hold
+    in any order."""
 
     run_quietly = True
-    # (folder, recorded pids, the rows `case_processes` found) for each case that left a supervisor running.
+    # (folder, the pids `case_processes` found, its rows) for each case that left a supervisor running.
     left: list = []
 
     @classmethod
@@ -2549,8 +2550,12 @@ class KeptFixtureRestoreTests(unittest.TestCase):
             rows = wait_for(all_three, "the supervisor, its queue and its live view in the process table", 60)
         except AssertionError as error:
             raise AssertionError(f"{error}; found {seen}") from None
-        pids = [lock_of(fx)["pid"], *(child["pid"] for child in children)]
-        self.assertTrue(all(pid_alive(pid) for pid in pids), pids)
+        recorded = [lock_of(fx)["pid"], *(child["pid"] for child in children)]
+        # What the restore checks are the pids the folder found, not the ones the lock records: the cleanup reads the
+        # lock, and a check that read it too would miss what the cleanup misses.
+        pids = [int(row.split(" ", 1)[0]) for row in rows]
+        self.assertTrue(set(recorded) <= set(pids), (recorded, rows))
+        self.assertTrue(all(pid_alive(pid) for pid in pids), rows)
         type(self).left.append((fx.tmp, pids, rows))
         (fx.main / "src/broken.txt").write_text("broken\n")
         (fx.main / ".agents/run-delivery.json").unlink()
