@@ -1,7 +1,7 @@
 ---
 title: "A suite's time is the processes its tests start, and where they are made to wait"
 date: 2026-11-14
-last_updated: 2026-12-19
+last_updated: 2026-12-27
 category: best-practices
 module: test-suite
 problem_type: best_practice
@@ -47,6 +47,47 @@ folder, with whatever the earlier case left running there stopped first.
 `kept_fixture()` in `tests/test_run_delivery.py` does this. One class went from 482
 seconds to 181 run alone, eight more gave back 452 unit seconds between them, and the
 suite went from 1,748 seconds to 1,625.
+
+A sixth was the tool starts' compiling again. `tests/cached_main.py` kept a started
+script's code, but under a key that held its path, in a folder each test process made
+for itself, and every module the script imported was compiled afresh. Each unit installs
+its release at a new path, so no unit's start found another's code. The code is now kept
+by its source's sha256 alone, in one folder the runner makes for the whole run, and the
+modules a tool imports from outside the standard library are kept the same way. As code
+is loaded it takes the name of the file it was loaded for, so each release's traceback
+still names its own path. Over two of the run-delivery modules, 780 unit-seconds at four
+workers, that saved 30 of them, about 4%: the start still pays for the interpreter and
+the work, and only the compile went.
+
+A seventh was the installed release the run-delivery tests share. `installed_release()`
+built and installed it once per test process, about 2 seconds, and a run starts one
+process per unit. It is now built once in a run, in a folder the runner makes beside the
+kept code and removes as the run ends. It is kept under the sha256 of what it is built
+from, read by content: the profile's files, the stored runtime, the code that builds and
+installs it, and the build steps themselves. An edit, even one that keeps the size and
+modification time, gives a new build. A lock on the key lets the first unit to ask build
+it while the others wait, and a marker written last tells a finished build from one a
+stopped unit left half done. The shared build is read-only, so a write into it fails
+rather than changing what another unit sees. Making the install itself read-only broke
+two dozen cases: some write into their install on purpose, and every copy a case made of
+a file kept its read-only mode. So the run shares the archive and one installed tree,
+which holds only relative links, and each unit installs by copying that tree into a
+writable folder of its own. Removing the run's folder makes it writable again first,
+since a read-only folder's files cannot be removed. Each unit that uses the release
+saves about 2.2 seconds, 59 of 1,387 unit-seconds over seven of the run-delivery
+modules.
+Its folder is read through a property, not held as a field: several classes copy
+the release's fields onto themselves, and a field named `shared` hid a method of that
+name.
+
+Together these took the idle suite on the reference machine from 15,858 unit-seconds and
+a 4,021s wall to 12,997 and 3,299s. A 3,000s wall would have needed about 11,800, so
+the wall budget came down to 3,600s rather than 3,000.
+
+A shared set-up saves only the build it skips. Where each case's own processes cost more
+than the build, sharing saves little: one module's restore helper was estimated at 80 to
+120 unit-seconds and measured 9, and the work as a whole was estimated at about 3,000 and
+measured about 2,000. So time a case's own run against its set-up before estimating.
 
 ## Why This Matters
 
@@ -111,6 +152,31 @@ fixture's own files. A restored copy keeps one port across cases, and a case tha
 started its own listener there failed. Three such classes kept a fixture per case;
 their builds took under three seconds. A case with settings no other case uses keeps
 its own fixture too.
+
+Keeping code must not make the proof that a tool leaves no bytecode vacuous. Kept code
+goes only through `tests/cached_main.py`, which never writes bytecode beside a source,
+and never through `PYTHONPYCACHEPREFIX`: a tool that inherited it and lost its own guard
+would write into that folder instead, and the tests that look beside it would pass. The
+tests that check a tool leaves no bytecode, and what each proves:
+
+| Test | Proves |
+| --- | --- |
+| `tests.test_delivery_views_history.HistoryCommandTests.test_the_views_scripts_leave_no_bytecode_beside_them_without_the_variable` | the guards of `render.py`, `snapshot.py` and `review_projection.py`. Each one removed fails it |
+| `tests.test_orchestration_state.StateToolTests.test_tools_write_no_bytecode_beside_the_scripts` | `delivery_state.py`'s guard. Removed, `journal_words` leaves its bytecode |
+| `tests.test_update_provenance.UpdateProvenanceTests.test_the_writer_leaves_no_bytecode_beside_it` | `update-provenance.py`'s guard |
+| `tests.test_run_delivery.ReleaseInstallTests.test_loading_the_release_validator_writes_no_bytecode` | the guard `run_delivery.py` sets as it loads the release's validator |
+| `tests.test_hooks.BytecodeTests.test_a_dispatch_leaves_no_bytecode_in_the_generation` | the dispatcher's `PYTHONDONTWRITEBYTECODE` for its hooks. `test_the_control_writes_bytecode_without_the_guards` shows the folder fills without it |
+| `tests.test_host_exposure.ClaudeHookExposureTests.test_the_installed_command_runs_the_dispatcher_and_never_exits_2` | only leftovers: the command runs with `-B` |
+| `tests.test_run_delivery_hooks.ThroughTheDispatcherTests.test_a_block_reaches_the_host_and_the_second_stop_is_a_warn_and_no_bytecode_is_left` | only leftovers: `-B` and the inherited variable |
+| `tests.test_cut_release.RealRunTests.test_the_run_writes_nothing_to_the_repository` | only leftovers: the variable is inherited |
+| `tests.test_run_delivery.StateReadInProcessTests.test_a_read_is_what_the_command_prints_and_runs_no_command` and `test_a_state_tool_that_cannot_be_read_with_is_run_as_a_command` | only leftovers: the reads run in a process that writes none |
+| `tests.test_run_delivery.ReleaseInstallTests.test_no_bytecode_is_left_under_the_source_skills` and `tests.test_merge_queue.ContractTests.test_no_bytecode_is_written_beside_the_scripts` | only leftovers: they start nothing |
+| the `tearDown` checks of `CharacterizationCase`, `RunDeliveryReleaseAndNamesTests`, `CollidingDeliveryTests`, `HookCase`, `PrReviewCase`, `ReviewWaitTests` and `RoundInFlightTests` | only leftovers: their tools start through `tests/cached_main.py` with `-B` |
+
+Each guard named above was removed in turn, with its file's provenance refreshed, and
+its test failed when run through `scripts/run-tests.py`. A new test of a tool's guard
+starts the tool plainly, without `-B`, with `PYTHONDONTWRITEBYTECODE` and
+`PYTHONPYCACHEPREFIX` both removed from its environment.
 
 ## Related
 

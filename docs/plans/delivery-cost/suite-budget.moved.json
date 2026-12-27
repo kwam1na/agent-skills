@@ -1,0 +1,1253 @@
+{
+  "schemaVersion": "suite-moved/1",
+  "ids": [
+    {
+      "id": "tests.test_collab_two_machines.ReachBoundTests.test_convergence_is_measured_from_the_step_s_last_command",
+      "to": "tests.test_collab_two_machines.PassBoundTests.test_a_step_s_passes_are_those_begun_before_it_was_first_seen_to_hold",
+      "why": "the two-machine row is judged in sync-loop passes counted from the step's last entry, not wall time from its last command (#904)"
+    },
+    {
+      "id": "tests.test_collab_two_machines.ReachBoundTests.test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record",
+      "to": "tests.test_collab_two_machines.PassBoundTests.test_the_merge_reaches_the_peer_in_passes_counted_from_the_merge_s_own_stamp",
+      "why": "the fixed 10s reach bound became a count of passes from the merge's own stamp (#904)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_follow_line_is_added_only_where_the_proven_host_runs_the_command",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_every_host_is_given_the_one_shot_command_and_none_is_offered_follow",
+      "why": "the follow line is no longer added for any host, which the target asserts (#915)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_one_shot_command_is_the_printed_default_and_names_the_host_s_own_background_command",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_every_host_is_given_the_one_shot_command_and_none_is_offered_follow",
+      "why": "every host is now given the one-shot command, and none is offered --follow (#915)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_stop_hook_and_the_orientation_offer_follow_only_where_the_proven_host_runs",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_the_stop_hook_and_the_orientation_never_offer_follow",
+      "why": "the stop hook and the orientation now never offer --follow (#915)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_a_settled_no_change_prerequisite_releases_the_direct_assignment",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_a_settled_no_change_prerequisite_releases_the_direct_assignment",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_confirmed_advancement_needs_current_grants_before_a_detached_integration_review",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_confirmed_advancement_needs_current_grants_before_a_detached_integration_review",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_remote_plan_change_blocks_a_new_launch_and_checkout_after_an_earlier_receipt",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_remote_plan_change_blocks_a_new_launch_and_checkout_after_an_earlier_receipt",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_repeated_lane_start_requires_the_owning_branch_and_an_approved_ancestor_before_session_or_prepare",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_repeated_lane_start_requires_the_owning_branch_and_an_approved_ancestor_before_session_or_prepare",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_reservation_checks_current_local_inputs_and_accepts_an_unrelated_registration_change",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_reservation_checks_current_local_inputs_and_accepts_an_unrelated_registration_change",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_seed_interruption_and_late_hold_do_not_duplicate_initial_work",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_seed_interruption_and_late_hold_do_not_duplicate_initial_work",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    }
+  ],
+  "assertions": [
+    {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "commit(built.install, 'Initial')",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the install's other steps, now `commit(install, \"Initial\")`, so a run builds and installs once"
+    },
+    {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "rebound = descriptor_text.replace(built.descriptor['workflowContentSha256'], built.workflow_digest)",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the build's other steps, which rebind the same digest from the same descriptor and view"
+    },
+    {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "sh('git', 'init', '-q', cwd=built.install)",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the install's other steps, now `sh(\"git\", \"init\", \"-q\", cwd=install)`"
+    },
+    {
+      "function": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
+      "assertion": "self.assertEqual(len([name for name in self.kept() if name.endswith('.code')]), 1)",
+      "to": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
+      "why": "now 2: the script's code is still kept once across both spellings of its path, and the module it imports is kept too, under decision 4"
+    },
+    {
+      "function": "tests/test_test_environment.py::CachedMainTests.test_one_source_at_two_paths_keeps_a_code_object_for_each",
+      "assertion": "self.assertEqual(len(self.kept()), 2)",
+      "to": "tests/test_test_environment.py::CachedMainTests.test_one_source_at_two_paths_keeps_a_code_object_for_each",
+      "why": "now 1: one source is kept once, whatever path holds it, and each path's traceback still names that path, under decision 4"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "code, out = fx.flow('lead-init', cwd=m)",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "commit(m, 'FX-1: FX-3 needs no in-app checks')",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "if assign: | self.assign(fx)",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "path = setup_delivery(fx)",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=m)",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "code, out = fx.flow('lead-accept', 'FX-2', cwd=m)",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "commit(m, 'hold the candidate sensor')",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "hand_off(fx, 'FX-2', 'lane-1')",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "self.assertEqual(fx.flow('lead-init', cwd=m)[0], 0)",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)",
+      "count": 2
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "self.assertEqual(json.loads(synced.stdout)['outcome'], 'synced')",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "sh('git', 'push', 'origin', 'HEAD:feature/FX-1', cwd=m)",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LiveLeadChangesTests.held_check",
+      "assertion": "synced = sh(*argv, 'sync', 'FX-2', cwd=m, env=fx.env)",
+      "to": "tests/test_run_delivery.py::LiveLeadChangesTests.build_held",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "commit(fx.main, \"FX-1: the plan's decisions\")",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.decided",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'HEAD:feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_decided",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "code, out = fx.flow('lead-assign', 'FX-2', '--lane', 'lane-1', '--title', 'Lane 1', cwd=m)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "fx.flow('lead-init', cwd=m)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "return (fx, path, fx.lane('FX-2'))",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.no_change_lane",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_no_change_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_check_stays_current_through_commits_that_change_no_shipped_file",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_check_stays_current_through_commits_that_change_no_shipped_file",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_clip_counts_only_through_the_next_lead_rebuild_and_only_at_a_current_head",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_clip_counts_only_through_the_next_lead_rebuild_and_only_at_a_current_head",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_finish_change_adds_the_line_to_the_record_and_the_plan",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_finish_change_adds_the_line_to_the_record_and_the_plan",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_finish_change_with_text_rewords_the_line_in_the_delivery_file_the_plan_and_the_record",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_finish_change_with_text_rewords_the_line_in_the_delivery_file_the_plan_and_the_record",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_hand_edit_to_a_criterion_appears_as_unrecorded",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_hand_edit_to_a_criterion_appears_as_unrecorded",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_lanes_check_changes_the_plan_only_through_the_next_lead_rebuild",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_no_change_story_with_no_criteria_is_refused_naming_it_and_the_fix",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_no_change_story_with_no_criteria_is_refused_naming_it_and_the_fix",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_plan_the_view_cant_read_is_refused_before_anything_is_kept",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_plan_the_view_cant_read_is_refused_before_anything_is_kept",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_removed_story_leaves_the_record_and_stays_in_the_plan_marked_removed",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_removed_story_leaves_the_record_and_stays_in_the_plan_marked_removed",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_requirement_naming_adapter_arguments_matches_the_logged_ones",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_requirement_naming_adapter_arguments_matches_the_logged_ones",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_running_supervisor_builds_from_the_delivery_file_as_it_stands",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_running_supervisor_builds_from_the_delivery_file_as_it_stands",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_running_supervisor_outlives_a_delivery_file_saved_mid_edit",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_running_supervisor_outlives_a_delivery_file_saved_mid_edit",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_second_separator_reaches_the_adapter_as_given",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_second_separator_reaches_the_adapter_as_given",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_after_lead_init_without_a_why_is_refused_by_every_registering_command",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_after_lead_init_without_a_why_is_refused_by_every_registering_command",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_before_any_registering_command_is_never_an_unrecorded_edit",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_before_any_registering_command_is_never_an_unrecorded_edit",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_between_lead_setup_and_lead_init_is_frozen_with_the_plan_and_needs_no_why",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_added_between_lead_setup_and_lead_init_is_frozen_with_the_plan_and_needs_no_why",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_registered_mid_delivery_records_an_added_change_with_its_why_and_lead_plan_why_can_restate_it",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_a_story_registered_mid_delivery_records_an_added_change_with_its_why_and_lead_plan_why_can_restate_it",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_concurrent_rebuilds_lose_no_update",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_concurrent_rebuilds_lose_no_update",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_each_writer_gives_planned_work_its_order_and_files_and_the_lead_holds_and_clears_a_story",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_each_writer_gives_planned_work_its_order_and_files_and_the_lead_holds_and_clears_a_story",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_evidence_is_waived_only_for_the_items_the_lead_accepted_as_blocked",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_evidence_is_waived_only_for_the_items_the_lead_accepted_as_blocked",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_assign_rebuilds_for_a_story_it_registers",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_assign_rebuilds_for_a_story_it_registers",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_init_keeps_only_id_text_and_met_in_the_record_and_writes_the_approved_plan",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_init_keeps_only_id_text_and_met_in_the_record_and_writes_the_approved_plan",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_adds_a_whole_story_in_one_command_which_lead_assign_then_accepts",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_adds_a_whole_story_in_one_command_which_lead_assign_then_accepts",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_change_adds_criteria_and_refuses_what_it_cant_keep",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_change_adds_criteria_and_refuses_what_it_cant_keep",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_change_records_before_and_after_and_commits_the_delivery_file",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_change_records_before_and_after_and_commits_the_delivery_file",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_refuses_a_whole_story_it_cant_add_and_writes_nothing",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_refuses_a_whole_story_it_cant_add_and_writes_nothing",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_removes_a_story_added_without_a_why_and_records_no_added_change_for_it",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_removes_a_story_added_without_a_why_and_records_no_added_change_for_it",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_takes_an_after_key_a_sibling_holds_and_still_refuses_one_held_by_nothing",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plan_takes_an_after_key_a_sibling_holds_and_still_refuses_one_held_by_nothing",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plans_added_heading_takes_the_lanes_latest_tier_and_never_repeats_one",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_lead_plans_added_heading_takes_the_lanes_latest_tier_and_never_repeats_one",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_registration_waits_for_the_plans_lock_so_a_whole_story_add_is_never_registered_twice",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_registration_waits_for_the_plans_lock_so_a_whole_story_add_is_never_registered_twice",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_the_supervisors_sweep_leaves_a_story_with_no_why_unregistered_and_goes_on",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_the_supervisors_sweep_leaves_a_story_with_no_why_unregistered_and_goes_on",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_two_sweeps_with_no_change_write_nothing",
+      "assertion": "fx = self.fixture()",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.fresh",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::RunDeliveryPlanTests.test_two_sweeps_with_no_change_write_nothing",
+      "assertion": "plan_delivery(fx)",
+      "to": "tests/test_run_delivery.py::RunDeliveryPlanTests.build_planned",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "commit(m, 'FX-1: FX-2 needs no in-app checks')",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "commit(wt, 'FX-2: one')",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "fx.flow('review-prepare', 'FX-2', '--round', '1', cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "path = setup_delivery(fx)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.head = sh('git', 'rev-parse', 'HEAD', cwd=wt).stdout.strip()",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('gate', 'FX-2', cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('lead-assign', 'FX-2', '--lane', 'lane-1', '--title', 'Lane 1', cwd=m)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('lead-init', cwd=m)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('open-pr', 'FX-2', '--title', 'FX-2: one', '--body-file', body, cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('review-prepare', 'FX-2', '--round', '1', cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "self.ok('review-reduce', 'FX-2', '--round', '1', cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "sh('git', 'push', '-q', '-u', 'origin', 'HEAD:feature/FX-2', cwd=wt)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=m)",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "write_results(review, 1, 'FX-2', fx.lenses(wt))",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_pr_review.py::PrReviewCase.setUp",
+      "assertion": "wt = self.wt = fx.lane('FX-2')",
+      "to": "tests/test_run_delivery_pr_review.py::PrReviewCase.build_ready",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.lane",
+      "assertion": "if assign: | self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.lane",
+      "assertion": "if assign: | self.assertIn('lane-start FX-3 --base feature/FX-1', out)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.lane",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_failed_prepare_runs_again_on_the_next_lane_start",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_hand_off_with_lead_moves_is_left_to_the_publisher_which_moves_and_posts_once",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'lead': {'candidate.handed': ['Submit for review']}})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_handoff_that_finds_its_post_already_on_the_ticket_posts_nothing_again",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_handoff_whose_post_is_refused_still_hands_off_and_the_publisher_posts_it_once",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_an_earlier_record_made_is_made_again_under_this_one",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_before_the_start_is_posted_waits_for_it",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_made_or_not_offered_before_the_start_holds_the_start_back",
+      "assertion": "for (review, status, outcome) in ((['Submit for review'], 'In Review', 'skip'), (['Complete'], 'Backlog', 'handled')): | with self.subTest(outcome=outcome): | fx, backend = self.lane({'start': ['Start work'], 'review': review, 'reviewWhen': 'pr-open', 'targets': {'Submit for review': 'In Review'}})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_made_under_an_earlier_record_isnt_made_again",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_not_offered_is_handled_once",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Complete'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_owed_at_handoff_before_the_start_still_lets_the_start_be_made",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_refused_at_handoff_is_left_for_the_lead",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_review_move_stopped_partway_is_resumed_by_the_next_run",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review', 'Complete'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_a_story_lead_init_seeds_is_refined_then_started_once_its_lane_starts",
+      "assertion": "fx, backend = self.lane({'refine': ['Groom'], 'targets': {'Groom': 'Backlog'}, 'start': ['Start work']}, assign=False)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_an_adapter_that_prints_no_json_never_fails_open_pr_or_handoff",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_by_hand_open_pr_and_handoff_print_the_review_move_and_nothing_moves",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'}, updates='manual')",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_each_storys_review_move_is_its_own",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_handoff_makes_a_review_move_open_pr_left_owed",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_handoff_posts_its_own_update_once_under_its_journal_entry",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_handoff_waits_for_the_ledger_lock_before_its_journal_write",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_in_manual_mode_handoff_posts_nothing_itself",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']}, updates='manual')",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_makes_the_checkout_and_records_the_start_the_publisher_moves_once",
+      "assertion": "fx, backend = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_refuses_a_base_the_binding_doesnt_serve",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_refuses_a_checkout_or_branch_it_didnt_make_for_the_story",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_refuses_a_checkout_or_branch_it_didnt_make_for_the_story",
+      "assertion": "fx2, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_refuses_a_checkout_started_on_another_base",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_lane_start_starts_again_after_a_reassignment",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_running_lane_start_again_leaves_the_lanes_focus_alone",
+      "assertion": "fx, _ = self.lane({'start': ['Start work']})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_the_brief_names_the_lane_commands_and_the_turn_rule",
+      "assertion": "fx, _ = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'gates-passed'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_this_records_own_review_marker_is_a_move_found_not_one_from_an_earlier_record",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_with_gates_passed_open_pr_makes_the_move_once_the_gates_pass",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'gates-passed'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_with_no_review_when_open_pr_prints_the_move_and_nothing_moves",
+      "assertion": "for review_pr in (False, True): | with self.subTest(review_pr=review_pr): | fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review']}, review_pr=review_pr)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_with_pipeline_green_only_pr_review_makes_the_move",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pipeline-green'}, review_pr=True)",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_with_pr_open_open_pr_makes_the_review_move_once",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_tracker.py::LaneCommandTests.test_with_the_publisher_lane_start_open_pr_and_handoff_print_no_move_for_anyone_to_make",
+      "assertion": "fx, backend = self.lane({'start': ['Start work'], 'review': ['Submit for review'], 'reviewWhen': 'pr-open'})",
+      "to": "tests/test_run_delivery_tracker.py::LaneCommandTests.build_lane",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery.py::LaneStartAndReadinessTests.delivery",
+      "assertion": "tracker = {**conf['tracker'], **backend.adapter(), 'transitions': {'start': ['Start work']} if transitions is None else transitions}",
+      "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | code, out = fx.flow('lead-accept', key, cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | self.checkouts[key] = hand_off(fx, key, lane)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LiveViewAddressTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::LiveViewAddressTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.fixture",
+      "assertion": "add_story(fx, path, 'FX-4', lane='lane-3')",
+      "to": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.build_lanes",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.fixture",
+      "assertion": "path = supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.build_lanes",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main, env=node_environment(fx, fx.env, '22.6.0'))",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_killed_supervisor_is_reported_and_resume_stops_its_orphans_and_repeats_nothing",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_running_supervisor_restarts_its_children_and_reports_one_that_wont_stay_up",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_supervisor_that_closes_the_delivery_stops",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_children_start_with_default_signals_and_an_accepted_draft_is_made_ready_and_merged",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_doctor_names_a_child_that_ignores_a_signal_where_the_host_shows_it",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_lead_close_stops_a_running_supervisor_after_its_pass",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_one_supervisor_per_record_and_its_first_line_is_the_live_view",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "backend = tracked(fx, backend_class, updates)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "commit(fx.main, 'FX-1: no finish lines')",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "commit(fx.main, 'FX-1: approvals')",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::ApprovalWaitTests.gated",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::ApprovalWaitTests.build_gated",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "path = plan_delivery(fx)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.lead",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_lead_plan_changes.py::LeadPlanChangeTests.build_lead",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "commit(fx.main, \"FX-1: the record inside the lead's checkout\")",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "path = setup_delivery(fx)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_hooks.py::HookCase.fixture",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_hooks.py::HookCase.build_fixture",
+      "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorCloseHoldTests.closable_fixture",
+      "assertion": "return kept_fixture(self, self.build_closable)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorCloseHoldTests.closable_fixture",
+      "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | commit(fx.main, 'FX-1: a binding based elsewhere')",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | self.closable(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.test_the_delivery_s_base_decides_when_the_binding_names_another",
+      "assertion": "for (delivery_says, binding_says, runs) in (('gate', 'focused', 1), ('focused', 'gate', 0)): | with self.subTest(delivery=delivery_says, binding=binding_says): | sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorPostureTipTests.build_based_elsewhere",
+      "why": "moved out of the subTest loop into the class's build, which kept_again runs once and puts back for each pass after closing what the pass before left running (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "return kept_fixture(self, self.build_fixture, updates=updates, transitions=transitions, **declared)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.leave_running_and_break",
+      "assertion": "self.assertTrue(all((pid_alive(pid) for pid in pids)), rows)",
+      "removed": "that every pid the folder search found while the planted supervisor ran was still running at the check; a pass's short-lived render can exit in between, so the check now keeps the rows still running and requires the lock's pids among them, as test_a_short_lived_child_that_exits_before_the_check_is_left_out_of_what_the_restore_checks proves",
+      "why": "the race made the case fail on a render that exited between the search and the check, under load"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.fixture",
+      "assertion": "with mock.patch.object(shutil, 'copytree', checked): | return kept_fixture(self, self.build_fixture)",
+      "to": "tests/test_run_delivery_supervisor.py::KeptFixtureRestoreTests.fixture",
+      "why": "the same kept build, now through kept_again, which also puts it back for each pass of a case's subTest loop after closing what the pass before left running"
+    }
+  ]
+}

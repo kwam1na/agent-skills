@@ -139,6 +139,40 @@
     "lead": true,
     "catalogue": [
       {
+        "id": "tests.test_added_tests",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "--failures",
+          ".failures-tests.test_added_tests.json",
+          "-p",
+          "test_added_tests.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_added_tests.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600,
+        "report": {
+          "path": ".failures-tests.test_added_tests.json",
+          "format": "check-failures/1"
+        },
+        "namedTests": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "--failures",
+          ".failures-tests.test_added_tests.json",
+          "{ids}"
+        ]
+      },
+      {
         "id": "tests.test_adoption",
         "argv": [
           ".venv/bin/python",
@@ -509,6 +543,40 @@
           "4",
           "--failures",
           ".failures-tests.test_collab_two_machines.json",
+          "{ids}"
+        ]
+      },
+      {
+        "id": "tests.test_compare_test_assertions",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "--failures",
+          ".failures-tests.test_compare_test_assertions.json",
+          "-p",
+          "test_compare_test_assertions.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_compare_test_assertions.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600,
+        "report": {
+          "path": ".failures-tests.test_compare_test_assertions.json",
+          "format": "check-failures/1"
+        },
+        "namedTests": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "--failures",
+          ".failures-tests.test_compare_test_assertions.json",
           "{ids}"
         ]
       },

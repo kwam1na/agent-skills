@@ -53,6 +53,54 @@ def build_version(parent: Path, release_id: str) -> tuple[Path, Path]:
     return archive, metadata
 
 
+def _kept(case: object, name: str, build) -> Path:
+    """The folder `build(folder)` fills, built once for the case's class under `name` and removed after the class.
+    A build reads only the unchanged corpus, so every case of the class would build the same bytes."""
+    cls = type(case)
+    kept = cls.__dict__.get("kept_lifecycle_builds")
+    if kept is None:
+        kept = cls.kept_lifecycle_builds = {"": Path(tempfile.mkdtemp(prefix="kept-lifecycle-"))}
+        cls.addClassCleanup(shutil.rmtree, kept[""], True)
+        cls.addClassCleanup(delattr, cls, "kept_lifecycle_builds")
+    if name not in kept:
+        # A folder of its own each time, so a build that failed leaves the next case its own error, not this one's folder.
+        folder = Path(tempfile.mkdtemp(dir=kept[""]))
+        build(folder)
+        kept[name] = folder
+    return kept[name]
+
+
+def kept_release(case: object, archive: Path, metadata: Path, *, release_id: str, profile_id: str) -> tuple[Path, Path]:
+    """What `build_release(CORPUS_ROOT, archive, metadata, ...)` writes, as the case's own copy. The release is built
+    once for the case's class and each set of settings, and copied to these paths for every case that asks: its bytes
+    depend on neither path, so a case may change or remove its copy and the next case still gets the built one."""
+    def build(folder: Path) -> None:
+        build_release(CORPUS_ROOT, folder / "release.zip", folder / "release.json",
+                      release_id=release_id, profile_id=profile_id)
+
+    built = _kept(case, repr(("release", release_id, profile_id)), build)
+    metadata.parent.mkdir(parents=True, exist_ok=True)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built / "release.zip", archive)
+    shutil.copyfile(built / "release.json", metadata)
+    return archive, metadata
+
+
+def kept_version(case: object, parent: Path, release_id: str) -> tuple[Path, Path]:
+    """`build_version(parent, release_id)`, built once for the case's class: see `kept_release`."""
+    return kept_release(case, parent / f"{release_id}.zip", parent / f"{release_id}.release.json",
+                        release_id=release_id, profile_id="core")
+
+
+def kept_repository(case: object, parent: Path) -> Path:
+    """`initialize_repository(parent)`, built once for the case's class and copied into `parent` for each case, so a
+    case that commits to it, changes it or removes it leaves the next case the repository as built."""
+    built = _kept(case, "repository", initialize_repository) / "adopting-repository"
+    root = parent / "adopting-repository"
+    shutil.copytree(built, root, symlinks=True)
+    return root
+
+
 # A core skill with no dependencies, so the same hook-bearing release can be adopted too.
 HOOK_SKILL = "compound-delivery-kernel"
 HOLD_SCRIPT = (
@@ -177,9 +225,10 @@ class LifecycleFixture:
         self.maintenance_environment.start()
         self.temporary = tempfile.TemporaryDirectory()
         self.base = Path(self.temporary.name)
-        self.repository = initialize_repository(self.base)
-        self.v1 = build_version(self.base, "core-v1")
-        self.v2 = build_version(self.base, "core-v2")
+        # Built once for the class and copied for each case: see `kept_release`.
+        self.repository = kept_repository(self, self.base)
+        self.v1 = kept_version(self, self.base, "core-v1")
+        self.v2 = kept_version(self, self.base, "core-v2")
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
