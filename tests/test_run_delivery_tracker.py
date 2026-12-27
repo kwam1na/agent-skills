@@ -2559,7 +2559,11 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
 
     def lane(self, transitions: dict, review_pr: bool = False, assign: bool = True, **tracker):
         """FX-3 (lane-2) assigned, with a contract-only tracker; in-app checks off, so a hand-off needs only rounds.
-        Without `assign`, FX-3 is the story lead-init seeds on lane-2, and no lead-assign follows."""
+        Without `assign`, FX-3 is the story lead-init seeds on lane-2, and no lead-assign follows. Built once for each
+        set of settings and put back for each case: see `kept_fixture`."""
+        return self.harness.kept_fixture(self, self.build_lane, transitions, review_pr=review_pr, assign=assign, **tracker)
+
+    def build_lane(self, transitions: dict, review_pr: bool = False, assign: bool = True, **tracker):
         h = self.harness
         fx = self.fixture()
         m = fx.main
