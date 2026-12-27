@@ -2533,7 +2533,8 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "", "an earlier case left changes")
         self.assertEqual([e["kind"] for e in kinds(fx, "delivery.closed")], [])
 
-    def leave_running_and_break(self, fx: Fixture) -> None:
+    def leave_running_and_break(self, fx: Fixture, before_check=None) -> None:
+        """`before_check`, given, sees the rows the folder found before the check reads which still run."""
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
         children = wait_for(lambda: len((settled_lock(fx).get("children") or [])) == 2 and settled_lock(fx)["children"],
@@ -2552,6 +2553,8 @@ class KeptFixtureRestoreTests(unittest.TestCase):
             rows = wait_for(all_three, "the supervisor, its queue and its live view in the process table", 60)
         except AssertionError as error:
             raise AssertionError(f"{error}; found {seen}") from None
+        if before_check is not None:
+            before_check(rows)
         recorded = [lock_of(fx)["pid"], *(child["pid"] for child in children)]
         # What the restore checks are the pids the folder found, not the ones the lock records: the cleanup reads the
         # lock, and a check that read it too would miss what the cleanup misses.
@@ -2582,6 +2585,24 @@ class KeptFixtureRestoreTests(unittest.TestCase):
         fx = self.fixture()
         self.as_built(fx)
         self.leave_running_and_break(fx)
+
+    def test_a_short_lived_child_that_exits_before_the_check_is_left_out_of_what_the_restore_checks(self):
+        fx = self.fixture()
+        self.as_built(fx)
+        # As a supervisor pass's own render is: a child in the case's folder, named as one, that exits on its own.
+        go = fx.tmp / "child-may-exit"
+        child = subprocess.Popen([sys.executable, "-c", "import os, sys, time\nwhile not os.path.exists(sys.argv[1]): "
+                                  "time.sleep(0.05)", str(go), str(fx.tmp / "render_state.py")], cwd=fx.main)
+        self.addCleanup(lambda: (child.poll() is None and child.kill(), child.wait()))
+
+        def exits(rows: list) -> None:
+            self.assertIn(str(child.pid), [row.split(" ", 1)[0] for row in rows], "the folder never found the child")
+            go.write_text("")
+            child.wait(timeout=30)
+
+        self.leave_running_and_break(fx, before_check=exits)
+        self.assertNotIn(child.pid, type(self).left[-1][1])
+        self.assertTrue(type(self).left[-1][1], "the supervisor's own pids are still what the restore checks")
 
     def test_each_pass_of_a_loop_finds_the_delivery_as_built_after_the_one_before_left_it_running_and_broken(self):
         folders = []
