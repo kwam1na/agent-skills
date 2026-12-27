@@ -48,6 +48,9 @@
       "owns": [
         "tests/test_run_delivery_supervisor.py"
       ]
+    },
+    "lane-4": {
+      "owns": []
     }
   },
   "stories": {
@@ -262,7 +265,10 @@
       "lane": "lane-1",
       "after": [
         "V26-4507",
-        "V26-4508"
+        "V26-4508",
+        "V26-4510",
+        "V26-4511",
+        "V26-4512"
       ],
       "criteria": [
         {
@@ -281,6 +287,113 @@
           "id": "v26-4509-4",
           "text": "If it is over 3,000 s, nothing is lowered. The lead records the gap and the heaviest remaining classes, and asks the operator."
         }
+      ]
+    },
+    "V26-4510": {
+      "title": "Build the lifecycle tests' small releases once per class, not per test",
+      "lane": "lane-4",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4510-1",
+          "text": "Each converted class builds its releases once for each set of settings, and each case starts from a restored copy."
+        },
+        {
+          "id": "v26-4510-2",
+          "text": "A case that changes its release or its repository leaves nothing for the next, shown by a case that breaks its fixture on purpose."
+        },
+        {
+          "id": "v26-4510-3",
+          "text": "Each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds."
+        },
+        {
+          "id": "v26-4510-4",
+          "text": "Decision 2's id and assertion checks pass, and their output, an empty one included, is in the hand-off."
+        },
+        {
+          "id": "v26-4510-5",
+          "text": "A class left unconverted is named with the reason."
+        },
+        {
+          "id": "v26-4510-6",
+          "text": "The modules' unit-seconds at the base and the head are recorded, on Olorin, in one session."
+        }
+      ]
+    },
+    "V26-4511": {
+      "title": "Build the installed run-delivery release once per suite run, not once per unit",
+      "lane": "lane-1",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4511-1",
+          "text": "In one suite run the release is built and installed once for each distinct source and profile, and every unit that asks for it gets that install, or its own copy where a case writes to it."
+        },
+        {
+          "id": "v26-4511-2",
+          "text": "An edit to any file the release is built from, a same-size edit with its modification time put back included, gives a new build at the next run."
+        },
+        {
+          "id": "v26-4511-3",
+          "text": "A unit run without the runner still builds its own release and passes."
+        },
+        {
+          "id": "v26-4511-4",
+          "text": "The folder is removed after a pass, a failure and an interrupt, and two suites at once neither share nor remove each other's."
+        },
+        {
+          "id": "v26-4511-5",
+          "text": "No case can change the shared install for another: a case that writes into it on purpose fails or is given its own copy."
+        },
+        {
+          "id": "v26-4511-6",
+          "text": "Decision 2's id and assertion checks pass."
+        },
+        {
+          "id": "v26-4511-7",
+          "text": "The unit-seconds at the base and the head are recorded."
+        }
+      ],
+      "after": [
+        "V26-4505"
+      ]
+    },
+    "V26-4512": {
+      "title": "Share the real-command delivery set-ups in the smaller run-delivery test modules",
+      "lane": "lane-3",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4512-1",
+          "text": "Each converted class builds a set-up once for each set of settings, through kept_fixture() or the same restore-per-case pattern."
+        },
+        {
+          "id": "v26-4512-2",
+          "text": "Each converted class passes in order, reversed and shuffled, and the record gives the command and the three seeds."
+        },
+        {
+          "id": "v26-4512-3",
+          "text": "A case that changes its delivery leaves nothing for the next, shown by a case that breaks its fixture on purpose."
+        },
+        {
+          "id": "v26-4512-4",
+          "text": "Any process a case starts is gone, by its recorded pid, before the next case is restored."
+        },
+        {
+          "id": "v26-4512-5",
+          "text": "Decision 2's id and assertion checks pass, and their output is in the hand-off."
+        },
+        {
+          "id": "v26-4512-6",
+          "text": "A module or class left unconverted is named with the reason."
+        },
+        {
+          "id": "v26-4512-7",
+          "text": "The modules' unit-seconds at the base and the head are recorded."
+        }
+      ],
+      "after": [
+        "V26-4507"
       ]
     }
   },
@@ -302,8 +415,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's…",
-      "generatedLabel": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's…"
+      "label": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's\u2026",
+      "generatedLabel": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's\u2026"
     },
     {
       "id": "finish-3",
@@ -369,7 +482,7 @@
     {
       "id": "s1-gate",
       "text": "If V26-4504's restated estimates miss 3,000s, the operator answers before tier 2 starts",
-      "state": "waiting",
+      "state": "done",
       "who": "Kwamina"
     },
     {

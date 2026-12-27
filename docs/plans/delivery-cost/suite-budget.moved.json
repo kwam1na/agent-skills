@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "suite-moved/1",
+  "ids": [
+    {
+      "id": "tests.test_collab_two_machines.ReachBoundTests.test_convergence_is_measured_from_the_step_s_last_command",
+      "to": "tests.test_collab_two_machines.PassBoundTests.test_a_step_s_passes_are_those_begun_before_it_was_first_seen_to_hold",
+      "why": "the two-machine row is judged in sync-loop passes counted from the step's last entry, not wall time from its last command (#904)"
+    },
+    {
+      "id": "tests.test_collab_two_machines.ReachBoundTests.test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record",
+      "to": "tests.test_collab_two_machines.PassBoundTests.test_the_merge_reaches_the_peer_in_passes_counted_from_the_merge_s_own_stamp",
+      "why": "the fixed 10s reach bound became a count of passes from the merge's own stamp (#904)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_follow_line_is_added_only_where_the_proven_host_runs_the_command",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_every_host_is_given_the_one_shot_command_and_none_is_offered_follow",
+      "why": "the follow line is no longer added for any host, which the target asserts (#915)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_one_shot_command_is_the_printed_default_and_names_the_host_s_own_background_command",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_every_host_is_given_the_one_shot_command_and_none_is_offered_follow",
+      "why": "every host is now given the one-shot command, and none is offered --follow (#915)"
+    },
+    {
+      "id": "tests.test_lead_wait.ListenerWordsTests.test_the_stop_hook_and_the_orientation_offer_follow_only_where_the_proven_host_runs",
+      "to": "tests.test_lead_wait.ListenerWordsTests.test_the_stop_hook_and_the_orientation_never_offer_follow",
+      "why": "the stop hook and the orientation now never offer --follow (#915)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_a_settled_no_change_prerequisite_releases_the_direct_assignment",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_a_settled_no_change_prerequisite_releases_the_direct_assignment",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_confirmed_advancement_needs_current_grants_before_a_detached_integration_review",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_confirmed_advancement_needs_current_grants_before_a_detached_integration_review",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_remote_plan_change_blocks_a_new_launch_and_checkout_after_an_earlier_receipt",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_remote_plan_change_blocks_a_new_launch_and_checkout_after_an_earlier_receipt",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_repeated_lane_start_requires_the_owning_branch_and_an_approved_ancestor_before_session_or_prepare",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_repeated_lane_start_requires_the_owning_branch_and_an_approved_ancestor_before_session_or_prepare",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_reservation_checks_current_local_inputs_and_accepts_an_unrelated_registration_change",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_reservation_checks_current_local_inputs_and_accepts_an_unrelated_registration_change",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_seed_interruption_and_late_hold_do_not_duplicate_initial_work",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_seed_interruption_and_late_hold_do_not_duplicate_initial_work",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    },
+    {
+      "id": "tests.test_run_delivery.ApprovedAssignmentTests.test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message",
+      "to": "tests.test_run_delivery.ApprovedLaunchTests.test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message",
+      "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
+    }
+  ],
+  "assertions": []
+}

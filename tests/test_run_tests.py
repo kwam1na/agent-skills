@@ -1006,6 +1006,33 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(set(timings["modules"]), {"suite.test_alpha", "suite.test_beta"})
         self.assertIn("suite.test_alpha.One.test_a", timings["testTimes"])
         self.assertGreater(timings["total"], 0)
+        # Outside a git checkout nothing says which commit it ran at.
+        self.assertEqual((timings["commit"], timings["clean"]), (None, None))
+
+    def test_ids_are_listed_and_timings_name_the_commit_and_whether_its_tree_was_clean(self) -> None:
+        self.passing_suite()
+        listed = self.run_runner("--list-ids")
+        self.assertEqual((listed.returncode, listed.stderr), (0, ""))
+        self.assertEqual(listed.stdout.splitlines(), [
+            "suite.test_alpha.One.test_a", "suite.test_alpha.One.test_b", "suite.test_alpha.Two.test_c",
+            "suite.test_alpha.Two.test_d", "suite.test_alpha.Two.test_e", "suite.test_beta.Four.test_g",
+            "suite.test_beta.Three.test_f"])
+        git = lambda *args: subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c",
+                                            "user.email=t@example.com", *args], check=True, capture_output=True,
+                                           text=True).stdout.strip()
+        git("init", "--quiet")
+        git("add", "-A")
+        git("commit", "--quiet", "-m", "suite")
+        head = git("rev-parse", "HEAD")
+        run = self.run_runner("--timings", "timings.json")
+        self.assertEqual(run.returncode, 0, run.stdout)
+        timings = json.loads((self.root / "timings.json").read_text())
+        self.assertEqual((timings["commit"], timings["clean"]), (head, True))
+        # The timings file it wrote is a change now, so the tree is no longer clean.
+        spec = importlib.util.spec_from_file_location("run_tests_checkout_state", RUNNER)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        self.assertEqual(runner.checkout_state(str(self.root)), (head, False))
 
     def outcomes_suite(self) -> None:
         """A test for each way one can end up run, skipped or never reported."""

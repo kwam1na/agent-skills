@@ -52,8 +52,14 @@ The exit code is 0 when every test passed, 1 when any failed, errored, passed
 unexpectedly, timed out or its unit crashed, 2 on a usage error, 3 when every
 test passed and the run went over its budget, 5 when no test ran, as
 under discover, and 130 when the run was interrupted, after every worker and
-whatever it started is stopped. ``--timings`` writes the total,
+whatever it started is stopped. ``--list-ids`` prints every test id discovery
+finds, one a line and sorted, and runs nothing. ``--timings`` writes the total,
 per-unit, per-module and per-test wall times. Standard library only.
+
+It records where it ran: ``commit`` is the checkout's ``HEAD`` as the run
+started and ``clean`` whether its tree had no change then, both ``null``
+outside a git checkout, so a reader can tell a file from another commit, or
+from a tree that wasn't committed, from one of its own.
 
 It also names every test: ``discoveredTests`` holds each id discovery found,
 or with named ids each one they select, whatever became of it.
@@ -863,7 +869,24 @@ def spent(budget: dict, units: list[dict], combined: dict, seconds: float) -> tu
 CODE_VARIABLE = "AGENT_SKILLS_RUN_CODE_CACHE"
 
 
-def write_timings(path: Path, combined: dict, seconds: float, workers: int, units: list[dict]) -> None:
+def checkout_state(top: str) -> tuple[str | None, bool | None]:
+    """The checkout's ``HEAD`` and whether its tree has no change, or ``(None, None)`` outside a git checkout."""
+    def git(*args: str) -> str | None:
+        try:
+            done = subprocess.run(["git", "-C", top, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout if done.returncode == 0 else None
+    commit = git("rev-parse", "--verify", "HEAD")
+    if commit is None:
+        return None, None
+    status = git("status", "--porcelain", "--untracked-files=normal")
+    return commit.strip(), None if status is None else not status.strip()
+
+
+def write_timings(path: Path, combined: dict, seconds: float, workers: int, units: list[dict],
+                  checkout: tuple[str | None, bool | None] = (None, None)) -> None:
     modules: dict[str, float] = {}
     for test, elapsed in combined["timings"].items():
         module = test.rsplit(".", 2)[0]
@@ -880,6 +903,7 @@ def write_timings(path: Path, combined: dict, seconds: float, workers: int, unit
     unreported = {test: combined["unreportedTests"].get(test, "its unit finished without running it")
                   for test in discovered if test not in skipped and test not in combined["timings"]}
     Path(path).write_text(json.dumps({
+        "commit": checkout[0], "clean": checkout[1],
         "total": round(seconds, 3), "workers": workers, "tests": combined["testsRun"],
         "units": ordered(combined["units"]), "modules": ordered(modules), "testTimes": ordered(combined["timings"]),
         "discoveredTests": discovered, "skippedTests": skipped, "unreportedTests": unreported,
@@ -909,6 +933,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--progress", type=Path, default=os.environ.get(PROGRESS_VARIABLE) or None,
                         help=f"keep a {PROGRESS_FORMAT} record here while the run goes; ${PROGRESS_VARIABLE} when absent")
     parser.add_argument("--list", action="store_true", help="print the units, serial ones marked, and run nothing")
+    parser.add_argument("--list-ids", action="store_true", help="print every discovered test id, sorted, and run nothing")
     parser.add_argument("tests", nargs="*", help="test, class or module ids to run instead of the whole suite")
     parser.add_argument("--unit", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
@@ -991,6 +1016,10 @@ def _discover_and_run(args: argparse.Namespace) -> int:
             unit_timeout = max(UNIT_TIMEOUT_FLOOR, derived)
         else:
             timings_note = f"{args.timings_from.name} records no usable time for a current test"
+    if args.list_ids:
+        for test in sorted({test for unit in units for test in unit["ids"]}):
+            print(test)
+        return 0
     if args.list:
         for unit in units:
             mark = "  (serial)" if unit["serial"] else "  (quiet)" if unit["quiet"] else ""
@@ -1001,6 +1030,8 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         units.sort(key=lambda unit: unit["split"])
     note = f" (default: {timings_note})" if timings_note and args.unit_timeout is None else ""
     print(f"unit timeout: {f'{unit_timeout:g}s' if unit_timeout else 'none'}{note}", flush=True)
+    # Where the run started, before anything it runs can change the tree.
+    checkout = checkout_state(args.top_level_dir) if args.timings is not None else (None, None)
     started = time.perf_counter()
     progress = Progress(Path(args.progress), len(units), args.top_level_dir) if args.progress is not None else None
     if progress is not None:
@@ -1031,7 +1062,7 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         lines, over = spent(args.limits, units, combined, seconds)
         print("\n".join(lines), flush=True)
     if args.timings is not None:
-        write_timings(args.timings, combined, seconds, args.workers, units)
+        write_timings(args.timings, combined, seconds, args.workers, units, checkout)
     if not ran_anything(combined):
         return 5
     if not passed:
