@@ -337,6 +337,10 @@
         {
           "id": "v26-4511-4",
           "text": "The folder is removed after a pass, a failure and an interrupt, and two suites at once neither share nor remove each other's."
+        },
+        {
+          "id": "v26-4511-5",
+          "text": "No case can change the shared install for another: a case that writes into it on purpose fails or is given its own copy."
         }
       ],
       "after": [
