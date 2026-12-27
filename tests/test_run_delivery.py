@@ -10657,9 +10657,10 @@ class RunDeliveryPlanTests(unittest.TestCase):
                 read(fx.tmp / "flow-log/plan-changes.jsonl"))
 
     def test_a_case_that_breaks_its_kept_fixture_leaves_nothing_for_the_next(self) -> None:
-        """Two cases of one class share the planned fixture: the first breaks it in every way a case can (its delivery
-        file deleted, committed and pushed; a stray file; its environment and an attribute changed) and the second, run
-        after it, finds it as built. Run the other way round too, the second's checks pass on the first build."""
+        """Cases of one class share the planned fixture: one breaks it in every way a case can (its delivery file
+        deleted, committed and pushed; a stray file; its environment and an attribute changed) and the next finds it as
+        built. Three cases run, so the second and third are both put back: the first case is handed the build itself,
+        and only a later one the kept fixture each case gets put back."""
         delivery = Path(".agents/deliveries/FX-1.json")
 
         class Shared(type(self)):
@@ -10686,7 +10687,8 @@ class RunDeliveryPlanTests(unittest.TestCase):
 
         # Each case runs alone, with the class's set-up and cleanup by hand: a suite's run would end with the module's
         # cleanups, which remove the release every class here shares.
-        for order in (("test_breaks_it", "test_finds_it_as_built"), ("test_finds_it_as_built", "test_breaks_it")):
+        for order in (("test_breaks_it", "test_breaks_it", "test_finds_it_as_built"),
+                      ("test_finds_it_as_built", "test_breaks_it", "test_finds_it_as_built")):
             with self.subTest(order=order):
                 result = unittest.TestResult()
                 Shared.setUpClass()
@@ -10695,7 +10697,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
                         Shared(name).run(result)
                 finally:
                     Shared.doClassCleanups()
-                self.assertEqual((result.testsRun, result.failures, result.errors), (2, [], []))
+                self.assertEqual((result.testsRun, result.failures, result.errors), (3, [], []))
                 self.assertNotIn("kept_builds", vars(Shared), "the class's kept builds outlived it")
 
     def test_lead_init_keeps_only_id_text_and_met_in_the_record_and_writes_the_approved_plan(self) -> None:
