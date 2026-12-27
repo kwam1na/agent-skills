@@ -807,6 +807,14 @@ class ParallelRunnerTests(unittest.TestCase):
                     "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
                 with open(os.environ["TRACE"] + ".kept", "a") as kept:
                     kept.write(os.environ.get("AGENT_SKILLS_RUN_CODE_CACHE", "") + "\\n")
+                # A shared release, kept read-only as the run's releases are.
+                shared = os.path.join(os.environ["AGENT_SKILLS_RUN_RELEASES"], f"release-{os.getpid()}")
+                os.mkdir(shared)
+                open(os.path.join(shared, "file"), "w").close()
+                os.chmod(os.path.join(shared, "file"), 0o444)
+                os.chmod(shared, 0o555)
+                with open(os.environ["TRACE"] + ".releases", "a") as releases:
+                    releases.write(os.environ["AGENT_SKILLS_RUN_RELEASES"] + "\\n")
                 with open(os.environ["TRACE"], "a") as trace:
                     trace.write(f"{os.getpid()} {child.pid}\\n")
                 time.sleep(60)
@@ -849,7 +857,8 @@ class ParallelRunnerTests(unittest.TestCase):
         for signals in ((signal.SIGINT,), (signal.SIGINT, signal.SIGINT), (signal.SIGTERM,)):
             with self.subTest(signals=signals):
                 kept = Path(f"{self.trace}.kept")
-                for written in (self.trace, kept):
+                releases = Path(f"{self.trace}.releases")
+                for written in (self.trace, kept, releases):
                     if written.exists():
                         written.unlink()
                 runner, err, recorded = self.interrupted_run(*signals)
@@ -860,6 +869,10 @@ class ParallelRunnerTests(unittest.TestCase):
                 folders = set(kept.read_text().split())
                 self.assertEqual(len(folders), 1, folders)
                 self.assertFalse(Path(folders.pop()).exists())
+                # And so did its shared releases, read-only as they are.
+                shared = set(releases.read_text().split())
+                self.assertEqual(len(shared), 1, shared)
+                self.assertFalse(Path(shared.pop()).exists())
 
     def test_each_run_keeps_code_in_a_folder_of_its_own_that_goes_when_it_passes_or_fails(self) -> None:
         # Two runs at once: one that passes, and waits for the other to have finished before it looks again at its own
@@ -875,21 +888,34 @@ class ParallelRunnerTests(unittest.TestCase):
                 with open(os.environ["TRACE"], "a") as trace:
                     trace.write(folder + "\\n")
                 return Path(folder)
+            def released():
+                folder = os.environ["AGENT_SKILLS_RUN_RELEASES"]
+                shared = os.path.join(folder, "release")
+                os.mkdir(shared)
+                open(os.path.join(shared, "file"), "w").close()
+                os.chmod(os.path.join(shared, "file"), 0o444)
+                os.chmod(shared, 0o555)
+                with open(os.environ["TRACE"] + ".releases", "a") as trace:
+                    trace.write(folder + "\\n")
+                return Path(folder)
         """
         self.module("test_passes", recording + f"""
             class Passes(unittest.TestCase):
                 def test_its_folder_outlasts_the_other_run(self):
                     folder = kept()
+                    releases = released()
                     self.assertTrue(folder.is_dir())
                     deadline = time.monotonic() + 60
                     while not Path({str(done)!r}).exists() and time.monotonic() < deadline:
                         time.sleep(0.05)
                     self.assertTrue(folder.is_dir())
+                    self.assertTrue((releases / "release" / "file").is_file())
         """)
         (self.root / "other" / "test_fails.py").write_text(textwrap.dedent(recording + """
             class Fails(unittest.TestCase):
                 def test_fails(self):
                     self.assertTrue(kept().is_dir())
+                    self.assertTrue(released().is_dir())
                     self.fail("on purpose")
         """), encoding="utf-8")
         env = {**os.environ, "TRACE": str(self.trace)}
@@ -905,6 +931,11 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(len(folders), 2, folders)
         self.assertNotEqual(*folders)
         self.assertEqual([Path(folder).exists() for folder in folders], [False, False])
+        # Each run's shared releases too, read-only as they are: its own, and only its own.
+        shared = Path(f"{self.trace}.releases").read_text().split()
+        self.assertEqual(len(shared), 2, shared)
+        self.assertNotEqual(*shared)
+        self.assertEqual([Path(folder).exists() for folder in shared], [False, False])
 
     @unittest.skipIf(os.name == "nt", "signals the runner")
     def test_a_worker_is_asked_to_stop_before_it_is_killed(self) -> None:

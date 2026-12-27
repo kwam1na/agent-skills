@@ -636,7 +636,11 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
     # folder: a run never shares it with another, nor removes another's.
     kept_code = scratch / "code"
     kept_code.mkdir()
-    environment = {**_direct_git(dict(os.environ)), CODE_VARIABLE: str(kept_code)}
+    # The releases its units build once and share, kept read-only, and removed with it the same way.
+    shared_releases = scratch / "releases"
+    shared_releases.mkdir()
+    environment = {**_direct_git(dict(os.environ)), CODE_VARIABLE: str(kept_code),
+                   RELEASES_VARIABLE: str(shared_releases)}
     # A unit that runs this runner in its own tests writes no progress of its own over this run's.
     environment.pop(PROGRESS_VARIABLE, None)
     serial = [unit for unit in units if unit["serial"]]
@@ -772,7 +776,7 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
         error.combined = combined
         raise
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        remove_tree(scratch)
     return combined
 
 
@@ -867,6 +871,17 @@ def spent(budget: dict, units: list[dict], combined: dict, seconds: float) -> tu
 
 
 CODE_VARIABLE = "AGENT_SKILLS_RUN_CODE_CACHE"
+RELEASES_VARIABLE = "AGENT_SKILLS_RUN_RELEASES"
+
+
+def remove_tree(path: Path) -> None:
+    """Remove ``path`` and everything under it, read-only folders too: a run's shared releases are kept read-only."""
+    for folder, _, _ in os.walk(path):
+        try:
+            os.chmod(folder, 0o700)
+        except OSError:
+            pass
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def checkout_state(top: str) -> tuple[str | None, bool | None]:
