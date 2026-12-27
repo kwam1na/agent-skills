@@ -281,7 +281,7 @@
         },
         {
           "id": "v26-4509-3",
-          "text": "If the run is inside 3,000 s, wallSeconds and its ceiling go to 3,300 in this change."
+          "text": "wallSeconds and its ceiling in tests/test_suite_budget.py go from 3,900 to 3,600 in this change, as the operator ruled at the measured run."
         },
         {
           "id": "v26-4509-4",
@@ -400,13 +400,14 @@
   "finish": [
     {
       "id": "finish-1",
-      "text": "At the release commit the full suite passes on Olorin with nothing else running, in at most 3,000s, with `wallSeconds` at 3,300 and no limit raised.",
+      "text": "At the release commit the full suite passes on Olorin with nothing else running, inside `wallSeconds`, which is 3,600 with no limit raised.",
       "covers": {
         "criteria": [],
         "proofs": []
       },
       "label": "At the release commit the full suite passes on Olorin with nothing else running",
-      "generatedLabel": "At the release commit the full suite passes on Olorin with nothing else running"
+      "generatedLabel": "At the release commit the full suite passes on Olorin with nothing else running",
+      "at": "2026-12-27T15:40:01.019311Z"
     },
     {
       "id": "finish-2",
