@@ -375,6 +375,10 @@
         {
           "id": "v26-4512-4",
           "text": "Any process a case starts is gone, by its recorded pid, before the next case is restored."
+        },
+        {
+          "id": "v26-4512-5",
+          "text": "Decision 2's id and assertion checks pass, and their output is in the hand-off."
         }
       ],
       "after": [
