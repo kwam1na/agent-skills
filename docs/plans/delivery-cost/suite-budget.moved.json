@@ -966,6 +966,156 @@
       "assertion": "tracker = {**conf['tracker'], **backend.adapter(), 'transitions': {'start': ['Start work']} if transitions is None else transitions}",
       "to": "tests/test_run_delivery.py::LaneStartAndReadinessTests.build_delivery",
       "why": "moved into the class's shared set-up: the kept build runs it once for each set of settings, and each case gets that build put back (decision 3)"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | code, out = fx.flow('lead-accept', key, cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "for (key, lane) in (('FX-2', 'lane-1'), ('FX-3', 'lane-2')): | self.checkouts[key] = hand_off(fx, key, lane)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::LeadEndsAFailedRunTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::LiveViewAddressTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::LiveViewAddressTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.fixture",
+      "assertion": "add_story(fx, path, 'FX-4', lane='lane-3')",
+      "to": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.build_lanes",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.fixture",
+      "assertion": "path = supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::RegionOwnershipTests.build_lanes",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main, env=node_environment(fx, fx.env, '22.6.0'))",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorNodeTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_killed_supervisor_is_reported_and_resume_stops_its_orphans_and_repeats_nothing",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_running_supervisor_restarts_its_children_and_reports_one_that_wont_stay_up",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_a_supervisor_that_closes_the_delivery_stops",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_children_start_with_default_signals_and_an_accepted_draft_is_made_ready_and_merged",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_doctor_names_a_child_that_ignores_a_signal_where_the_host_shows_it",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_lead_close_stops_a_running_supervisor_after_its_pass",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.test_one_supervisor_per_record_and_its_first_line_is_the_live_view",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorProcessTests.build_fixture",
+      "why": "into the class's build_fixture, which builds the supervised delivery once and puts it back for each case under decision 3; the case calls self.fixture() as before"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "backend = tracked(fx, backend_class, updates)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "code, out = fx.flow('lead-init', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "commit(fx.main, 'FX-1: no finish lines')",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "self.assertEqual(code, 0, out)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "sh('git', 'push', '-q', 'origin', 'feature/FX-1', cwd=fx.main)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
+    },
+    {
+      "function": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.fixture",
+      "assertion": "supervised(fx)",
+      "to": "tests/test_run_delivery_supervisor.py::SupervisorTrackerTests.build_fixture",
+      "why": "into the class's build, which kept_fixture runs once and puts back for each case under decision 3"
     }
   ]
 }
