@@ -406,6 +406,42 @@ class CachedMainTests(unittest.TestCase):
         self.assertEqual(json.loads(plain.stdout)["name"], "tool_module")
         self.assertTrue(json.loads(plain.stdout)["own"])
 
+    def test_a_unit_under_the_runner_keeps_code_in_the_run_s_folder_and_leaves_it_for_the_run(self) -> None:
+        probe = "import os, tests; print(tests.CODE_CACHE); print(os.environ['AGENT_SKILLS_CODE_CACHE'])"
+        run_folder = self.root / "run-code"
+        run_folder.mkdir()
+        for given, adopted in ((str(run_folder), True), (None, False), (str(self.root / "missing"), False)):
+            with self.subTest(given=given):
+                env = {key: value for key, value in os.environ.items()
+                       if key not in {"AGENT_SKILLS_CODE_CACHE", "AGENT_SKILLS_RUN_CODE_CACHE"}}
+                if given is not None:
+                    env["AGENT_SKILLS_RUN_CODE_CACHE"] = given
+                done = subprocess.run([sys.executable, "-B", "-c", probe], cwd=TESTS.parent, env=env, text=True,
+                                      capture_output=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                held, exported = done.stdout.split()
+                self.assertEqual(held, exported)
+                if adopted:
+                    # The run's folder is used, and left for the runner to remove as the run ends.
+                    self.assertEqual(held, str(run_folder))
+                    self.assertTrue(run_folder.is_dir())
+                else:
+                    # A process of its own makes a fresh folder and removes it as it exits.
+                    self.assertNotEqual(held, str(run_folder))
+                    self.assertFalse(Path(held).exists())
+
+    def test_a_tool_loaded_in_process_keeps_the_code_of_the_modules_it_imports(self) -> None:
+        release = self.release("one")
+        probe = (f"import sys; sys.path.insert(0, {str(release)!r}); import importlib.util as u; "
+                 f"spec = u.spec_from_file_location('cached_main', {str(CACHED_MAIN)!r}); m = u.module_from_spec(spec); "
+                 f"spec.loader.exec_module(m); tool = m.load('tool', {str(release / 'tool.py')!r})")
+        env = {**os.environ, "AGENT_SKILLS_CODE_CACHE": str(self.cache)}
+        done = subprocess.run([sys.executable, "-B", "-c", probe], cwd=self.root, env=env, text=True,
+                              capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        # The tool's own code and the module it imports.
+        self.assertEqual(len([name for name in self.kept() if name.endswith(".code")]), 2, self.kept())
+
     def test_a_same_length_edit_with_its_time_put_back_is_seen_by_the_next_start(self) -> None:
         release = self.release("one")
         self.assertEqual(json.loads(self.start(str(release / "tool.py"), cached=True).stdout)["value"], "one")
