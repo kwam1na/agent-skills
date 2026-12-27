@@ -77,5 +77,18 @@
       "why": "moved unchanged into ApprovedAssignmentTests' other half, so the slowest characterization class splits in two (#912)"
     }
   ],
-  "assertions": []
+  "assertions": [
+    {
+      "function": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
+      "assertion": "self.assertEqual(len([name for name in self.kept() if name.endswith('.code')]), 1)",
+      "to": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
+      "why": "now 2: the script's code is still kept once across both spellings of its path, and the module it imports is kept too, under decision 4"
+    },
+    {
+      "function": "tests/test_test_environment.py::CachedMainTests.test_one_source_at_two_paths_keeps_a_code_object_for_each",
+      "assertion": "self.assertEqual(len(self.kept()), 2)",
+      "to": "tests/test_test_environment.py::CachedMainTests.test_one_source_at_two_paths_keeps_a_code_object_for_each",
+      "why": "now 1: one source is kept once, whatever path holds it, and each path's traceback still names that path, under decision 4"
+    }
+  ]
 }

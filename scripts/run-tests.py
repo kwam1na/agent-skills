@@ -632,7 +632,11 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
     ``unitTemp``, so what a unit writes there can be told from another's.
     """
     scratch = Path(tempfile.mkdtemp(prefix="run-tests-"))
-    environment = _direct_git(dict(os.environ))
+    # The code every unit's tool starts keep compiled, shared by the run's units and removed with the rest of the run's
+    # folder: a run never shares it with another, nor removes another's.
+    kept_code = scratch / "code"
+    kept_code.mkdir()
+    environment = {**_direct_git(dict(os.environ)), CODE_VARIABLE: str(kept_code)}
     # A unit that runs this runner in its own tests writes no progress of its own over this run's.
     environment.pop(PROGRESS_VARIABLE, None)
     serial = [unit for unit in units if unit["serial"]]
@@ -860,6 +864,9 @@ def spent(budget: dict, units: list[dict], combined: dict, seconds: float) -> tu
         else:
             lines.append(f"budget: {what} took {value:.0f}s of {limit:g}s")
     return lines, over
+
+
+CODE_VARIABLE = "AGENT_SKILLS_RUN_CODE_CACHE"
 
 
 def checkout_state(top: str) -> tuple[str | None, bool | None]:
