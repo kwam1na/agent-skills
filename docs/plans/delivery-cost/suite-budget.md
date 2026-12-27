@@ -185,6 +185,7 @@ is found and what sharing saved. V26-4505 corrects that note, V26-4508 the run-d
 | 2 | 3 | V26-4507 | `tests/test_run_delivery_supervisor.py` |
 | 3 | 2 | V26-4508 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md` |
 | 4 | 1 | V26-4509 | `tests/suite-budget.json`, `AGENTS.md` |
+| 4 | 4 |  |  |
 
 Only V26-4508 edits a product script, and it refreshes `provenance.lock.json`. The two new test modules are catalogued in
 `.agents/orchestration.json` and `tests/test_own_deliveries.py`, which V26-4504 owns for that line. A change V26-4507 needs in

@@ -48,6 +48,9 @@
       "owns": [
         "tests/test_run_delivery_supervisor.py"
       ]
+    },
+    "lane-4": {
+      "owns": []
     }
   },
   "stories": {
@@ -302,8 +305,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's…",
-      "generatedLabel": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's…"
+      "label": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's\u2026",
+      "generatedLabel": "That run holds every id in the baseline's `discoveredTests` and in V26-4504's\u2026"
     },
     {
       "id": "finish-3",
