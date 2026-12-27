@@ -2169,14 +2169,19 @@ class SupervisorProcessTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        """The supervised delivery before lead-init, which starts the supervisor each case is about. Built once and put
+        back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
+        supervised(fx)
         return fx
 
     def test_one_supervisor_per_record_and_its_first_line_is_the_live_view(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -2229,7 +2234,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_children_start_with_default_signals_and_an_accepted_draft_is_made_ready_and_merged(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         # Started from a parent that ignores SIGINT, SIGHUP and SIGQUIT, as nohup and a background `&` leave them.
         ignoring = lambda: [signal.signal(number, signal.SIG_IGN)
@@ -2251,7 +2255,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_doctor_names_a_child_that_ignores_a_signal_where_the_host_shows_it(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
@@ -2280,7 +2283,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_a_killed_supervisor_is_reported_and_resume_stops_its_orphans_and_repeats_nothing(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -2316,7 +2318,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_a_running_supervisor_restarts_its_children_and_reports_one_that_wont_stay_up(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         path = m / ".agents/deliveries/FX-1.json"
         d = json.loads(path.read_text())
@@ -2394,7 +2395,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_lead_close_stops_a_running_supervisor_after_its_pass(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -2421,7 +2421,6 @@ class SupervisorProcessTests(unittest.TestCase):
 
     def test_a_supervisor_that_closes_the_delivery_stops(self) -> None:
         fx = self.fixture()
-        supervised(fx)
         m = fx.main
         path = m / ".agents/deliveries/FX-1.json"
         d = json.loads(path.read_text())
@@ -2468,6 +2467,111 @@ class SupervisorProcessTests(unittest.TestCase):
                         "the view was stopped before the final render")
 
 
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class KeptFixtureRestoreTests(unittest.TestCase):
+    """A delivery built once and put back for each case: what a case starts and what it changes never reaches the
+    next. Each case finds the delivery as it was built, starts a supervisor that keeps its queue's serve and its live
+    view running, and breaks the delivery. Before the next case's copy goes back into the folder, the processes the
+    case left, found by the folder from the process table rather than from the locks the cleanup reads, are gone,
+    and so is every pid their lock recorded. The cases are alike, so they hold in any order."""
+
+    run_quietly = True
+    # (folder, recorded pids, the rows `case_processes` found) for each case that left a supervisor running.
+    left: list = []
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+        cls.left = []
+        cls.addClassCleanup(cls.assert_nothing_left)
+
+    @classmethod
+    def assert_nothing_left(cls) -> None:
+        """After the last case's cleanup, what it started is gone too: no restore follows it to check."""
+        still = [(folder, pid) for folder, pids, _ in cls.left for pid in pids if pid_alive(pid)]
+        found = [row for folder, _, _ in cls.left for row in case_processes(folder)]
+        stop_pids(found)
+        if still or found:
+            raise AssertionError(f"the last case left its supervisor running: {still} {found}")
+
+    def fixture(self) -> Fixture:
+        """Put back over the folder the last case used, through `kept_fixture`: the check runs as its copy starts."""
+        real = shutil.copytree
+
+        def checked(source, destination, *args, **kwargs):
+            for folder, pids, rows in self.left:
+                if Path(destination) == folder:
+                    alive = [pid for pid in pids if pid_alive(pid)]
+                    found = case_processes(folder)
+                    stop_pids(found)
+                    self.assertEqual((alive, found), ([], []),
+                                     f"the restore copies over a folder whose case left these running: {rows}")
+            return real(source, destination, *args, **kwargs)
+
+        with mock.patch.object(shutil, "copytree", checked):
+            return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self) -> Fixture:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        supervised(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return fx
+
+    def as_built(self, fx: Fixture) -> None:
+        self.assertFalse((fx.main / "src/broken.txt").exists(), "an earlier case's change was left in the folder")
+        self.assertTrue((fx.main / ".agents/run-delivery.json").exists(), "an earlier case's removal was left")
+        self.assertNotIn("FX_BROKEN", fx.env, "an earlier case's environment was left")
+        self.assertEqual(lock_of(fx), {}, "an earlier case's supervisor lock was left")
+        self.assertEqual(case_processes(fx.tmp), [], "an earlier case's processes run in the folder")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "", "an earlier case left changes")
+        self.assertEqual([e["kind"] for e in kinds(fx, "delivery.closed")], [])
+
+    def leave_running_and_break(self, fx: Fixture) -> None:
+        code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
+        self.assertEqual(code, 0, out)
+        children = wait_for(lambda: len((settled_lock(fx).get("children") or [])) == 2 and settled_lock(fx)["children"],
+                            "the supervisor's serve and live view", 60)
+        self.assertEqual(sorted(child["name"] for child in children), ["live", "serve"])
+        seen: list = []
+
+        def all_three() -> list | None:
+            seen[:] = case_processes(fx.tmp)
+            # A row cuts its command short, so each script is read from the full command of the pid it names.
+            commands = [subprocess.run(["ps", "-o", "command=", "-p", row.split(" ", 1)[0]], capture_output=True,
+                                       text=True).stdout for row in seen]
+            return seen if all(any(script in command for command in commands) for script in SUPERVISOR_SCRIPTS) else None
+
+        try:
+            rows = wait_for(all_three, "the supervisor, its queue and its live view in the process table", 60)
+        except AssertionError as error:
+            raise AssertionError(f"{error}; found {seen}") from None
+        pids = [lock_of(fx)["pid"], *(child["pid"] for child in children)]
+        self.assertTrue(all(pid_alive(pid) for pid in pids), pids)
+        type(self).left.append((fx.tmp, pids, rows))
+        (fx.main / "src/broken.txt").write_text("broken\n")
+        (fx.main / ".agents/run-delivery.json").unlink()
+        fx.env["FX_BROKEN"] = "1"
+
+    def test_a_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
+
+    def test_a_second_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
+
+    def test_a_third_case_finds_the_delivery_as_built_and_leaves_it_running_and_broken(self) -> None:
+        fx = self.fixture()
+        self.as_built(fx)
+        self.leave_running_and_break(fx)
+
+
 class SupervisorNodeTests(unittest.TestCase):
     """lead-run, --resume included, refuses a Node below the runtime's nodeMinimum first on its PATH, or none, with no
     nvm Node that meets it, before it takes the lock, stops anything or starts a child; a supervisor records its Node in
@@ -2482,6 +2586,10 @@ class SupervisorNodeTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        """Built once and put back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
@@ -2792,6 +2900,11 @@ class LiveViewAddressTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
+        """Built once and put back for each case: see `kept_fixture`. A case's derived port comes from its folder's
+        path, which the copy put back keeps."""
+        return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
@@ -4729,13 +4842,9 @@ class RegionOwnershipTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self, file: str, lines: list[str]) -> tuple[Fixture, str]:
-        fx = Fixture(self.generation, self.receipt)
-        self.addCleanup(fx.close)
-        path = supervised(fx)
-        d = json.loads(path.read_text())
-        d["lanes"]["lane-3"] = {"owns": []}
-        path.write_text(json.dumps(d, indent=2))
-        add_story(fx, path, "FX-4", lane="lane-3")
+        """The delivery with a third lane and FX-4 on it, built once and put back for each case (see `kept_fixture`),
+        then `file` added to FX-4's plan and the repository, and lead-init run on it."""
+        fx = kept_fixture(self, self.build_lanes)
         plan = fx.main / "docs/plan.md"
         plan.write_text(plan.read_text().replace("- Scenarios: it works.", f"- Scenarios: it works.\n- Files: `{file}`."))
         (fx.main / file).write_text("".join(lines))
@@ -4744,6 +4853,16 @@ class RegionOwnershipTests(unittest.TestCase):
         code, out = fx.flow("lead-init", cwd=fx.main)
         self.assertEqual(code, 0, out)
         return fx, sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+
+    def build_lanes(self) -> Fixture:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        path = supervised(fx)
+        d = json.loads(path.read_text())
+        d["lanes"]["lane-3"] = {"owns": []}
+        path.write_text(json.dumps(d, indent=2))
+        add_story(fx, path, "FX-4", lane="lane-3")
+        return fx
 
     def grant(self, fx: Fixture, file: str, base: str, lane: str, start: int, end: int, *, revoke: bool = False):
         return fx.flow("lead-own", "--revoke-region" if revoke else "--region", file,
@@ -7236,6 +7355,14 @@ class SupervisorTrackerTests(unittest.TestCase):
 
     def fixture(self, backend_class=FileBackend, updates: str | None = None, transitions: dict | None = None,
                 **declared) -> tuple[Fixture, object]:
+        """Built once for each set of settings and put back for each case: see `kept_fixture`. A fake Jira keeps its
+        store in this process rather than in the case's folder, so a case with one builds its own."""
+        if backend_class is not FileBackend:
+            return self.build_fixture(backend_class, updates, transitions, **declared)
+        return kept_fixture(self, self.build_fixture, updates=updates, transitions=transitions, **declared)
+
+    def build_fixture(self, backend_class=FileBackend, updates: str | None = None, transitions: dict | None = None,
+                      **declared) -> tuple[Fixture, object]:
         """The tracked delivery with no finish lines; `declared` adds keys to its delivery file, as noDeferrals, and
         `transitions` sets the tracker's moves."""
         fx = Fixture(self.generation, self.receipt)
@@ -7601,6 +7728,7 @@ class SupervisorFollowUpTests(unittest.TestCase):
     setUpClass = classmethod(SupervisorTrackerTests.setUpClass.__func__)
     closable = SupervisorTrackerTests.closable
     closed_listing = SupervisorTrackerTests.closed_listing
+    build_fixture = SupervisorTrackerTests.build_fixture
     fixture = SupervisorTrackerTests.fixture
     once = SupervisorTrackerTests.once
     retried = SupervisorTrackerTests.retried
@@ -8460,6 +8588,7 @@ class CloseStoppedPartwayTests(unittest.TestCase):
 
     run_quietly = True
     setUpClass = classmethod(SupervisorTrackerTests.setUpClass.__func__)
+    build_fixture = SupervisorTrackerTests.build_fixture
     fixture = SupervisorTrackerTests.fixture
     once = SupervisorTrackerTests.once
     closable = SupervisorTrackerTests.closable
@@ -10252,6 +10381,17 @@ def case_processes(folder: Path, install: Path | None = None) -> list[str]:
     return found
 
 
+def pid_alive(pid: int) -> bool:
+    """Whether a process this user may see still runs as `pid`."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 def stop_pids(rows: list[str]) -> None:
     """Stop what case_processes found, by the pid each row names, and its group when it leads one."""
     for row in rows:
@@ -11205,18 +11345,24 @@ class LeadEndsAFailedRunTests(unittest.TestCase):
             setattr(cls, name, value)
 
     def fixture(self) -> Fixture:
-        """FX-2 handed off, accepted and queued; FX-3 the same, behind it."""
+        """FX-2 handed off, accepted and queued; FX-3 the same, behind it. Built once and put back for each case: see
+        `kept_fixture`."""
+        fx, checkouts = kept_fixture(self, self.build_fixture)
+        self.checkouts = dict(checkouts)
+        return fx
+
+    def build_fixture(self) -> tuple[Fixture, dict]:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         supervised(fx)
         code, out = fx.flow("lead-init", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        self.checkouts = {}
+        checkouts = {}
         for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
-            self.checkouts[key] = hand_off(fx, key, lane)
+            checkouts[key] = hand_off(fx, key, lane)
             code, out = fx.flow("lead-accept", key, cwd=fx.main)
             self.assertEqual(code, 0, out)
-        return fx
+        return fx, checkouts
 
     @staticmethod
     def runner(fx: Fixture, element: str | None, values: dict) -> None:
