@@ -1111,7 +1111,9 @@ class KeptDeliveryRestoreTests(HookCase):
         self.assertEqual(self.held(fx), [])
 
     def leave_running_and_break(self, fx: Fixture) -> None:
-        # One names the folder as the case was handed it, the other by its resolved path (/var is /private/var here).
+        # One names the folder as the case was handed it, the other by its resolved path. On macOS the resolved
+        # /private/var/... holds the given /var/... whole, so either name finds both; the resolved name is for a
+        # temporary folder that resolves to a path not holding the given one.
         for named in (str(fx.tmp / "planted"), os.path.realpath(fx.tmp / "planted")):
             planted = subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(60)", named])
             self.addCleanup(lambda planted=planted: (planted.poll() is None and planted.kill(), planted.wait()))
