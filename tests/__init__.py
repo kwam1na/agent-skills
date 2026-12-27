@@ -19,10 +19,16 @@ os.environ.setdefault("GIT_TEMPLATE_DIR", "")
 # machine directory and a fixture's queue or command, which inherits this, uses the test's ledger too.
 MACHINE_DIRECTORY = os.environ["AGENT_SKILLS_MACHINE_DIR"] = tempfile.mkdtemp(prefix="agent-skills-machine-")
 atexit.register(shutil.rmtree, MACHINE_DIRECTORY, True)
-# The code `tests/cached_main.py` compiles once and keeps for every fixture start in this test process, never under the
-# checkout or a generation. Overwritten like the ledger, so a test process never removes a folder it inherited.
-CODE_CACHE = os.environ["AGENT_SKILLS_CODE_CACHE"] = tempfile.mkdtemp(prefix="agent-skills-code-")
-atexit.register(shutil.rmtree, CODE_CACHE, True)
+# The code `tests/cached_main.py` compiles once and keeps for every fixture start, never under the checkout or a
+# generation. Under `scripts/run-tests.py` it is the run's, shared by its units and removed by the runner as the run
+# ends. Otherwise it is this test process's own, made here and removed as it exits. Overwritten like the ledger either
+# way, so a test process never uses, or removes, a folder some other process left it.
+_RUN_CODE = os.environ.get("AGENT_SKILLS_RUN_CODE_CACHE")
+if _RUN_CODE and os.path.isdir(_RUN_CODE):
+    CODE_CACHE = os.environ["AGENT_SKILLS_CODE_CACHE"] = _RUN_CODE
+else:
+    CODE_CACHE = os.environ["AGENT_SKILLS_CODE_CACHE"] = tempfile.mkdtemp(prefix="agent-skills-code-")
+    atexit.register(shutil.rmtree, CODE_CACHE, True)
 
 
 TESTS = Path(__file__).resolve().parent

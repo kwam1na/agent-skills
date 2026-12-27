@@ -805,6 +805,8 @@ class ParallelRunnerTests(unittest.TestCase):
                 signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 child = subprocess.Popen([sys.executable, "-c",
                     "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
+                with open(os.environ["TRACE"] + ".kept", "a") as kept:
+                    kept.write(os.environ.get("AGENT_SKILLS_RUN_CODE_CACHE", "") + "\\n")
                 with open(os.environ["TRACE"], "a") as trace:
                     trace.write(f"{os.getpid()} {child.pid}\\n")
                 time.sleep(60)
@@ -846,12 +848,63 @@ class ParallelRunnerTests(unittest.TestCase):
     def test_an_interrupt_stops_every_worker_and_what_it_started_and_exits_non_zero(self) -> None:
         for signals in ((signal.SIGINT,), (signal.SIGINT, signal.SIGINT), (signal.SIGTERM,)):
             with self.subTest(signals=signals):
-                if self.trace.exists():
-                    self.trace.unlink()
+                kept = Path(f"{self.trace}.kept")
+                for written in (self.trace, kept):
+                    if written.exists():
+                        written.unlink()
                 runner, err, recorded = self.interrupted_run(*signals)
                 self.assertEqual(runner.returncode, 130, err)
                 self.assertIn("interrupted", err)
                 self.assert_gone(recorded)
+                # The run's kept code went with it.
+                folders = set(kept.read_text().split())
+                self.assertEqual(len(folders), 1, folders)
+                self.assertFalse(Path(folders.pop()).exists())
+
+    def test_each_run_keeps_code_in_a_folder_of_its_own_that_goes_when_it_passes_or_fails(self) -> None:
+        # Two runs at once: one that passes, and waits for the other to have finished before it looks again at its own
+        # folder, and one that fails. Neither shares the other's folder, and the first to end removes only its own.
+        done = self.root / "failing-done"
+        (self.root / "other").mkdir()
+        (self.root / "other" / "__init__.py").write_text("")
+        recording = """
+            import os, time, unittest
+            from pathlib import Path
+            def kept():
+                folder = os.environ["AGENT_SKILLS_RUN_CODE_CACHE"]
+                with open(os.environ["TRACE"], "a") as trace:
+                    trace.write(folder + "\\n")
+                return Path(folder)
+        """
+        self.module("test_passes", recording + f"""
+            class Passes(unittest.TestCase):
+                def test_its_folder_outlasts_the_other_run(self):
+                    folder = kept()
+                    self.assertTrue(folder.is_dir())
+                    deadline = time.monotonic() + 60
+                    while not Path({str(done)!r}).exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    self.assertTrue(folder.is_dir())
+        """)
+        (self.root / "other" / "test_fails.py").write_text(textwrap.dedent(recording + """
+            class Fails(unittest.TestCase):
+                def test_fails(self):
+                    self.assertTrue(kept().is_dir())
+                    self.fail("on purpose")
+        """), encoding="utf-8")
+        env = {**os.environ, "TRACE": str(self.trace)}
+        passing = subprocess.Popen([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", "."], cwd=self.root,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        self.addCleanup(lambda: passing.poll() is None and passing.kill())
+        failing = subprocess.run([sys.executable, "-B", str(RUNNER), "-s", "other", "-t", "."], cwd=self.root,
+                                 capture_output=True, text=True, env=env, timeout=120)
+        done.write_text("")
+        _, err = passing.communicate(timeout=120)
+        self.assertEqual((failing.returncode, passing.returncode), (1, 0), failing.stderr + err)
+        folders = self.trace.read_text().split()
+        self.assertEqual(len(folders), 2, folders)
+        self.assertNotEqual(*folders)
+        self.assertEqual([Path(folder).exists() for folder in folders], [False, False])
 
     @unittest.skipIf(os.name == "nt", "signals the runner")
     def test_a_worker_is_asked_to_stop_before_it_is_killed(self) -> None:
