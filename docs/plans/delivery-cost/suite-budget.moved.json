@@ -79,6 +79,24 @@
   ],
   "assertions": [
     {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "commit(built.install, 'Initial')",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the install's other steps, now `commit(install, \"Initial\")`, so a run builds and installs once"
+    },
+    {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "rebound = descriptor_text.replace(built.descriptor['workflowContentSha256'], built.workflow_digest)",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the build's other steps, which rebind the same digest from the same descriptor and view"
+    },
+    {
+      "function": "tests/test_run_delivery.py::installed_release",
+      "assertion": "sh('git', 'init', '-q', cwd=built.install)",
+      "to": "tests/test_run_delivery.py::build_installed",
+      "why": "moved with the install's other steps, now `sh(\"git\", \"init\", \"-q\", cwd=install)`"
+    },
+    {
       "function": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
       "assertion": "self.assertEqual(len([name for name in self.kept() if name.endswith('.code')]), 1)",
       "to": "tests/test_test_environment.py::CachedMainTests.test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept",
