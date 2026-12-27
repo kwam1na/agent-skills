@@ -84,6 +84,11 @@ Together these took the idle suite on the reference machine from 15,858 unit-sec
 a 4,021s wall to 12,997 and 3,299s. A 3,000s wall would have needed about 11,800, so
 the wall budget came down to 3,600s rather than 3,000.
 
+A shared set-up saves only the build it skips. Where each case's own processes cost more
+than the build, sharing saves little: one module's restore helper was estimated at 80 to
+120 unit-seconds and measured 9, and the work as a whole was estimated at about 3,000 and
+measured about 2,000. So time a case's own run against its set-up before estimating.
+
 ## Why This Matters
 
 The suite is the gate, so its time is every delivery's time. The work then grew back
