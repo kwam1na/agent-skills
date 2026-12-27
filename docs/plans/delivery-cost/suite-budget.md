@@ -320,6 +320,10 @@ Lane 4, tier 4, not blocked. Added mid-delivery: The operator's ruling at V26-45
 
 Lane 1, tier 4, after V26-4505. Added mid-delivery: The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target
 
+### V26-4512. Share the real-command delivery set-ups in the smaller run-delivery test modules
+
+Lane 3, tier 2, after V26-4507. Added mid-delivery: The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target
+
 ## Shared resources
 
 - **Olorin.** V26-4504 and V26-4509 need it with nothing else running, each for about an hour. V26-4509 needs it again, busy, for finish

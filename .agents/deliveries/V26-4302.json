@@ -354,6 +354,20 @@
       "after": [
         "V26-4505"
       ]
+    },
+    "V26-4512": {
+      "title": "Share the real-command delivery set-ups in the smaller run-delivery test modules",
+      "lane": "lane-3",
+      "why": "The operator's ruling at V26-4504's gate (2026-12-27): add the savings its profile found, keep the 3,000s target",
+      "criteria": [
+        {
+          "id": "v26-4512-1",
+          "text": "Each converted class builds a set-up once for each set of settings, through kept_fixture() or the same restore-per-case pattern."
+        }
+      ],
+      "after": [
+        "V26-4507"
+      ]
     }
   },
   "finish": [
